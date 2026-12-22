@@ -1,12 +1,14 @@
 """P/S faz seçici: üç PhaseNet modelinin birleşimi (ağırlıklar SeisBench/INSTANCE, GEOFON, STEAD eğitimleri)."""
 import os
 
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"       # kitaplık yüklenmeden önce: onnxruntime Microsoft'a kullanım verisi yollamasın
 import numpy as np
 import onnxruntime as ort
 from scipy.signal import butter, sosfilt
 
 from . import config
 
+ort.disable_telemetry_events()                  # Windows'taki karşılığı
 N = 3001                                        # 100 Hz'de 30 s
 HP = butter(2, 1.0, "hp", fs=100, output="sos")
 

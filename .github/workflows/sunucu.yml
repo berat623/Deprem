@@ -40,11 +40,13 @@ jobs:
           wait $kur || { cat kur.log; exit 1; }
           tail -n 40 kur.log
       - name: Çözümler depoya yazılıyor mu
+        timeout-minutes: 5
         run: |
           ozet() { sudo -u git git -C /home/git/berat623/Deprem.git show veri:ozet.json; }
-          for i in $(seq 30); do ozet | jq -e '.status.online >= 30' > /dev/null && break; sleep 4; done
-          ozet | jq -c '{deprem: (.events | length), canli: .status.online, arsiv: .status.archives}'
-          ozet | jq -e '.status.online >= 30 and (.events | length) > 0' > /dev/null    # canlı veri akıyor, sitenin geçmişi alınmış
+          canli() { sudo docker exec deprem-deprem-1 python -c "import json, urllib.request as u; print(json.load(u.urlopen('http://127.0.0.1:8000/healthz'))['online'])"; }
+          until ozet 2> /dev/null | jq -ce '{deprem: (.events | length)} | select(.deprem > 0)'; do sleep 4; done      # sitenin geçmişi alınmış
+          until n=$(canli) && [ "$n" -ge 30 ]; do sleep 4; done; echo "canlı istasyon: $n"
+          if sudo docker logs deprem-deprem-1 2>&1 | grep -i telemetry; then exit 1; fi       # kitaplıklar dışarıya kullanım verisi yollamıyor
       - name: Testler
         run: |
           sudo docker run --rm -u root -v "$PWD/tests:/app/tests:ro" -v "$PWD/pytest.ini:/app/pytest.ini:ro" deprem-deprem \
