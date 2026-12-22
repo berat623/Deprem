@@ -1,0 +1,120 @@
+"""Arşiv çekici, yerel sahte FDSN sunucusuna karşı sınanır."""
+import asyncio
+
+import numpy as np
+import pytest
+from aiohttp import web
+from conftest import record
+from deprem import archive, config
+from deprem.seedlink import Packet
+from deprem.waves import Waves
+
+NOW = 1_797_000_000.0
+
+
+def station(lat, lon, **kw):
+    return {"lat": lat, "lon": lon, "elev": 0, "src": "koeri", "vel": {"band": "HH", "loc": "", "codes": ["HHZ", "HHN", "HHE"], "sens": [1, 1, 1], "az": [0, 0, 90], "sps": 100.0, "T0": 120}} | kw
+
+
+INV = {f"KO.S{i:02d}": station(39 + (i % 4) * 0.4, 28 + (i // 4) * 0.5) for i in range(20)} | {"KO.LIVE": station(39, 28, live="earthscope"), "HL.X": station(38, 24, src="noa")}
+
+
+class FakeEngine:
+    def __init__(self):
+        self.inv, self.waves, self.got, self.jobs, self.blind = INV, Waves(INV), [], [], set()
+
+    def add(self, p):
+        self.got.append(p)
+        self.waves.add(p)
+
+    def wanted(self, src, now):
+        return self.jobs.pop(0) if self.jobs else None
+
+
+@pytest.fixture
+async def server(monkeypatch):
+    """İstenen her kanala istenen aralıkta veri veren sunucu; `fail` içindeki (kod, gövde) yanıtlarını önce verir."""
+    log = {"bodies": [], "fail": []}
+
+    async def query(req):
+        rows = [r.split() for r in (await req.text()).splitlines()]
+        log["bodies"].append(rows)
+        if log["fail"]:
+            status, body = log["fail"].pop()
+            return web.Response(status=status, body=body)
+        out = b""
+        for net, sta, loc, cha, a, b in rows:
+            t0, t1 = (np.datetime64(x).astype("datetime64[s]").astype(int) for x in (a, b))
+            out += record(net, sta, "" if loc == "--" else loc, cha, float(t0), 1.0, np.arange(int(t1 - t0)))
+        return web.Response(body=out)
+    app = web.Application()
+    app.router.add_post("/dataselect/1/query", query)
+    run = web.AppRunner(app)
+    await run.setup()
+    site = web.TCPSite(run, "127.0.0.1", 0)
+    await site.start()
+    monkeypatch.setitem(config.ARCHIVES, "koeri", config.ARCHIVES["koeri"] | {"url": f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}", "batch": 6})
+    yield log
+    await run.cleanup()
+
+
+async def drive(log, requests, prepare=lambda e: None):
+    eng = FakeEngine()
+    prepare(eng)
+    a = archive.Archive("koeri", eng, clock=lambda: NOW + 60 * len(log["bodies"]), pause=0.01)
+    task = asyncio.create_task(a.run())
+    for _ in range(400):
+        await asyncio.sleep(0.01)
+        if len(log["bodies"]) >= requests:
+            break
+    await asyncio.sleep(0.05)
+    task.cancel()
+    return eng
+
+
+async def test_every_delayed_station_is_scanned_with_its_vertical_channel(server):
+    eng = await drive(server, 4)
+    rows = [r for b in server["bodies"][:4] for r in b]
+    assert {r[1] for r in rows} == {f"S{i:02d}" for i in range(20)}                  # canlı istasyon ve başka arşiv yok
+    assert {r[3] for r in rows} == {"HHZ"} and max(map(len, server["bodies"])) <= 6
+    assert {p.sta for p in eng.got} >= {r[1] for r in rows}
+
+
+async def test_neighbours_are_requested_together(server):
+    await drive(server, 1)
+    s = [INV[f"KO.{r[1]}"] for r in server["bodies"][0]]
+    assert max(x["lon"] for x in s) - min(x["lon"] for x in s) <= 1.0
+
+
+async def test_next_round_continues_where_data_ended(server):
+    await drive(server, 5)
+    first = {r[1]: r for r in server["bodies"][0]}
+    again = {r[1]: r for r in server["bodies"][4]}
+    k = next(iter(set(first) & set(again)))
+    assert abs((np.datetime64(again[k][4]) - np.datetime64(first[k][5])).astype(int)) <= 2
+
+
+async def test_event_request_goes_first_with_all_components(server):
+    await drive(server, 1, lambda e: e.jobs.append((["KO.S07", "KO.S08"], NOW - 700, NOW - 400)))
+    assert {(r[1], r[3]) for r in server["bodies"][0]} == {(s, c) for s in ("S07", "S08") for c in ("HHZ", "HHN", "HHE")}
+
+
+@pytest.mark.parametrize("reply", [(503, b""), (200, b"<html><body>Login</body></html>")])      # ağ geçidi, veri yerine 200 koduyla giriş sayfası verebilir
+async def test_failed_event_request_is_retried(server, reply):
+    server["fail"].append(reply)
+    eng = await drive(server, 3, lambda e: e.jobs.append((["KO.S07"], NOW - 700, NOW - 400)))
+    assert [r[1] for r in server["bodies"][1]] == ["S07"] * 3
+    assert "S07" in {p.sta for p in eng.got}
+
+
+async def test_components_already_at_hand_are_not_requested_again(server):
+    def prepare(eng):
+        eng.waves.add(Packet("KO", "S07", "", "HHZ", NOW - 720, 100.0, np.ones(33000, "f4")))
+        eng.jobs.append((["KO.S07"], NOW - 700, NOW - 400))
+    await drive(server, 1, prepare)
+    assert [(r[1], r[3]) for r in server["bodies"][0]] == [("S07", "HHN"), ("S07", "HHE")]
+
+
+async def test_station_with_a_dead_vertical_is_scanned_with_its_horizontals(server):
+    await drive(server, 4, lambda e: e.blind.add("KO.S05"))
+    assert {(r[1], r[3]) for b in server["bodies"][:4] for r in b if r[1] == "S05" or r[3] != "HHZ"} == {("S05", "HHZ"), ("S05", "HHN"), ("S05", "HHE")}

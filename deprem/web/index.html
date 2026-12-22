@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Canlı Deprem Çözümleme · Türkiye ve çevresi</title>
+<meta name="description" content="Sismometre kayıtlarından bağımsız ve otomatik deprem çözümü: konum, derinlik, büyüklük, şiddet ve fay düzlemi, saniyeler içinde.">
+<meta name="theme-color" content="#0b1120">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: https://raw.githubusercontent.com">
+<link rel="icon" href="static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="static/leaflet/leaflet.css">
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<a class="skip" href="#list">Deprem listesine geç</a>
+
+<aside id="side" aria-label="Depremler">
+  <header>
+    <h1>Canlı Deprem</h1>
+    <p id="live" class="live" role="status"><i aria-hidden="true"></i><span>Bağlanıyor…</span></p>
+  </header>
+  <dl id="kpi" class="kpi"></dl>
+  <div class="filters">
+    <div id="span" class="seg" role="group" aria-label="Zaman aralığı">
+      <button data-h="24" aria-pressed="true">24 saat</button><button data-h="72" aria-pressed="false">3 gün</button><button data-h="168" aria-pressed="false">7 gün</button>
+    </div>
+    <label>En küçük büyüklük
+      <select id="minmag"><option value="-9">Tümü</option><option value="2">2+</option><option value="3">3+</option><option value="4">4+</option><option value="5">5+</option></select>
+    </label>
+  </div>
+  <ol id="list" tabindex="-1"></ol>
+  <footer>
+    <p><strong>Resmî değildir.</strong> Bilgisayarın kendi çözümüdür, hata içerebilir. Resmî bilgi: <a href="https://deprem.afad.gov.tr" target="_blank" rel="noopener">AFAD</a></p>
+    <button id="about" class="link">Nasıl çalışır?</button>
+  </footer>
+</aside>
+
+<main>
+  <div id="map" aria-label="Deprem haritası"></div>
+  <div id="alert" class="alert" role="alert" hidden></div>
+  <div class="tools" role="toolbar" aria-label="Harita seçenekleri">
+    <button id="t-sound" aria-pressed="false" title="Yeni depremde sesli uyarı"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg><span>Ses</span></button>
+    <button id="t-notify" aria-pressed="false" title="Yeni depremde tarayıcı bildirimi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 21h4"/></svg><span>Bildirim</span></button>
+    <button id="t-stations" aria-pressed="true" title="İstasyonları göster"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5l8 14H4L12 5z"/></svg><span>İstasyon</span></button>
+    <button id="t-dark" aria-pressed="true" title="Koyu harita"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg><span>Koyu</span></button>
+  </div>
+  <details class="legend" id="legend">
+    <summary>Gösterge</summary>
+    <ul>
+      <li><i class="dot m0"></i>3'ten küçük</li><li><i class="dot m3"></i>3,0–3,9</li><li><i class="dot m4"></i>4,0–4,9</li><li><i class="dot m5"></i>5,0 ve üzeri</li>
+      <li><i class="tri on"></i>Canlı istasyon</li><li><i class="tri late"></i>5 dk gecikmeli istasyon</li><li><i class="tri off"></i>Veri gelmiyor</li>
+      <li><i class="ring p"></i>P dalgası cephesi</li><li><i class="ring s"></i>S dalgası cephesi</li>
+    </ul>
+  </details>
+</main>
+
+<section id="detail" aria-label="Deprem ayrıntısı" hidden></section>
+
+<dialog id="info">
+  <h2>Nasıl çalışır?</h2>
+  <p>Bu site hiçbir kurumun deprem çözümünü kullanmaz. Sismometrelerin ham kayıtlarını toplar; P ve S dalgalarını, konumu, derinliği, büyüklüğü, şiddeti ve fay düzlemini kendisi hesaplar.</p>
+  <ul>
+    <li><strong>Canlı istasyonlar</strong> birkaç saniye geriden gelir; hissedilen depremlerin ilk çözümü genellikle dalgalar en az dört istasyona ulaşınca, yaklaşık 20–70 saniyede oluşur.</li>
+    <li><strong>Gecikmeli istasyonlar</strong> (KOERI ve Atina açık arşivleri) verisini yaklaşık 5 dakika sonra yayımlar. Bu veri gelince çözüm keskinleşir ve küçük depremler eklenir.</li>
+    <li>İlk büyüklük yalnız P dalgasından tahmindir; S dalgası gelince ML, yeterli veri varsa Mw olarak güncellenir.</li>
+    <li>Yer sarsıntısı şiddeti bir tahmindir; hasar bilgisi değildir. Site erken uyarı hizmeti değildir.</li>
+  </ul>
+  <h3>Veri ve kaynaklar</h3>
+  <p>Dalga verisi: Boğaziçi Üniversitesi KOERI (KO), GEOFON/GFZ (GE), Atina Ulusal Gözlemevi (HL) ve EarthScope üzerinden açık yayın yapan ağlar. Faz seçici ağırlıkları: SeisBench (PhaseNet; INSTANCE, GEOFON, STEAD). Yer adları: GeoNames (CC BY 4.0). Harita: © OpenStreetMap katkıcıları (ODbL).</p>
+  <form method="dialog"><button class="primary">Kapat</button></form>
+</dialog>
+
+<script src="static/leaflet/leaflet.js"></script>
+<script type="module" src="static/app.js"></script>
+</body>
+</html>

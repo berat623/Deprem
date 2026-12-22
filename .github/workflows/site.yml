@@ -1,0 +1,25 @@
+name: Siteyi yayınla
+on:
+  push:
+    branches: [main]
+    paths: ["deprem/web/**", ".github/workflows/site.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.yayin.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir _site && cp deprem/web/index.html _site/ && cp -r deprem/web _site/static
+      - uses: actions/upload-pages-artifact@v3
+      - id: yayin
+        uses: actions/deploy-pages@v4

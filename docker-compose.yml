@@ -1,0 +1,19 @@
+services:
+  deprem:
+    build: .
+    restart: unless-stopped
+    environment: [TILE_URL]                 # boşsa OpenStreetMap
+    volumes: ["veri:/veri"]
+    logging: &log { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      SITE: ${SITE:?.env dosyasına SITE=alanadiniz.com yazın}
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    depends_on: [deprem]
+    logging: *log
+volumes:
+  veri:
+  caddy:
