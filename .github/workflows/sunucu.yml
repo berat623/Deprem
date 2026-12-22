@@ -1,0 +1,58 @@
+name: Sunucu kurulumunu dene
+# Boş bir Linux makinesinde baştan sona: kur.sh → canlı veri → çözümlerin anahtarla depoya yazılması.
+# GitHub'ın SSH kapısı yerine aynı makinedeki sahte depo, zil sunucusu yerine boşluk konur: gerçek depoya ve siteye dokunulmaz.
+on:
+  push:
+    branches: [main]
+    paths: [kur.sh, Dockerfile, .dockerignore, docker-compose.yml, requirements.txt, "deprem/*.py", "tests/**", .github/workflows/sunucu.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash      # pipefail
+jobs:
+  kur:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Docker'sız sunucu ve sahte GitHub
+        run: |
+          sudo apt-get purge -qqy 'docker*' containerd.io > /dev/null
+          hash -r; if command -v docker; then exit 1; fi
+          sudo useradd -m -s /bin/bash git
+          sudo -u git mkdir -p -m 700 /home/git/.ssh /home/git/berat623
+          sudo git clone -q --bare "$PWD" /home/git/berat623/Deprem.git && sudo chown -R git: /home/git
+          sudo systemctl start ssh
+          sudo iptables -t nat -A PREROUTING -p tcp --dport 22 -j REDIRECT
+          sudo iptables -t raw -A PREROUTING -d ntfy.sh -j DROP
+      - name: Kur
+        run: |
+          sudo bash < kur.sh > kur.log 2>&1 & kur=$!
+          until key=$(grep -om1 '^ssh-ed25519 .*' kur.log); do kill -0 $kur || break; sleep 1; done
+          sleep 8                                    # anahtar henüz eklenmemişken beklemeli
+          echo "$key" | sudo -u git tee /home/git/.ssh/authorized_keys > /dev/null
+          wait $kur || { cat kur.log; exit 1; }
+          tail -n 40 kur.log
+      - name: Çözümler depoya yazılıyor mu
+        run: |
+          ozet() { sudo -u git git -C /home/git/berat623/Deprem.git show veri:ozet.json; }
+          for i in $(seq 30); do ozet | jq -e '.status.online >= 30' > /dev/null && break; sleep 4; done
+          ozet | jq -c '{deprem: (.events | length), canli: .status.online, arsiv: .status.archives}'
+          ozet | jq -e '.status.online >= 30 and (.events | length) > 0' > /dev/null    # canlı veri akıyor, sitenin geçmişi alınmış
+      - name: Testler
+        run: |
+          sudo docker run --rm -u root -v "$PWD/tests:/app/tests:ro" -v "$PWD/pytest.ini:/app/pytest.ini:ro" deprem-deprem \
+            sh -c "pip install -q --root-user-action=ignore pytest pytest-asyncio && python -m pytest -q -p no:cacheprovider"
+      - name: Yeniden çalıştırınca günceller
+        run: sudo bash < kur.sh 2>&1 | tail -n 12
+      - name: Yük ve günlük
+        if: always()
+        run: |
+          sudo docker stats --no-stream || true
+          sudo docker logs --tail 40 deprem-deprem-1 || true

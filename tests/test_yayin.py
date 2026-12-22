@@ -27,10 +27,10 @@ def rung(monkeypatch):
     return out
 
 
-def publisher(tmp_path):
-    store = Store(tmp_path / "a.db")
+def publisher(tmp_path, home="a"):
+    store = Store(tmp_path / f"{home}.db")
     hub = app.Hub(store, dict(list(stations.load().items())[:5]))
-    return yayin.Publisher("kisi/Depo", store, hub, tmp_path / "yayin", str(tmp_path / "uzak.git")), store
+    return yayin.Publisher("kisi/Depo", store, hub, tmp_path / home, str(tmp_path / "uzak.git")), store
 
 
 def test_solutions_reach_the_repository_and_withdrawn_ones_leave_it(tmp_path, rung, monkeypatch):
@@ -75,3 +75,41 @@ def test_the_bell_stays_within_the_daily_limit_and_keeps_room_for_new_earthquake
     day = [pub.ring(v, new=False, now=1e9 + 11 * v) for v in range(7850)]       # bütün gün, 11 saniyede bir güncelleme
     assert sum(day) < 250 and all(day[:30])
     assert pub.ring(7851, new=True, now=1e9 + 11 * 7851)                        # güncellemeler payı bitirse de yeni depreme yer kalır
+
+
+def test_the_last_started_engine_publishes_and_the_other_takes_over_when_it_falls_silent(tmp_path, monkeypatch):
+    git(tmp_path, "init", "-q", "--bare", str(tmp_path / "uzak.git"))
+    (home, _), (server, _) = publisher(tmp_path, "ev"), publisher(tmp_path, "sunucu")
+    home.push()
+    server.push()                                                               # sonradan başlayan devralır
+    with pytest.raises(yayin.Replaced):
+        home.push()
+    server.push()
+    monkeypatch.setattr(yayin, "SILENCE", 0.2)
+    home.standby()                                                              # sunucu sustu
+    home.push()
+    with pytest.raises(yayin.Replaced):
+        server.push()
+
+
+def test_a_send_whose_answer_was_lost_is_not_mistaken_for_another_engine(tmp_path):
+    git(tmp_path, "init", "-q", "--bare", str(tmp_path / "uzak.git"))
+    pub, _ = publisher(tmp_path)
+    pub.push()
+    known = pub.head
+    pub.push()
+    pub.head = known                                                            # ikinci gönderimin yanıtı gelmemiş gibi
+    pub.push()
+    assert git(tmp_path / "uzak.git", "rev-parse", "veri").stdout.strip() == pub.head != known
+
+
+def test_a_new_installation_adopts_the_published_history(tmp_path):
+    git(tmp_path, "init", "-q", "--bare", str(tmp_path / "uzak.git"))
+    (home, old), (server, new) = publisher(tmp_path, "ev"), publisher(tmp_path, "sunucu")
+    ev = EV | {"t0": time.time() - 100, "updated": 1.0}
+    server.adopt()                                                              # depo boşken sorun çıkarmaz
+    old.save(ev)
+    old.save_waves(ev["id"], gzip.compress(b"[1]"))
+    home.push()
+    server.adopt()
+    assert new.get(ev["id"]) == old.get(ev["id"]) and gzip.decompress(new.waves(ev["id"])) == b"[1]"

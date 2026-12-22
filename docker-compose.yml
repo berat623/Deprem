@@ -1,16 +1,20 @@
 services:
   deprem:
     build: .
+    init: true
     restart: unless-stopped
-    environment: [TILE_URL]                 # boşsa OpenStreetMap
+    environment:
+      DEPREM_GITHUB: ${DEPREM_GITHUB-berat623/Deprem}   # çözümlerin yazılacağı depo
+      TILE_URL: ${TILE_URL-}                            # boşsa OpenStreetMap
     volumes: ["veri:/veri"]
     logging: &log { driver: json-file, options: { max-size: "10m", max-file: "3" } }
-  web:
+  web:                                                  # isteğe bağlı: siteyi kendi alan adınızda da barındırır
+    profiles: [site]
     image: caddy:2
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
-      SITE: ${SITE:?.env dosyasına SITE=alanadiniz.com yazın}
+      SITE: ${SITE-localhost}
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
     depends_on: [deprem]
     logging: *log

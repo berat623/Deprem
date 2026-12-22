@@ -199,6 +199,7 @@ async def run():
             if n % 17280 == 1:
                 await loop.run_in_executor(None, store.purge)
     if site:
+        await loop.run_in_executor(None, site.adopt)
         site.start()
         loop.call_later(40, site.mark)                           # ilk istasyon durumu gelince
     runner = web.AppRunner(make(hub), access_log=None)
