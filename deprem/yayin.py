@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -75,7 +76,7 @@ class Publisher:
     def __init__(self, repo, store, hub, folder, url=None):
         self.public, key = url or f"https://github.com/{repo}.git", folder.parent / "anahtar"
         self.url, self.env = (f"git@github.com:{repo}.git", ENV | {"GIT_SSH_COMMAND": shlex.join(ssh(key))}) if key.exists() else (self.public, ENV)
-        self.store, self.hub, self.folder, self.sent, self.count, self.changed = store, hub, folder, {}, 0, threading.Event()
+        self.store, self.hub, self.folder, self.sent, self.drawn, self.count, self.changed = store, hub, folder, {}, {}, 0, threading.Event()
         self.head, self.mine = "", collections.deque(maxlen=50)                  # depodaki son sürümümüz ve gönderdiklerimiz
         self.bell, self.rings, self.rung = "https://ntfy.sh/deprem-" + hashlib.sha256(repo.encode()).hexdigest()[:16], RINGS[0], 0.0
         folder.mkdir(parents=True, exist_ok=True)
@@ -140,7 +141,7 @@ class Publisher:
                     self.head = there
                     return
                 seen = there
-            except subprocess.SubprocessError as e:                              # ağ yokken öbür motorun susup susmadığı bilinemez
+            except (subprocess.SubprocessError, OSError) as e:                   # ağ yokken öbür motorun susup susmadığı bilinemez
                 log.debug("depo okunamadı: %s", e)
             time.sleep(SILENCE)
 
@@ -157,8 +158,8 @@ class Publisher:
                 log.warning("siteye başka bir motor yazıyor; o susarsa bu motor devralacak")
                 self.standby()
                 self.mark()
-            except (subprocess.SubprocessError, OSError) as e:
-                log.warning("siteye gönderilemedi, yeniden denenecek: %s", (getattr(e, "stderr", None) or str(e)).strip()[-300:])
+            except Exception as e:                                               # iş parçacığı ölürse site sessizce eskir
+                log.warning("siteye gönderilemedi, yeniden denenecek: %s %s", type(e).__name__, (getattr(e, "stderr", None) or str(e)).strip()[-300:])
                 self.mark()
                 time.sleep(2 * GAP)
             time.sleep(GAP)
@@ -175,6 +176,17 @@ class Publisher:
     def _send(self, version):
         urllib.request.urlopen(urllib.request.Request(self.bell, data=str(version).encode(), headers={"User-Agent": "seismic-monitor/1.0"}), timeout=10).close()
 
+    def _waves(self, id, name, now):
+        """Dalga kayıtları büyüktür (sıkışık 130 KB) ve GitHub eski sürümleri silmeyebilir: depremin yaşıyla seyrekleşerek yenilenir, arada öncekinin aynısı yazılır.
+        shortcut: depo yılda birkaç GB büyüyebilir, 5 GB'a yaklaşırsa veri dalı ayrı bir depoya taşınır."""
+        e, old = self.store.get(id), self.folder / f"dalga/{self.sent.get(id)}.json"
+        if e["status"] != "kesin" and now - self.drawn.get(id, 0) < max(60, (now - e["t0"]) / 2) and old.exists():
+            shutil.copyfile(old, old.with_name(f"{name}.json"))
+        else:
+            waves = self.store.waves(id)
+            self._write(f"dalga/{name}.json", json.loads(gzip.decompress(waves)) if waves else [])
+            self.drawn[id] = now if waves else 0
+
     def push(self):
         now = time.time()
         events, version = self.store.recent(now - DAYS * 86400), int(now)
@@ -183,9 +195,8 @@ class Publisher:
         names = {e["id"]: self._name(e) for e in events}
         for id, name in names.items():
             if self.sent.get(id) != name:
-                waves = self.store.waves(id)
                 self._write(f"deprem/{name}.json", self.store.get(id))
-                self._write(f"dalga/{name}.json", json.loads(gzip.decompress(waves)) if waves else [])
+                self._waves(id, name, now)
         for f in self.folder.glob("*/*.json"):
             if f.stem not in names.values() and f.stat().st_mtime < now - KEEP:
                 f.unlink()

@@ -60,14 +60,30 @@ def test_a_failed_send_is_repeated(tmp_path, monkeypatch):
     monkeypatch.setattr(yayin, "GAP", 0.1)
     pub, store = publisher(tmp_path)
     store.save(EV | {"t0": time.time() - 100, "updated": 1.0})
+    recent, store.recent = store.recent, lambda *a: 1 / 0
     pub.start()
     pub.mark()
+    time.sleep(0.5)                                                             # beklenmedik hata: iş parçacığı ölmemeli
+    store.recent = recent
     time.sleep(1)                                                               # depo henüz yok: gönderim başarısız olur
     git(tmp_path, "init", "-q", "--bare", str(tmp_path / "uzak.git"))
     end = time.time() + 15
     while not (sent := read(tmp_path / "uzak.git", "ozet.json")) and time.time() < end:
         time.sleep(0.2)
     assert sent["events"][0]["id"] == EV["id"]
+
+
+def test_large_waveforms_do_not_travel_with_every_update(tmp_path):
+    git(tmp_path, "init", "-q", "--bare", str(tmp_path / "uzak.git"))
+    pub, store = publisher(tmp_path)
+    seen = []
+    for n, status in enumerate(["ilk", "ilk", "otomatik", "kesin"]):
+        store.save(EV | {"t0": time.time() - 100, "updated": float(n), "status": status})
+        if n:                                                                   # ilk çözüm dalgalar hazır olmadan gitmiş olabilir
+            store.save_waves(EV["id"], gzip.compress(json.dumps([n]).encode()))
+        pub.push()
+        seen.append(read(tmp_path / "uzak.git", f"dalga/{EV['id']}-{n * 10}.json"))
+    assert seen == [[], [1], [1], [3]]                                          # ara sürüm öncekinin aynısını gösterir, son çözüm yenisini
 
 
 def test_the_bell_stays_within_the_daily_limit_and_keeps_room_for_new_earthquakes(tmp_path, rung):

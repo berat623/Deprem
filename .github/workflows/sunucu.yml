@@ -51,6 +51,12 @@ jobs:
             sh -c "pip install -q --root-user-action=ignore pytest pytest-asyncio pytest-xdist; pip install -q --root-user-action=ignore --only-binary :all: obspy; python -m pytest -q -n 3 -p no:cacheprovider"
       - name: Yeniden çalıştırınca günceller
         run: sudo bash < kur.sh 2>&1 | tail -n 12
+      - name: Kendi alan adı seçeneği (kılavuzdaki komutlar)
+        run: |
+          cd /opt/deprem
+          printf 'COMPOSE_PROFILES=site\nSITE=localhost\n' | sudo tee .env > /dev/null
+          sudo docker compose up -d
+          curl -ksS --fail --retry 15 --retry-all-errors --retry-delay 3 https://localhost/healthz | tail -c 160
       - name: Yük ve günlük
         if: always()
         run: |
