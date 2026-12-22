@@ -54,6 +54,7 @@ jobs:
       - name: Yeniden çalıştırınca günceller
         run: sudo bash < kur.sh 2>&1 | tail -n 12
       - name: Kendi alan adı seçeneği (kılavuzdaki komutlar)
+        if: matrix.os == 'ubuntu-24.04'              # ARM deneme makinesinde 443 kapısı dolu
         run: |
           cd /opt/deprem
           printf 'COMPOSE_PROFILES=site\nSITE=localhost\n' | sudo tee .env > /dev/null
