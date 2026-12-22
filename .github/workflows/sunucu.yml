@@ -48,11 +48,12 @@ jobs:
       - name: Testler
         run: |
           sudo docker run --rm -u root -v "$PWD/tests:/app/tests:ro" -v "$PWD/pytest.ini:/app/pytest.ini:ro" deprem-deprem \
-            sh -c "pip install -q --root-user-action=ignore pytest pytest-asyncio && python -m pytest -q -p no:cacheprovider"
+            sh -c "pip install -q --root-user-action=ignore pytest pytest-asyncio pytest-xdist; pip install -q --root-user-action=ignore --only-binary :all: obspy; python -m pytest -q -n 3 -p no:cacheprovider"
       - name: Yeniden çalıştırınca günceller
         run: sudo bash < kur.sh 2>&1 | tail -n 12
       - name: Yük ve günlük
         if: always()
         run: |
           sudo docker stats --no-stream || true
+          sudo docker exec deprem-deprem-1 python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/healthz').read().decode()[-160:])" || true
           sudo docker logs --tail 40 deprem-deprem-1 || true

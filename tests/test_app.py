@@ -89,7 +89,11 @@ async def test_pages_travel_compressed(client):
     r = await client.get("/static/leaflet/leaflet.js", headers={"Accept-Encoding": "gzip, br"}, auto_decompress=False)
     sent = await r.read()
     assert r.headers["Content-Encoding"] == "gzip" and gzip.decompress(sent) == file and len(sent) < len(file) / 2
-    again = await client.get("/static/leaflet/leaflet.js", headers={"Accept-Encoding": "gzip", "If-None-Match": r.headers["ETag"]})
-    assert again.status == 304 and await again.read() == b""                    # değişmeyen dosya yeniden gönderilmez
+    for method, tag, status in ("GET", r.headers["ETag"], 304), ("HEAD", "yok", 200):        # değişmeyen dosya ve yalnız başlık: gövde gönderilmez
+        reader, writer = await asyncio.open_connection(client.host, client.port)
+        writer.write(f"{method} /static/leaflet/leaflet.js HTTP/1.1\r\nHost: x\r\nAccept-Encoding: gzip\r\nIf-None-Match: {tag}\r\nConnection: close\r\n\r\n".encode())
+        raw = await reader.read()
+        writer.close()
+        assert raw.startswith(f"HTTP/1.1 {status}".encode()) and raw.endswith(b"\r\n\r\n"), raw[-80:]
     plain = await client.get("/static/leaflet/leaflet.js", headers={"Accept-Encoding": "identity"})
     assert "Content-Encoding" not in plain.headers and await plain.read() == file

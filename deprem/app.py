@@ -130,7 +130,8 @@ async def _secure(req, handler):
         r = e
     if not r.prepared:
         r.headers.update(HEADERS)
-        if "gzip" in req.headers.get("Accept-Encoding", "") and "Content-Encoding" not in r.headers:
+        bodyless = req.method != "GET" or "If-None-Match" in req.headers or "If-Modified-Since" in req.headers     # aiohttp gövdesiz yanıta da sıkıştırma artığı ekliyor
+        if "gzip" in req.headers.get("Accept-Encoding", "") and "Content-Encoding" not in r.headers and not bodyless:
             r.enable_compression(web.ContentCoding.gzip)
     if isinstance(r, web.HTTPException):
         raise r

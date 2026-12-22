@@ -38,52 +38,55 @@ Site `http://localhost:8000` adresinde açılır.
 
 ## Yayındaki site
 
-Site GitHub Pages'te durur ve hep açıktır. GitHub yalnızca sayfayı barındırır; hesabı yapan motor bir bilgisayarda çalışır. Motor çözdüğü depremi bu deponun `veri` dalına yazar ve [ntfy.sh](https://ntfy.sh) üzerinden açık sayfalara haber verir; deprem sayfaya birkaç saniyede düşer. ntfy.sh iletisi yalnız sürüm numarası taşır, veri hep bu depodan okunur. Günlük ileti sınırı dolarsa sayfalar en geç 5–6 dakikada bir kendileri yenilenir. Motor kapalıyken site açık kalır, "Motor şu an kapalı" yazar ve yeni deprem düşmez.
+Site GitHub Pages'te durur ve hep açıktır. GitHub yalnızca sayfayı barındırır; hesabı yapan motor bir bilgisayarda ya da [sunucuda](#motoru-724-çalışan-bir-sunucuya-kurmak) çalışır. Motor çözdüğü depremi bu deponun `veri` dalına yazar ve [ntfy.sh](https://ntfy.sh) üzerinden açık sayfalara haber verir; deprem sayfaya birkaç saniyede düşer. ntfy.sh iletisi yalnız sürüm numarası taşır, veri hep bu depodan okunur. Günlük ileti sınırı dolarsa sayfalar en geç 5–6 dakikada bir kendileri yenilenir. Motor kapalıyken site açık kalır, "Motor şu an kapalı" yazar ve yeni deprem düşmez.
 
 Motoru Windows'ta başlatmak için [baslat.cmd](baslat.cmd) dosyasına çift tıklayın; durdurmak için açılan pencereyi kapatın. Bilgisayarda [GitHub CLI](https://cli.github.com) kurulu ve `gh auth login` ile oturum açılmış olmalıdır. Motor çalıştıkça bilgisayar kendiliğinden uyumaz; elle uyutursanız ya da dizüstünün kapağını kapatırsanız motor durur.
 
 `deprem/web` klasöründeki bir değişiklik `main` dalına gönderilince site kendiliğinden güncellenir.
 
-## Kendi sunucunuzda 7/24 yayın
+## Motoru 7/24 çalışan bir sunucuya kurmak
 
-Motorla siteyi birlikte barındırır. Çözümler açık sayfalara beklemeden gider.
+Bilgisayarınız kapalıyken de yeni deprem düşmesi için motoru küçük bir Linux sunucuda çalıştırın. Site yine GitHub Pages'te durur; alan adı ya da dışarıya açık bir kapı gerekmez.
 
-Gerekenler: 2 çekirdek ve 2 GB (rahat çalışması için 4 GB) bellekli bir Linux sunucu, bir alan adı, açık 80 ve 443 kapıları. Motor sürekli olarak yaklaşık 1,4 çekirdek ve 800 MB bellek kullanır.
+Gerekenler: Ubuntu 24.04, 2 çekirdek, 4 GB bellek. Kurulum x86 ve ARM işlemcili boş Ubuntu makinelerinde [baştan sona denenir](.github/workflows/sunucu.yml).
 
-1. Alan adınızın DNS ayarında sunucunun IP adresine bir **A kaydı** açın.
-2. Dosyaları sunucuya kopyalayın (`.venv`, `veri` ve `tests` gerekmez):
-
-   ```powershell
-   scp -r deprem Dockerfile docker-compose.yml Caddyfile requirements.txt .dockerignore kullanici@SUNUCU:canli-deprem/
-   ```
-
-3. Sunucuda, [Docker kurulu](https://docs.docker.com/engine/install/) hâldeyken:
+1. Sunucuya bağlanıp şu komutu çalıştırın:
 
    ```bash
-   cd canli-deprem
-   echo "SITE=deprem.ornek.com" > .env
-   docker compose up -d --build
+   curl -fsSL https://raw.githubusercontent.com/berat623/Deprem/main/kur.sh | sudo bash
    ```
 
-HTTPS sertifikasını Caddy kendisi alır ve yeniler. Sunucu yeniden başlarsa ya da motor takılırsa hizmet kendiliğinden ayağa kalkar. Deprem kayıtları `veri` biriminde kalıcıdır.
+2. Kurulum `ssh-ed25519` ile başlayan bir satır gösterip bekler. Satırı deponun [anahtar ekleme sayfasına](https://github.com/berat623/Deprem/settings/keys/new) yapıştırın, **Allow write access** kutusunu işaretleyip ekleyin. Bu anahtar yalnız bu depoya yazabilir ve sunucudan çıkmaz.
+
+Kurulum kendiliğinden sürer, canlı veri akmaya başlayınca biter. Sitedeki geçmiş depremleri de alır. Sunucu yeniden başlarsa ya da motor takılırsa motor kendiliğinden açılır.
+
+- **Güncelleme:** aynı komutu yeniden çalıştırın.
+- **Günlük:** `cd /opt/deprem && sudo docker compose logs -f deprem`
+- **Durdurma:** `cd /opt/deprem && sudo docker compose down`
+
+Aynı anda birden çok motor çalışırsa siteye en son başlatılan yazar. Öbürü bekler; yazan motor susarsa 7–14 dakika içinde yerini alır.
+
+### Siteyi kendi alan adınızda da barındırmak (isteğe bağlı)
+
+Çözümler açık sayfalara GitHub'ı beklemeden gider. Alan adınızın **A kaydını** sunucunun IP adresine yöneltin, 80 ve 443 kapılarını açın, sonra:
 
 ```bash
-docker compose logs -f deprem      # günlük
-docker compose ps                  # sağlık durumu
-docker compose up -d --build       # güncelleme
+cd /opt/deprem
+printf 'COMPOSE_PROFILES=site\nSITE=deprem.ornek.com\n' | sudo tee .env
+sudo docker compose up -d
 ```
 
-`https://alanadiniz/healthz`, canlı veri 5 dakikadan eskiyse 503 döndürür; dışarıdan bir izleme hizmetine verilebilir.
+HTTPS sertifikasını Caddy kendisi alır ve yeniler. `https://alanadiniz/healthz`, canlı veri 5 dakikadan eskiyse 503 döndürür; dışarıdan bir izleme hizmetine verilebilir.
 
 ## Ayarlar
 
 | Değişken | Anlamı | Varsayılan |
 |---|---|---|
-| `SITE` | Alan adı (yalnız Docker) | zorunlu |
+| `SITE` | Kendi alan adınız (yalnız sunucuda, isteğe bağlı) | – |
 | `TILE_URL` | Harita döşemesi adresi, ör. `https://.../{z}/{x}/{y}.png` | OpenStreetMap |
 | `DEPREM_DATA` | Veritabanı klasörü | `veri/` |
 | `PORT` | Kapı | 8000 |
-| `DEPREM_GITHUB` | Çözümlerin gönderileceği depo, ör. `kullanici/Depo` | kapalı |
+| `DEPREM_GITHUB` | Çözümlerin gönderileceği depo, ör. `kullanici/Depo` | kapalı (sunucuda `berat623/Deprem`) |
 | `PICKER_THREADS` | Dalga seçicinin iş parçacığı sayısı | 2 |
 
 OpenStreetMap'in kendi döşeme sunucusu yalnızca hafif kullanım içindir. Ziyaretçi sayısı artınca `.env` dosyasında `TILE_URL` ile başka bir sağlayıcı verin.
@@ -119,7 +122,7 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 
 - İstasyon listesi: `python -m deprem.stations` (birkaç ayda bir; yeni açılan ve kapanan istasyonlar için)
 - Yerleşim adları: GeoNames'ten `TR.zip`, `cities500.zip`, `admin1CodesASCII.txt` indirip `python -m deprem.places TR.zip cities500.zip admin1CodesASCII.txt`
-- Testler: `python -m pip install pytest pytest-asyncio`, ardından `python -m pytest`
+- Testler: `python -m pip install pytest pytest-asyncio obspy`, ardından `python -m pytest` (ObsPy yalnız bağımsız karşılaştırma içindir, motor kullanmaz)
 
 ## Kaynaklar
 

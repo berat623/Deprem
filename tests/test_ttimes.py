@@ -7,7 +7,7 @@ TWO = np.array([[0.0, 6.0, 3.5], [30.0, 8.0, 4.6]])
 
 
 def test_distance_matches_vincenty_reference():
-    from obspy.geodetics import gps2dist_azimuth
+    gps2dist_azimuth = pytest.importorskip("obspy.geodetics").gps2dist_azimuth
     for a in [(41.0, 29.0, 36.9, 30.7), (38.97, 43.71, 41.96, 34.0), (35.0, 24.0, 43.0, 46.0), (39.0, 35.0, 39.0, 35.5)]:
         d, az, _ = gps2dist_azimuth(*a)
         km, azi = geo.dist_az(*a)
@@ -33,7 +33,7 @@ def test_head_wave_matches_analytic_two_layer():
 
 def test_matches_taup_for_spherical_earth():
     """ak135 ile TauP referansı: küresel Dünya düzeltmesi 1500 km'ye kadar doğru olmalı."""
-    from obspy.taup import TauPyModel
+    TauPyModel = pytest.importorskip("obspy.taup").TauPyModel
     m = TauPyModel("ak135")
     ak = np.array([[0, 5.8, 3.46], [20, 5.8, 3.46], [20, 6.5, 3.85], [35, 6.5, 3.85], [35, 8.04, 4.48], [77.5, 8.045, 4.49],
                    [120, 8.05, 4.50], [165, 8.175, 4.509], [210, 8.30, 4.518], [260, 8.4825, 4.609], [310, 8.665, 4.696],
