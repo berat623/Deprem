@@ -79,7 +79,9 @@ class Publisher:
         self.store, self.hub, self.folder, self.sent, self.drawn, self.count, self.changed = store, hub, folder, {}, {}, 0, threading.Event()
         self.head, self.mine = "", collections.deque(maxlen=50)                  # depodaki son sürümümüz ve gönderdiklerimiz
         self.bell, self.rings, self.rung = "https://ntfy.sh/deprem-" + hashlib.sha256(repo.encode()).hexdigest()[:16], RINGS[0], 0.0
-        folder.mkdir(parents=True, exist_ok=True)
+        if folder.exists():                                                      # yarıda kesilmiş bir git işlemi kilit ya da bozuk kayıt bırakmış olabilir; içindeki her şey veritabanından yeniden yazılır
+            shutil.rmtree(folder, onexc=lambda remove, path, _: (os.chmod(path, 0o700), remove(path)))
+        folder.mkdir(parents=True)
         self.git("init", "-q")
         self._write("istasyonlar.json", hub.stations)
 

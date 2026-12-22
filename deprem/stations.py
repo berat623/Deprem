@@ -84,12 +84,13 @@ async def build():
     q = (f"level=channel&format=text&minlatitude={la0}&maxlatitude={la1}&minlongitude={lo0}&maxlongitude={lo1}"
          f"&endafter={time.strftime('%Y-%m-%dT00:00:00', time.gmtime())}&channel=HH?,BH?,EH?,SH?,HN?,EN?,BN?,HL?")
     urls = {k: a["url"] for k, a in config.ARCHIVES.items()} | config.METADATA
+    opened = {k: "&includerestricted=false" for k in config.ARCHIVES}                # kapalı istasyonlar veri yerine 403 döndürür
 
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120)) as http:
         async def text(name, url):
             for _ in range(3):
                 try:
-                    async with http.get(f"{url}/station/1/query?{q}") as r:
+                    async with http.get(f"{url}/station/1/query?{q}{opened.get(name, '')}") as r:
                         if r.status == 200:
                             return name, await r.text()
                 except (aiohttp.ClientError, asyncio.TimeoutError) as e:

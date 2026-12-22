@@ -73,6 +73,19 @@ def test_a_failed_send_is_repeated(tmp_path, monkeypatch):
     assert sent["events"][0]["id"] == EV["id"]
 
 
+def test_a_power_cut_during_a_send_does_not_block_the_next_start(tmp_path):
+    git(tmp_path, "init", "-q", "--bare", str(tmp_path / "uzak.git"))
+    pub, _ = publisher(tmp_path)
+    pub.push()
+    (pub.folder / ".git/index.lock").touch()                                    # yarıda kesilen git işleminden kalan kilit
+    for f in (pub.folder / ".git/objects").glob("??/*"):                        # ve diske yazılamamış kayıtlar
+        f.chmod(0o600)
+        f.write_bytes(b"")
+    pub, _ = publisher(tmp_path)
+    pub.push()
+    assert git(tmp_path / "uzak.git", "rev-parse", "veri").stdout.strip() == pub.head
+
+
 def test_large_waveforms_do_not_travel_with_every_update(tmp_path):
     git(tmp_path, "init", "-q", "--bare", str(tmp_path / "uzak.git"))
     pub, store = publisher(tmp_path)
