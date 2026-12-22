@@ -31,8 +31,12 @@ jobs:
           sudo systemctl start ssh
           sudo iptables -t nat -A PREROUTING -p tcp --dport 22 -j REDIRECT
           sudo iptables -t raw -A PREROUTING -d ntfy.sh -j DROP
+          sudo iptables -A FORWARD -j REJECT --reject-with icmp-host-prohibited          # Oracle'ın Ubuntu'sundaki güvenlik duvarı kuralı
       - name: Kur
         run: |
+          # yeni açılan sunucuda otomatik güncelleme paket yöneticisini bir süre kilitli tutar
+          sudo python3 -c "import fcntl, time; f = [open(p, 'w') for p in ('/var/lib/dpkg/lock-frontend', '/var/lib/apt/lists/lock')]; [fcntl.lockf(x, fcntl.LOCK_EX) for x in f]; time.sleep(45)" > /dev/null 2>&1 &
+          sleep 1
           sudo bash < kur.sh > kur.log 2>&1 & kur=$!
           until key=$(grep -om1 '^ssh-ed25519 .*' kur.log); do kill -0 $kur || break; sleep 1; done
           sleep 8                                    # anahtar henüz eklenmemişken beklemeli
@@ -63,6 +67,8 @@ jobs:
       - name: Yük ve günlük
         if: always()
         run: |
+          basla=$(date -d "$(sudo docker inspect -f '{{.State.StartedAt}}' deprem-deprem-1)" +%s) || true
+          sudo docker exec deprem-deprem-1 cat /sys/fs/cgroup/cpu.stat | awk -v s=$(($(date +%s) - basla)) '/^usage_usec/ {printf "%d saniyede ortalama %.2f çekirdek\n", s, $2 / 1e6 / s}' || true
           sudo docker stats --no-stream || true
           sudo docker exec deprem-deprem-1 python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/healthz').read().decode()[-160:])" || true
           sudo docker logs --tail 40 deprem-deprem-1 || true

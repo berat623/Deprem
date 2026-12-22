@@ -50,6 +50,17 @@ Bilgisayarınız kapalıyken de yeni deprem düşmesi için motoru küçük bir 
 
 Gerekenler: Ubuntu 24.04, 2 çekirdek, 4 GB bellek. Kurulum x86 ve ARM işlemcili boş Ubuntu makinelerinde [baştan sona denenir](.github/workflows/sunucu.yml).
 
+Oracle Cloud'un süresiz ücretsiz katmanı yeterlidir. [Hesabı açarken](https://signup.oraclecloud.com) ana bölge olarak **Germany Central (Frankfurt)** seçin: bölge sonradan değişmez, ücretsiz makine yalnız orada açılır ve Frankfurt'ta üç bölme (availability domain) vardır. Makineyi **Compute → Instances → Create instance** ile şöyle açın:
+
+| Alan | Seçim |
+|---|---|
+| Shape | Ampere → `VM.Standard.A1.Flex`, 2 OCPU, 12 GB (ücretsiz sınır). Öbür ücretsiz seçenek `VM.Standard.E2.1.Micro` 1 GB belleklidir, motora yetmez |
+| Image | Canonical Ubuntu 24.04 |
+| Networking | Yeni sanal ağ ve genel alt ağ (public subnet), "Automatically assign public IPv4 address" açık |
+| SSH keys | "Generate a key pair for me" → özel anahtarı indirin |
+
+"Out of host capacity" hatası o an yer olmadığını söyler: başka bir bölme seçin ya da daha sonra yeniden deneyin. Bağlanmak için: `ssh -i İNDİRİLEN_ANAHTAR.key ubuntu@SUNUCU_IP`
+
 1. Sunucuya bağlanıp şu komutu çalıştırın:
 
    ```bash
