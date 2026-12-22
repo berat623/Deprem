@@ -156,7 +156,7 @@ async def run():
     loop, inv = asyncio.get_running_loop(), stations.load()
     store = Store(config.DATA / "deprem.db")
     hub, worker = Hub(store, inv), ThreadPoolExecutor(1)
-    site = Publisher(f"https://github.com/{config.GITHUB}.git", store, hub, config.DATA / "yayin") if config.GITHUB else None
+    site = Publisher(config.GITHUB, store, hub, config.DATA / "yayin") if config.GITHUB else None
 
     def notify(kind, data):                                      # motorun iş parçacığında çalışır
         if kind == "waves":

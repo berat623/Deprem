@@ -4,7 +4,8 @@ import { ball, depthCurve, fits, section, trace } from "./charts.js";
 const $ = (q, root = document) => root.querySelector(q);
 /* GitHub Pages'te sunucu yoktur: motor çözümleri deponun "veri" dalına yazar, sayfa oradan okur */
 const REPO = location.hostname.endsWith(".github.io") ? `https://raw.githubusercontent.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}/veri/` : null;
-const json = async path => { const r = await fetch(path).catch(() => null); return r?.ok ? r.json() : null; };
+const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json() : null; };
+const file = (kind, id, updated) => REPO ? `${REPO}${kind}/${encodeURIComponent(id)}-${Math.round(updated * 10)}.json` : `api/events/${encodeURIComponent(id)}${kind === "dalga" ? "/waves" : ""}`;
 const MAP = L.map("map", { preferCanvas: true, zoomControl: false, minZoom: 4, maxZoom: 16, worldCopyJump: false });
 const COLORS = { m0: "#8fa3c0", m3: "#fbb315", m4: "#f18a59", m5: "#dc3c3d" };
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
@@ -158,7 +159,7 @@ async function open(id, fly = true) {
   S.open = id;
   if (other) { S.view = S.waves = S.wavesAt = S.framed = null; history.replaceState(null, "", `#${id}`); }
   render();
-  const v = await json(REPO ? `${REPO}deprem/${encodeURIComponent(id)}.json?${S.events.get(id)?.updated}` : `api/events/${encodeURIComponent(id)}`);
+  const v = await json(file("deprem", id, S.events.get(id)?.updated));
   if (S.open !== id) return;
   if (!v) { if (other) close(); return; }
   S.view = v;
@@ -246,7 +247,7 @@ const PANES = {
     if (S.wavesAt !== v.updated) {
       const id = v.id;
       S.wavesAt = v.updated;
-      json(REPO ? `${REPO}dalga/${encodeURIComponent(id)}.json?${v.updated}` : `api/events/${encodeURIComponent(id)}/waves`).then(x => { if (S.open === id) { S.waves = x ?? []; if (S.tab === "dalga") detail(false); } });
+      json(file("dalga", id, v.updated)).then(x => { if (S.open === id) { S.waves = x ?? []; if (S.tab === "dalga") detail(false); } });
     }
     if (!S.waves) return [h("p", { class: "note" }, "Kayıtlar yükleniyor…")];
     if (!S.waves.length) return [h("p", { class: "note" }, "Bu deprem için saklanmış kayıt yok.")];
@@ -298,8 +299,8 @@ function banner(e) {
 }
 const told = new Set();                         // uyarısı verilmiş ya da sayfa açılırken listede olan depremler
 const due = e => !told.has(e.id) && e.mag >= S.min && now() - e.t0 < 900;
-const worker = "Notification" in window && navigator.serviceWorker?.register("static/sw.js");
-const notices = f => worker && S.notify && Notification.permission === "granted" && worker.then(f);
+const worker = "Notification" in window && navigator.serviceWorker?.register("static/sw.js").catch(() => { $("#t-notify").hidden = true; });
+const notices = f => worker && S.notify && Notification.permission === "granted" && worker.then(r => r && f(r));
 const notice = e => notices(r => r.showNotification(`${nf(e.mag)} ${e.place}`, { body: `${clock(e.t0)} · ${nf(e.depth, 0)} km derin · otomatik çözüm`, tag: e.id, icon: "static/icon.svg" }));
 function announce(e) {
   told.add(e.id);
@@ -316,8 +317,8 @@ function onStatus(m) {
   S.status = m;
   beatAt = Date.now();
   if (REPO) {
-    const on = now() - m.now < 720 && m.live_age < 300;                      // motor en geç 5 dakikada bir bildirir
-    if (!on) S.status = {};
+    const on = now() - m.now < 720 && m.live_age < 300;                      // motor en geç 5 dakikada bir bildirir, önbellek 5 dakika ekler
+    if (!on) S.status = { now: m.now };
     live(on ? "on" : "bad", on ? `Motor çalışıyor · ${ago(m.now)}` : `Motor şu an kapalı · son bildirim ${ago(m.now)}`);
     return drawStations();
   }
@@ -360,7 +361,7 @@ const ON = {
   cancel({ id }) {
     S.events.delete(id);
     if ($("#alert").dataset.id === id) $("#alert").hidden = true;
-    notices(r => r.getNotifications({ tag: id })).then?.(n => n.forEach(x => x.close()));
+    notices(r => r.getNotifications({ tag: id })).then?.(n => n?.forEach(x => x.close()));
     if (S.open === id) close(); else render();
   },
   picks: ({ data }) => data.forEach(flash),
@@ -372,18 +373,36 @@ function connect() {
   socket.onmessage = m => { const d = JSON.parse(m.data); ON[d.type]?.(d); };
   socket.onclose = () => { live("bad", "Bağlantı koptu, yeniden deneniyor"); setTimeout(connect, Math.min(15000, 1000 * 2 ** tries++) * (.7 + Math.random() * .6)); };
 }
-/* Depodaki özet değiştiyse sunucudan gelen iletilerle aynı yoldan işlenir */
-async function poll() {
-  const m = await json(`${REPO}ozet.json?${Date.now()}`);
-  if (!m) live("bad", "Veri alınamadı, yeniden deneniyor");
-  else if (!S.hello) ON.hello({ ...m, stations: await json(`${REPO}istasyonlar.json`) ?? [] });
-  else {
-    const ids = new Set(m.events.map(e => e.id));
-    [...S.events.keys()].filter(id => !ids.has(id)).forEach(id => ON.cancel({ id }));
-    m.events.filter(e => S.events.get(e.id)?.updated !== e.updated).forEach(event => ON.event({ event }));
-    ON.status({ ...m.status, now: m.now });
+/* Depodan gelen özet, sunucudan gelen iletilerle aynı yoldan işlenir */
+let taken = 0, rung = 0, soon;
+async function take(m) {
+  if (!m || m.now <= taken) return;
+  taken = m.now;
+  if (!S.hello) {
+    ON.hello({ ...m, stations: await json(`${REPO}istasyonlar.json`) ?? [] });
+    return listen(m.bell);
   }
-  setTimeout(poll, 15000);
+  const ids = new Set(m.events.map(e => e.id));
+  [...S.events.keys()].filter(id => !ids.has(id)).forEach(id => ON.cancel({ id }));
+  m.events.filter(e => S.events.get(e.id)?.updated !== e.updated).forEach(event => ON.event({ event }));
+  ON.status({ ...m.status, now: m.now });
+}
+async function poll() {                                                        // zil kaçarsa diye; GitHub bu dosyayı 5 dakika önbellekte tutar
+  const m = await json(`${REPO}ozet.json`, { cache: "no-store" });
+  if (m) await take(m); else if (!S.hello) live("bad", "Veri alınamadı, yeniden deneniyor");
+  if (S.hello) onStatus(S.status);
+  setTimeout(poll, S.hello ? 60000 : 5000);
+}
+function listen(bell) {                                                        // zil, yeni sürümün numarasını söyler; dosyası depoda hazırdır
+  const s = new EventSource(`${bell}/sse?since=10m`);
+  s.onmessage = e => {
+    const v = +JSON.parse(e.data).message;
+    if (!(v > Math.max(rung, taken) && v < Date.now() / 1000 + 30)) return;
+    rung = v;
+    clearTimeout(soon);
+    soon = setTimeout(async () => take(await json(`${REPO}ozet/${rung}.json`)), 200);
+  };
+  s.onerror = () => { if (s.readyState === 2) setTimeout(listen, 60000, bell); };
 }
 setInterval(() => { if (socket?.readyState === 1 && Date.now() - beatAt > 20000) socket.close(); }, 5000);
 setInterval(() => document.querySelectorAll("[data-ago]").forEach(n => { n.textContent = ago(+n.dataset.ago); }), 1000);

@@ -4,6 +4,7 @@ import json
 import subprocess
 import time
 
+import pytest
 from deprem import app, stations, yayin
 from deprem.store import Store
 from test_app import EV
@@ -18,13 +19,21 @@ def read(remote, path):
     return json.loads(r.stdout) if r.returncode == 0 else None
 
 
+@pytest.fixture(autouse=True)
+def rung(monkeypatch):
+    """Zil gerçek sunucuya gitmesin; çalınan sürümler burada birikir."""
+    out = []
+    monkeypatch.setattr(yayin.Publisher, "_send", lambda self, version: out.append(version))
+    return out
+
+
 def publisher(tmp_path):
     store = Store(tmp_path / "a.db")
     hub = app.Hub(store, dict(list(stations.load().items())[:5]))
-    return yayin.Publisher(str(tmp_path / "uzak.git"), store, hub, tmp_path / "yayin"), store
+    return yayin.Publisher("kisi/Depo", store, hub, tmp_path / "yayin", str(tmp_path / "uzak.git")), store
 
 
-def test_solutions_reach_the_repository_and_withdrawn_ones_leave_it(tmp_path):
+def test_solutions_reach_the_repository_and_withdrawn_ones_leave_it(tmp_path, rung, monkeypatch):
     remote, ev = tmp_path / "uzak.git", EV | {"t0": time.time() - 100, "updated": 1.0}
     git(tmp_path, "init", "-q", "--bare", str(remote))
     pub, store = publisher(tmp_path)
@@ -32,13 +41,18 @@ def test_solutions_reach_the_repository_and_withdrawn_ones_leave_it(tmp_path):
     store.save_waves(ev["id"], gzip.compress(b"[1]"))
     pub.push()
     assert [e["id"] for e in read(remote, "ozet.json")["events"]] == [ev["id"]] and len(read(remote, "istasyonlar.json")) == 5
-    assert read(remote, f"deprem/{ev['id']}.json")["stations"] and read(remote, f"dalga/{ev['id']}.json") == [1]
+    assert read(remote, f"deprem/{ev['id']}-10.json")["stations"] and read(remote, f"dalga/{ev['id']}-10.json") == [1]
+    assert len(rung) == 1 and read(remote, f"ozet/{rung[0]}.json")["events"][0]["id"] == ev["id"]
+    pub.push()
+    assert len(rung) == 1                                                       # değişiklik yok: zil çalmaz
     store.save(ev | {"mag": 4.7, "updated": 2.0})
     pub.push()
-    assert read(remote, "ozet.json")["events"][0]["mag"] == 4.7 and read(remote, f"deprem/{ev['id']}.json")["mag"] == 4.7
+    assert read(remote, "ozet.json")["events"][0]["mag"] == 4.7 and read(remote, f"deprem/{ev['id']}-20.json")["mag"] == 4.7
+    assert read(remote, f"deprem/{ev['id']}-10.json")["mag"] == 4.5              # özeti eski kalmış sayfa için bir süre durur
     store.cancel(ev["id"])
+    monkeypatch.setattr(yayin, "KEEP", -1)
     pub.push()
-    assert read(remote, "ozet.json")["events"] == [] and read(remote, f"deprem/{ev['id']}.json") is None
+    assert read(remote, "ozet.json")["events"] == [] and read(remote, f"deprem/{ev['id']}-20.json") is None and len(rung) == 3
     assert git(remote, "rev-list", "--count", "veri").stdout.strip() == "1"     # depo büyümesin: hep tek kayıt
 
 
@@ -54,3 +68,10 @@ def test_a_failed_send_is_repeated(tmp_path, monkeypatch):
     while not (sent := read(tmp_path / "uzak.git", "ozet.json")) and time.time() < end:
         time.sleep(0.2)
     assert sent["events"][0]["id"] == EV["id"]
+
+
+def test_the_bell_stays_within_the_daily_limit_and_keeps_room_for_new_earthquakes(tmp_path, rung):
+    pub, _ = publisher(tmp_path)
+    day = [pub.ring(v, new=False, now=1e9 + 11 * v) for v in range(7850)]       # bütün gün, 11 saniyede bir güncelleme
+    assert sum(day) < 250 and all(day[:30])
+    assert pub.ring(7851, new=True, now=1e9 + 11 * 7851)                        # güncellemeler payı bitirse de yeni depreme yer kalır
