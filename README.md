@@ -38,7 +38,7 @@ Site `http://localhost:8000` adresinde açılır.
 
 ## Yayındaki site
 
-Site GitHub Pages'te durur ve hep açıktır. GitHub yalnızca sayfayı barındırır; hesabı yapan motor bir bilgisayarda çalışır. Motor çözdüğü depremi bu deponun `veri` dalına yazar, açık sayfalar 15 saniyede bir oradan okur. Motor kapalıyken site açık kalır, "Motor şu an kapalı" yazar ve yeni deprem düşmez.
+Site GitHub Pages'te durur ve hep açıktır. GitHub yalnızca sayfayı barındırır; hesabı yapan motor bir bilgisayarda çalışır. Motor çözdüğü depremi bu deponun `veri` dalına yazar ve [ntfy.sh](https://ntfy.sh) üzerinden açık sayfalara haber verir; deprem sayfaya birkaç saniyede düşer. ntfy.sh iletisi yalnız sürüm numarası taşır, veri hep bu depodan okunur. Günlük ileti sınırı dolarsa sayfalar en geç 5–6 dakikada bir kendileri yenilenir. Motor kapalıyken site açık kalır, "Motor şu an kapalı" yazar ve yeni deprem düşmez.
 
 Motoru Windows'ta başlatmak için [baslat.cmd](baslat.cmd) dosyasına çift tıklayın; durdurmak için açılan pencereyi kapatın. Bilgisayarda [GitHub CLI](https://cli.github.com) kurulu ve `gh auth login` ile oturum açılmış olmalıdır. Motor çalıştıkça bilgisayar kendiliğinden uyumaz; elle uyutursanız ya da dizüstünün kapağını kapatırsanız motor durur.
 
