@@ -1,0 +1,72 @@
+/* SeedLink v3 ve v4 istemcisi: canlı miniSEED akışı, kopunca kaldığı yerden devam. Python sürümü: deprem/seedlink.py
+   Taşıyıcıdan bağımsızdır: open(server) → { read(): Promise<Uint8Array | null>, write(metin), close() } */
+import { header } from "./mseed.js";
+
+export const SERVERS = [{ name: "earthscope", host: "rtserve.earthscope.org", port: 18000, proto: 3 }, { name: "geofon", host: "geofon.gfz.de", port: 18000, proto: 4 }];
+const STALL = 60, BACKLOG = 900;                                                // s; bu kadar süre paket gelmezse bağlantı yenilenir; kopmadan sonra en çok bu kadar geriye gidilir
+const latin = b => String.fromCharCode(...b), sleep = s => new Promise(r => setTimeout(r, 1000 * s));
+
+/* Sunucudan istenecek kanallar: istasyon → [[loc, bant]] */
+export const selection = (inv, server) => new Map(Object.entries(inv).filter(([, s]) => s.live === server).map(([k, s]) => [k, ["vel", "acc"].filter(g => g in s).map(g => [s[g].loc, s[g].band])]));
+
+class Reader {
+  constructor(link) { this.link = link; this.buf = new Uint8Array(65536); this.a = this.b = 0; }
+  get size() { return this.b - this.a; }
+  async more() {
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("yanıt yok")), 1000 * STALL); });
+    let got;
+    try { got = await Promise.race([this.link.read(), late]); } finally { clearTimeout(timer); }
+    if (!got) throw new Error("bağlantı kapandı");
+    if (this.b + got.length > this.buf.length) {
+      const next = this.size + got.length > this.buf.length ? new Uint8Array(2 * (this.size + got.length)) : this.buf;
+      next.set(this.buf.subarray(this.a, this.b)); this.b = this.size; this.a = 0; this.buf = next;
+    }
+    this.buf.set(got, this.b); this.b += got.length;
+  }
+  async need(n) { while (this.size < n) await this.more(); }
+  take(n) { this.a += n; return this.buf.subarray(this.a - n, this.a); }
+  async line() { for (let i = 0; ; i++) { await this.need(i + 1); if (this.buf[this.a + i] === 10) return latin(this.take(i + 1)).trim(); } }
+}
+
+async function session({ open, server, stations, onData, clock, backlog, stop }, last) {
+  const link = await open(server), rd = new Reader(link), v4 = server.proto === 4;
+  try {
+    link.write("HELLO\r\n"); await rd.line(); await rd.line();
+    if (v4) { link.write("SLPROTO 4.0\r\n"); const r = await rd.line(); if (!r.startsWith("OK")) throw new Error(`SLPROTO reddedildi: ${r}`); }
+    const now = clock(), cmds = [];
+    for (const [key, sels] of stations) {
+      const [net, sta] = key.split("."), t = new Date(1000 * Math.max(last.get(key) ?? now - backlog, now - BACKLOG)).toISOString().slice(0, 19);
+      if (v4) cmds.push(`STATION ${net}_${sta}`, ...sels.map(([loc, b]) => `SELECT ${loc}_${b[0]}_${b[1]}_*`), `DATA ALL ${t}Z`);
+      else cmds.push(`STATION ${sta} ${net}`, ...sels.map(([loc, b]) => `SELECT ${loc}${b}?.D`), `TIME ${t.replace(/[-T:]/g, ",")}`);
+    }
+    link.write(cmds.map(c => c + "\r\n").join(""));
+    for (let k = 0; k < cmds.length; k++) await rd.line();                      // reddedilen istasyon ötekileri engellemez
+    link.write("END\r\n");
+    while (!stop.on) {
+      await rd.need(v4 ? 17 : 520);
+      let size = 520, skip = 8, info = false;
+      if (v4) {
+        const h = rd.buf.subarray(rd.a, rd.a + 17);
+        if (h[0] !== 83 || h[1] !== 69) throw new Error("beklenmeyen yanıt");   // "SE"
+        skip = 17 + h[16]; size = skip + new DataView(h.buffer, h.byteOffset).getUint32(4, true); info = h[2] !== 50 && h[2] !== 51;                // yalnız miniSEED 2 ve 3
+        await rd.need(size);
+      } else info = latin(rd.buf.subarray(rd.a, rd.a + 6)) === "SLINFO";
+      const body = rd.take(size).subarray(skip), r = info ? null : header(body);
+      if (!r) continue;
+      last.set(r.key, Math.max(last.get(r.key) ?? 0, r.t0 + r.n / r.sps));
+      onData(body);                                                             // tampon yeniden kullanılır: alıcı saklayacağını kopyalar
+    }
+  } finally { link.close(); }
+}
+
+/* stop.on verilene dek dönmez. stations: istasyon → [[loc, bant]]; backlog: ilk açılışta geriye dönük saniye; retry: kopunca beklenecek süre (s) */
+export async function stream({ open, server, stations, onData, clock = () => Date.now() / 1000, backlog = 180, retry = 2, stop = {}, warn = () => {} }) {
+  const last = new Map();
+  for (let wait = retry; !stop.on;) {
+    const t = clock();
+    try { await session({ open, server, stations, onData, clock, backlog, stop }, last); } catch (e) { warn(`${server.name} bağlantısı: ${e.message}, ${wait.toFixed(0)} s sonra yeniden`); }
+    await sleep(wait);
+    wait = clock() - t > 120 ? retry : Math.min(wait * 2, 30);
+  }
+}

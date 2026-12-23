@@ -14,6 +14,7 @@ from .ttimes import P, SG, XMAX, lookup
 DEEP = ((34.0, 38.0, 22.5, 30.0), (34.4, 37.6, 29.5, 33.5), (45.0, 46.5, 26.0, 27.6))
 QMIN = 1.3          # inandırıcılık eşiği
 SNR3 = 6.0          # az pikli olayda en güçlü üçüncü P'nin sinyal/gürültü alt sınırı
+VAGUE = 100.0       # km; sekizden az pikli olayda konum belirsizliğinin üst sınırı (gerçek depremlerin ilk çözümünde 4–36)
 SHALLOW = 45.0
 FAR = (900.0, 350.0)                    # km; bir P, S pikinin bağlanabileceği en büyük uzaklık
 WIDE = 2.2 + 0.006 * FAR[0]             # s; aramada pikler arası en büyük oluş zamanı farkı
@@ -254,7 +255,7 @@ class Associator:
 
     def check(self, s, members, alive):
         """Çözüm yayımlanabilecek kadar inandırıcı mı? → kalite puanı ya da 0."""
-        if not self.enough(members) or s.rms > 1.4 or s.dmin >= 80 and len({p.key for p in members}) < 4:
+        if not self.enough(members) or s.rms > 1.4 or s.dmin >= 80 and len({p.key for p in members}) < 4 or len(members) < 8 and s.smaj > VAGUE:
             return 0.0
         q = self.quality(s, members, alive)
         return q if q >= QMIN and not self.is_teleseism(s, members) else 0.0

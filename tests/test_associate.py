@@ -189,6 +189,13 @@ def test_four_picks_without_redundancy_must_all_be_reliable():
     assert geo.dist_az(s.lat, s.lon, 38.971, 43.708)[0] < 40
 
 
+def test_a_location_uncertain_by_hundreds_of_kilometres_is_not_an_earthquake_yet():
+    """20 Aralık 2026 Girit güneyi M3,6'nın yalnız düşeydeki beş P'si, hepsi depremin kuzeyinde."""
+    rows = [("IDI", 23.86, .31, 28.9), ("HERG", 24.87, .51, 7), ("IACM", 23.33, .36, 3.5), ("ZKR", 13.54, .97, 333.6), ("AGNA", 15.04, .56, 11.1)]
+    picks, seen = [Pick("HL." + k, 0, T0 + t, prob, snr) for k, t, prob, snr in rows], {"HL." + r[0] for r in rows}
+    assert Associator(INV, TAB).run(picks, lambda key, t: key in seen) == []
+
+
 def network(net=NET):
     """NET: 22.12.2026 17:47–17:53, bütün ağın 630 P piki (hemen hepsi gürültü) ve istasyonların çalıştığı aralıklar; içindeki katalog depremi 17:49:37 Muradiye M1,9.
     VAN: 21.12.2026 12:40:36 Van M5,4'ün 1500 km uzağa kadar bütün pikleri."""

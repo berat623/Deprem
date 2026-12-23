@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from deprem import config, geo, mechanism, seedlink, stations
+from deprem import associate, config, geo, mechanism, seedlink, stations
 from deprem.associate import Pick
 from deprem.engine import Engine, Event
 from deprem.ttimes import SG, P, lookup
@@ -323,8 +323,9 @@ def test_weakly_witnessed_earthquake_waits_for_horizontals_instead_of_appearing_
     assert geo.dist_az(e["lat"], e["lon"], 34.36, 26.00)[0] < 15
 
 
-def test_horizontals_arriving_minutes_later_correct_a_wrong_first_location():
+def test_horizontals_arriving_minutes_later_correct_a_wrong_first_location(monkeypatch):
     s, rest = crete()
+    monkeypatch.setattr(associate, "VAGUE", 1e9)                 # belirsiz konum bekletilmeseydi
     picks = [p for ps in s.eng.picks.values() for p in ps]
     for p in picks:
         p.prob = max(p.prob, 0.6)                               # zayıf okumalar güvenilir görünseydi: konum 100 km şaşar

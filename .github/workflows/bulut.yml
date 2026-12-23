@@ -1,0 +1,42 @@
+name: Bulut motorunu dene
+# Motorun JavaScript sürümünü test eder, sonra Cloudflare'in çalışma ortamında (workerd) gerçek canlı veriyle birkaç dakika çalıştırır. Hesap ya da anahtar gerekmez.
+on:
+  push:
+    branches: [main]
+    paths: ["bulut/**", "deprem/web/motor/**", "deprem/data/**", "tests/motor/**", "tests/data/**", .github/workflows/bulut.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node --test tests/motor/*.test.mjs
+  calistir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Motoru Cloudflare ortamında başlat
+        working-directory: bulut
+        run: |
+          npx -y wrangler@4 deploy --dry-run --outdir /tmp/paket | tail -20
+          npx -y wrangler@4 dev --port 8787 --show-interactive-dev-session=false > /tmp/motor.log 2>&1 &
+          until curl -sf -o /dev/null http://127.0.0.1:8787/api/events; do sleep 2; kill -0 $! || { cat /tmp/motor.log; exit 1; }; done
+      - name: Canlı veri, arşivler, ziyaretçi bağlantısı
+        run: node bulut/dene.mjs http://127.0.0.1:8787 600
+      - name: İşlemci ve bellek
+        if: always()
+        run: |
+          olc() { ps -C workerd -o rss=,time=,etimes= | sort -n | tail -1; }
+          for i in $(seq 1 8); do olc; sleep 30; done
+          grep -v "GET /" /tmp/motor.log | tail -60

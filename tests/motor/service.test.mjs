@@ -1,0 +1,105 @@
+/* Canlı veri bağlantıları ve site iletileri: SeedLink v3/v4, arşiv taraması, kayıt, hizmet yolları. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Archive, neighbours } from "../../deprem/web/motor/archive.js";
+import { header } from "../../deprem/web/motor/mseed.js";
+import { selection, stream } from "../../deprem/web/motor/seedlink.js";
+import { Service } from "../../deprem/web/motor/service.js";
+import { Memory } from "../../deprem/web/motor/store.js";
+import { DELAYS, INV, PICKER, PLACES, TABLE, load, record, subset } from "./ortak.mjs";
+
+const text = b => Buffer.from(b).toString("latin1"), join = (...p) => Uint8Array.from(p.flatMap(x => [...(typeof x === "string" ? Buffer.from(x) : x)]));
+
+/* Betiğe göre yanıt veren sahte sunucu; her bağlantıda yazılanları toplar */
+function fake(replies, packets) {
+  const log = [], links = [];
+  return { log, end: () => links.forEach(l => l.close()), open: async server => {
+    const lines = [], queue = []; let wake = null, closed = false;
+    const push = b => { queue.push(b); wake?.(); }, c = { server, lines };
+    log.push(c);
+    const link = {
+      write(t) { for (const line of t.split("\r\n").filter(l => l)) { lines.push(line); const r = replies(line); if (r) push(join(r)); if (line === "END") for (const p of packets(server, log.length)) push(p); } },
+      async read() { while (!queue.length) { if (closed) return null; await new Promise(r => { wake = r; }); } const b = queue.shift(); return b === null ? null : b; },
+      close() { closed = true; wake?.(); },
+    };
+    links.push(link);
+    return link;
+  } };
+}
+const ok = line => line === "HELLO" ? "SeedLink v3.1\r\nTest\r\n" : line === "END" ? "" : "OK\r\n";
+const rec = (t0, n = 100) => record("KO", "AAA", "", "HHZ", t0, 100, Array.from({ length: n }, (_, i) => i)).subarray(0, 512);
+const until = async test => { for (let k = 0; k < 200 && !test(); k++) await new Promise(r => setTimeout(r, 5)); assert.ok(test(), "zaman aşımı"); };
+
+test("SeedLink v3: kanallar istenir, bölünerek gelen paketler birleştirilir, kopunca kaldığı yerden sürer", async () => {
+  const t = 1.797e9, got = [], stop = { on: false }, server = { name: "x", host: "h", proto: 3 }, one = join("SL000001", rec(t)), two = join("SL000002", rec(t + 1));
+  const f = fake(ok, (_, n) => n === 1 ? [one.subarray(0, 100), join(one.subarray(100), two), null] : []);
+  stream({ open: f.open, server, stations: new Map([["KO.AAA", [["", "HH"], ["00", "HN"]]]]), onData: b => got.push(header(b)), clock: () => t + 20, backlog: 180, retry: 0.01, stop });
+  await until(() => f.log.length === 2 && f.log[1].lines.includes("END"));
+  stop.on = true; f.end();
+  assert.deepEqual(got.map(r => [r.key, r.t0 - t, r.n]), [["KO.AAA", 0, 100], ["KO.AAA", 1, 100]]);
+  assert.deepEqual(f.log[0].lines, ["HELLO", "STATION AAA KO", "SELECT HH?.D", "SELECT 00HN?.D", `TIME ${"2026,12,11,14,37,20"}`, "END"].map((l, i) => i === 4 ? f.log[0].lines[4] : l));
+  assert.match(f.log[0].lines[4], /^TIME 20\d\d(,\d\d){5}$/);
+  assert.notEqual(f.log[0].lines[4], f.log[1].lines[4]);                        // ikinci bağlantı son verinin sonundan ister
+});
+
+test("SeedLink v4: el sıkışma, veri ve bilgi paketleri", async () => {
+  const t = 1.797e9, got = [], stop = { on: false }, frame = (fmt, id, body) => { const h = new Uint8Array(17), v = new DataView(h.buffer); h.set(Buffer.from("SE" + fmt)); v.setUint32(4, body.length, true); h[16] = id.length; return join(h, id, body); };
+  const f = fake(ok, () => [join(frame("2D", "KO_AAA", rec(t)), frame("JI", "", "{}")), frame("2D", "KO_AAA", rec(t + 1))]);
+  stream({ open: f.open, server: { name: "g", host: "h", proto: 4 }, stations: new Map([["KO.AAA", [["", "HH"]]]]), onData: b => got.push(header(b).t0 - t), clock: () => t + 20, retry: 0.01, stop });
+  await until(() => got.length === 2);
+  stop.on = true; f.end();
+  assert.deepEqual(got, [0, 1]);
+  assert.deepEqual(f.log[0].lines.slice(0, 4), ["HELLO", "SLPROTO 4.0", "STATION KO_AAA", "SELECT _H_H_*"]);
+});
+
+test("yalnız canlı istasyonların kanalları seçilir", () => {
+  const s = selection(INV, "geofon");
+  assert.ok(s.size > 5 && [...s.keys()].every(k => INV[k].live === "geofon"));
+});
+
+const sta = (lat, lon, more = {}) => ({ lat, lon, src: "koeri", vel: { band: "HH", loc: "", codes: ["HHZ", "HHN", "HHE"], sens: [1, 1, 1], az: [0, 0, 90], sps: 100, T0: 120 }, ...more });
+const FAKE = { ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`KO.S${i}`, sta(39 + (i % 4) * 0.4, 28 + Math.floor(i / 4) * 0.5)])), "KO.LIVE": sta(39, 28, { live: "earthscope" }), "HL.X": sta(38, 24, { src: "noa" }) };
+const NOW = 1.797e9, engine = () => ({ inv: FAKE, blind: new Set(), jobs: [], have: {}, add: () => new Set(), wanted() { return this.jobs.shift() ?? null; }, waves: { ends: k => [engine.have?.[k] ?? 0, 0, 0], missing: () => true } });
+
+test("arşiv: komşu istasyonlar aynı istekte, canlı olanlar ve başka arşivler hariç", () => {
+  const g = neighbours(FAKE, Object.keys(FAKE).filter(k => k.startsWith("KO.S")), 6);
+  assert.deepEqual(g.map(x => x.length), [6, 6, 6, 2]);
+  const a = new Archive("koeri", { url: "http://x", batch: 6 }, engine()), rows = Array.from({ length: 4 }, () => a.scan(NOW)).flat();
+  assert.equal(rows.length, 20); assert.ok(rows.every(r => r.cha === "HHZ" && r.key !== "KO.LIVE"));
+  assert.match(a.body(rows.slice(0, 1)), /^KO S\d+ -- HHZ \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n$/);
+});
+test("arşiv: deprem isteği taramadan önce gelir, hata bir kez yinelenir", async () => {
+  const e = engine(), sent = [], stop = { on: false };
+  let fail = 1;
+  e.jobs.push([["KO.S1"], NOW - 400, NOW - 300]);
+  const a = new Archive("koeri", { url: "http://x", batch: 6 }, e, { clock: () => NOW, warn: () => {}, rest: () => new Promise(r => setTimeout(r, 1)), get: async (url, body) => { sent.push(body); if (fail-- > 0) throw new Error("HTTP 503"); if (sent.length > 3) stop.on = true; return new Uint8Array(0); } });
+  await a.run(stop);
+  assert.equal(sent[0], sent[1]); assert.equal(sent[0].split("\n").length, 4); assert.match(sent[2], /HHZ/); assert.ok(a.ok);
+});
+test("arşiv: sürekli boş dönen istasyon seyrek yoklanır", () => {
+  const a = new Archive("koeri", { url: "http://x", batch: 20 }, engine());
+  for (let k = 0; k < 3; k++) a.take(a.scan(NOW), new Set());
+  const n = Array.from({ length: 16 }, () => a.scan(NOW).length);
+  assert.ok(n.filter(v => v).length <= 3, n.join());
+});
+
+test("hizmet: çözüm kaydedilir, ziyaretçilere duyurulur, sayfanın istediği yollar yanıtlanır", async () => {
+  const feed = load("elazig"), T0 = 1797417938.7, sent = [], store = new Memory(), inv = subset(feed);
+  let now = 0;
+  inv["KO.MLTY"] = { ...inv["KO.MLTY"], live: "earthscope" };
+  const s = new Service({ inv, delays: DELAYS, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => now, send: m => sent.push(m) });
+  const list = feed.map(r => [r.end + 4, r]).sort((a, b) => a[0] - b[0]);
+  for (now = list[0][0]; now < T0 + 40; now++) { while (list.length && list[0][0] <= now) s.engine.add(list.shift()[1].bytes); for (let k = 0; s.engine.step() && k < 60; k++); }
+  await s.settle();
+  const h = s.hello(), id = h.events[0]?.id;
+  assert.equal(h.type, "hello"); assert.equal(h.events.length, 1); assert.equal(h.stations.length, 12); assert.ok(h.events[0].place && !h.events[0].stations);
+  assert.ok(sent.some(m => m.type === "event" && m.event.id === id) && sent.some(m => m.type === "picks"));
+  assert.equal(s.route(`api/events/${id}`).body.stations.length > 3, true);
+  assert.deepEqual(s.route("api/events").body.map(e => e.id), [id]); assert.deepEqual(s.route("api/events", new URLSearchParams("minmag=9")).body, []);
+  assert.equal(s.route(`api/events/${id}/waves`).body.id ?? "dizi", "dizi"); assert.ok(s.route(`api/events/${id}/waves`).body.length > 3);
+  const key = s.route(`api/events/${id}`).body.stations[0].key;
+  assert.equal(s.route(`api/trace/${key}`).body.key, key);
+  assert.equal(s.route("api/events/yok").status, 404); assert.equal(s.route("api/events", new URLSearchParams("hours=abc")).status, 400); assert.equal(s.route("api/baska"), null);
+  s.beat(); assert.equal(sent.at(-1).type, "status"); assert.equal(s.route("healthz").status, 200);
+  assert.equal(store.known(h.events[0].t0 + 3, h.events[0].lat, h.events[0].lon)[0], id); assert.equal(store.known(h.events[0].t0 + 60, h.events[0].lat, h.events[0].lon), null);
+});

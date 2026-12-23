@@ -1,0 +1,23 @@
+/* Çalışan motoru dışarıdan sınar: canlı veri, arşivler, ziyaretçi bağlantısı, sayfanın istekleri. node bulut/dene.mjs <adres> [en çok saniye] */
+import assert from "node:assert/strict";
+
+const base = process.argv[2].replace(/\/$/, ""), limit = Date.now() + 1000 * (+process.argv[3] || 420), rest = s => new Promise(r => setTimeout(r, 1000 * s));
+const ask = async path => { const r = await fetch(`${base}/${path}`); return { status: r.status, cors: r.headers.get("access-control-allow-origin"), body: r.headers.get("content-type")?.includes("json") ? await r.json() : await r.text() }; };
+
+for (let last = "";;) {
+  const h = await ask("healthz").catch(e => ({ status: 0, body: { error: e.message } })), b = h.body, line = `durum ${h.status} · canlı ${b.online ?? 0} · gecikmeli dahil ${b.delayed ?? 0} · arşivler ${JSON.stringify(b.archives ?? {})}${b.error ? ` · ${b.error}` : ""}`;
+  if (line !== last) console.log(new Date().toISOString().slice(11, 19), last = line);
+  if (h.status === 200 && b.online >= 40 && b.delayed >= 150 && Object.values(b.archives).every(a => a !== null)) break;
+  assert.ok(Date.now() < limit, "motor bu sürede veriye kavuşamadı");
+  await rest(10);
+}
+const got = {}, ws = new WebSocket(`${base.replace("http", "ws")}/ws`);
+await new Promise((yes, no) => { ws.onmessage = m => { const d = JSON.parse(m.data); got[d.type] ??= d; if (got.hello && got.status) yes(); }; ws.onerror = () => no(new Error("WebSocket açılamadı")); setTimeout(no, 30000, new Error("ileti gelmedi")); });
+assert.ok(got.hello.stations.length > 500 && got.status.clients >= 1);
+const live = got.hello.stations.find(([k, , , on]) => on && got.status.ages[k] < 60)[0], trace = await ask(`api/trace/${live}`), list = await ask("api/events");
+assert.ok(trace.status === 200 && trace.cors === "*" && trace.body.x.length > 100, "istasyon izi");
+assert.equal(list.status, 200); assert.equal((await ask("api/events/yok")).status, 404); assert.equal((await ask("baska")).status, 404);
+for (const e of list.body.slice(0, 3)) { const full = await ask(`api/events/${e.id}`); assert.equal(full.body.id, e.id); const w = await ask(`api/events/${e.id}/waves`); console.log(`deprem ${e.id} M${e.mag} ${e.place} · dalga çizimi ${w.status === 200 ? w.body.length + " istasyon" : "yok"}`); }
+ws.close();
+console.log(`TAMAM: ${got.status.online} canlı istasyon, ${got.status.delayed} istasyondan güncel veri, ${list.body.length} deprem kayıtlı`);
+process.exit(0);

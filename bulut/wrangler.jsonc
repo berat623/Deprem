@@ -1,0 +1,10 @@
+{
+  "name": "deprem",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "rules": [{ "type": "Data", "globs": ["**/*.onnx", "**/*.gz"] }],
+  "durable_objects": { "bindings": [{ "name": "MOTOR", "class_name": "Motor" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Motor"] }],
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true }
+}

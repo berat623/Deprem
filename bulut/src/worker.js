@@ -1,0 +1,94 @@
+/* Cloudflare'de 7/24 çalışan motor: tek bir Durable Object canlı akışlara bağlı kalır, depremleri çözer, kaydeder ve siteye sunar.
+   Kurulum ve ücretsiz plan sınırları: README.md */
+import { connect } from "cloudflare:sockets";
+import { DurableObject } from "cloudflare:workers";
+import delays from "../../deprem/data/delays.json";
+import geofon from "../../deprem/data/geofon.onnx";
+import instance from "../../deprem/data/instance.onnx";
+import places from "../../deprem/data/places.json.gz";
+import stations from "../../deprem/data/stations.json.gz";
+import stead from "../../deprem/data/stead.onnx";
+import { Picker } from "../../deprem/web/motor/picker.js";
+import { Places } from "../../deprem/web/motor/places.js";
+import { Service } from "../../deprem/web/motor/service.js";
+import { buildTable } from "../../deprem/web/motor/ttimes.js";
+import { Store, inflate } from "./kayit.js";
+
+const BEAT = 10000;                                                             // ms; gelen her istek nesnenin işlemci hakkını (30 s) yeniler, nesne kapanmışsa yeniden açar
+const SITE = "https://berat623.github.io/Deprem/", PAST = "https://raw.githubusercontent.com/berat623/Deprem/veri/";
+const HEADERS = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" };
+const AGENT = { "User-Agent": "seismic-monitor/1.0" };
+
+async function open({ host, port }) {
+  const s = connect({ hostname: host, port }), reader = s.readable.getReader(), writer = s.writable.getWriter(), text = new TextEncoder();
+  await s.opened;
+  return { read: async () => (await reader.read()).value ?? null, write: t => void writer.write(text.encode(t)).catch(() => {}), close: () => void s.close().catch(() => {}) };
+}
+
+async function get(url, body) {
+  const r = await fetch(url, { method: "POST", body, headers: AGENT, signal: AbortSignal.timeout(60000) });
+  if (r.status === 200) return new Uint8Array(await r.arrayBuffer());
+  await r.body?.cancel();
+  if (r.status !== 204 && r.status !== 404) throw new Error(`HTTP ${r.status}`);
+  return new Uint8Array(0);                                                     // bu istasyonların o aralıkta verisi yok
+}
+
+export class Motor extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.past = [];
+    ctx.blockConcurrencyWhile(async () => {
+      await ctx.storage.setAlarm(Date.now() + BEAT);
+      const [inv, towns] = await Promise.all([stations, places].map(async f => JSON.parse(await inflate(f))));
+      this.store = new Store(ctx.storage.sql);
+      this.service = new Service({ inv, places: new Places(towns), delays, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
+        store: this.store, open, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
+      this.service.start();
+      this.history();
+    });
+  }
+  tell(message) {
+    const text = JSON.stringify(message);
+    for (const ws of this.ctx.getWebSockets()) try { ws.send(text); } catch { /* sayfa kapanıyor */ }
+  }
+
+  /* Bu motordan önce sitede yayımlanmış depremler de listede kalsın: her vuruşta birkaçı alınır (istek başına 50 bağlantı sınırı) */
+  async history() {
+    try { this.past = (await (await fetch(PAST + "ozet.json", { headers: AGENT })).json()).events.filter(e => !this.store.known(e.t0, e.lat, e.lon)); } catch (e) { console.warn(`geçmiş alınamadı: ${e.message}`); }
+  }
+  async adopt(e) {
+    const file = async kind => { const r = await fetch(`${PAST}${kind}/${e.id}-${Math.round(e.updated * 10)}.json`, { headers: AGENT }); return r.ok ? r.json() : (await r.body?.cancel(), null); };
+    const full = await file("deprem"), waves = full && await file("dalga");
+    if (full && !this.store.known(e.t0, e.lat, e.lon)) this.store.save(full);
+    if (waves?.length) await this.store.saveWaves(e.id, waves);
+  }
+  async alarm() {
+    await this.ctx.storage.setAlarm(Date.now() + BEAT);
+    for (const e of this.past.splice(0, 4)) try { await this.adopt(e); } catch (err) { console.warn(`geçmişteki deprem alınamadı: ${err.message}`); }
+  }
+
+  async fetch(req) {
+    const { pathname, searchParams } = new URL(req.url), path = pathname.slice(1);
+    if (path === "ws") {
+      if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket bekleniyor", { status: 426 });
+      const { 0: client, 1: server } = new WebSocketPair();
+      this.ctx.acceptWebSocket(server);
+      server.send(JSON.stringify(this.service.hello()));
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    const r = this.service.route(path, searchParams);
+    if (!r) return new Response("Bulunamadı", { status: 404 });
+    return r.body instanceof Uint8Array ? new Response(r.body, { headers: { ...HEADERS, "Content-Type": "application/json", "Content-Encoding": "gzip" }, encodeBody: "manual" }) : Response.json(r.body, { status: r.status, headers: HEADERS });
+  }
+  webSocketMessage() {}                                                         // sayfadan gelen iletiler yok sayılır
+  webSocketClose(ws) { ws.close(); }
+}
+
+const motor = env => env.MOTOR.get(env.MOTOR.idFromName("motor"), { locationHint: "weur" });
+export default {
+  fetch(req, env) {
+    if (new URL(req.url).pathname === "/") return Response.redirect(SITE);
+    return req.method === "GET" ? motor(env).fetch(req) : new Response(null, { status: 405 });
+  },
+  async scheduled(_, env) { await (await motor(env).fetch("https://motor/healthz")).text(); },          // dakikada bir: nesne bir nedenle durduysa yeniden açılsın
+};

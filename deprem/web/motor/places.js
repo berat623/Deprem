@@ -1,0 +1,28 @@
+/* Yer adları: en yakın yerleşim ve çevredeki ilçe/şehir merkezleri (GeoNames, CC BY 4.0). Python sürümü: deprem/places.py */
+import { RAD, azimuth } from "./geo.js";
+
+const DIRS = ["kuzeyi", "kuzeydoğusu", "doğusu", "güneydoğusu", "güneyi", "güneybatısı", "batısı", "kuzeybatısı"], r1 = x => Math.round(x * 10) / 10;
+
+export class Places {
+  constructor(d) { Object.assign(this, d, { lat: Float32Array.from(d.lat), lon: Float32Array.from(d.lon), area: Uint16Array.from(d.area), town: Uint8Array.from(d.town), pop: Uint32Array.from(d.pop) }); }
+
+  /* Uzaklığa göre sıralı [km, sıra no] */
+  near(lat, lon, km) {
+    const out = [], kx = 111.32 * Math.cos(lat * RAD);
+    for (let i = 0; i < this.lat.length; i++) { const d = Math.hypot((this.lon[i] - lon) * kx, (this.lat[i] - lat) * 111.2); if (d < km) out.push([d, i]); }
+    return out.sort((a, b) => a[0] - b[0]);
+  }
+
+  describe(lat, lon) {
+    let near = this.near(lat, lon, 30);
+    if (!near.length) near = this.near(lat, lon, 600);
+    if (!near.length) return { name: `${lat.toFixed(2)} K, ${lon.toFixed(2)} D`, near: "", km: null, dir: "", country: "" };
+    const [d, i] = near[0], votes = new Map();
+    for (const [, j] of near.slice(0, 9)) if (this.areas[this.area[j]][0]) votes.set(this.area[j], (votes.get(this.area[j]) ?? 0) + 1);          // tek yerleşimin yanlış il kaydı yanıltmasın
+    const top = [...votes].sort((a, b) => b[1] - a[1])[0], [district, region, country] = this.areas[top && this.areas[this.area[i]][2] === "Türkiye" ? top[0] : this.area[i]];
+    return { name: `${district || this.name[i]} (${region || country})`, near: this.name[i], km: r1(d), dir: DIRS[Math.round(azimuth(this.lat[i], this.lon[i], lat, lon) / 45) % 8], country };
+  }
+
+  /* Çevredeki ilçe ve şehir merkezleri, yakından uzağa */
+  around(lat, lon, km) { return this.near(lat, lon, km).filter(([, i]) => this.town[i]).map(([d, i]) => ({ name: this.name[i], lat: r1(this.lat[i] * 100) / 100, lon: r1(this.lon[i] * 100) / 100, d: r1(d), pop: this.pop[i] })); }
+}
