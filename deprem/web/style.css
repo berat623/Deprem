@@ -29,6 +29,11 @@ h1 { font-size: 19px; font-weight: 700; letter-spacing: -.01em; white-space: now
 .live.on i { background: var(--live); animation: pulse 2s infinite; }
 .live.bad i { background: var(--m5); }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 #0aac2388; } 70%, 100% { box-shadow: 0 0 0 8px #0aac2300; } }
+.here { display: grid; gap: 10px; margin: 0 16px 12px; padding: 11px 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); font-size: 13.5px; color: var(--muted); }
+.here strong { color: var(--text); }
+.here[hidden] { display: none; }
+.here button { justify-self: start; min-height: 40px; padding: 0 14px; border: 1px solid #47608c; border-radius: 8px; color: var(--text); }
+.here button:not(.primary) { background: none; }
 .kpi { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 0 16px 12px; }
 .kpi div { background: var(--card); border-radius: var(--r); padding: 8px 10px; min-width: 0; }
 .kpi dt { font-size: 12px; color: var(--muted); white-space: nowrap; }

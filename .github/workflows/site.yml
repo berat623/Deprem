@@ -2,7 +2,7 @@ name: Siteyi yayınla
 on:
   push:
     branches: [main]
-    paths: ["deprem/web/**", ".github/workflows/site.yml"]
+    paths: ["deprem/web/**", "deprem/data/**", ".github/site.sh", ".github/workflows/site.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,11 +19,7 @@ jobs:
       url: ${{ steps.yayin.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          mkdir _site && cp deprem/web/index.html _site/ && cp -r deprem/web _site/static
-          # tarayıcılar dosyaları 10 dakika saklar: yeni sayfa eski betikle çalışmasın
-          sed -i -E "s/(app\.js|style\.css)\"/\1?${GITHUB_SHA::8}\"/" _site/index.html
-          sed -i "s/charts\.js\"/charts.js?${GITHUB_SHA::8}\"/" _site/static/app.js
+      - run: bash .github/site.sh _site ${GITHUB_SHA::8} $GITHUB_REPOSITORY
       - uses: actions/upload-pages-artifact@v3
       - id: yayin
         uses: actions/deploy-pages@v4

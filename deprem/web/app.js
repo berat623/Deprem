@@ -2,10 +2,17 @@
 import { ball, depthCurve, fits, section, trace } from "./charts.js";
 
 const $ = (q, root = document) => root.querySelector(q);
-/* GitHub Pages'te sunucu yoktur: motor çözümleri deponun "veri" dalına yazar, sayfa oradan okur */
-const REPO = location.hostname.endsWith(".github.io") ? `https://raw.githubusercontent.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}/veri/` : null;
+/* GitHub Pages'te sunucu yoktur (adresini .github/site.sh yazar): motor çözümleri deponun "veri" dalına yazar, sayfa oradan okur */
+const DEPO = document.documentElement.dataset.depo, REPO = DEPO ? `https://raw.githubusercontent.com/${DEPO}/veri/` : null;
 const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json() : null; };
-const file = (kind, id, updated) => REPO ? `${REPO}${kind}/${encodeURIComponent(id)}-${Math.round(updated * 10)}.json` : `api/events/${encodeURIComponent(id)}${kind === "dalga" ? "/waves" : ""}`;
+/* Ana motor kapalıyken aynı motor bu cihazda, Web Worker içinde çalışabilir: kendi bulduğu depremlerin ayrıntısı ondan sorulur */
+let brain = null, serial = 0;
+const mine = new Set(), waiting = new Map();
+const ask = path => new Promise(yes => { waiting.set(++serial, yes); brain.postMessage({ id: serial, path }); });
+const load = (kind, id, updated) => {
+  const path = `api/events/${encodeURIComponent(id)}${kind === "dalga" ? "/waves" : ""}`;
+  return mine.has(id) ? brain ? ask(path) : null : json(REPO ? `${REPO}${kind}/${encodeURIComponent(id)}-${Math.round(updated * 10)}.json` : path);
+};
 const MAP = L.map("map", { preferCanvas: true, zoomControl: false, minZoom: 4, maxZoom: 16, worldCopyJump: false });
 const COLORS = { m0: "#8fa3c0", m3: "#fbb315", m4: "#f18a59", m5: "#dc3c3d" };
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
@@ -17,8 +24,8 @@ const TABS = [["ozet", "Özet"], ["fay", "Fay düzlemi"], ["dalga", "Dalgalar"],
 
 const pref = JSON.parse(localStorage.getItem("deprem") || "{}");
 const S = { events: new Map(), stations: new Map(), status: {}, offset: 0, open: null, view: null, waves: null, tab: "ozet", comp: 0, hello: false,
-            hours: 24, min: -9, dark: true, stationsOn: true, sound: false, notify: false, ...pref };
-const save = () => localStorage.setItem("deprem", JSON.stringify(Object.fromEntries(["hours", "min", "dark", "stationsOn", "sound", "notify"].map(k => [k, S[k]]))));
+            hours: 24, min: -9, dark: true, stationsOn: true, sound: false, notify: false, here: false, ...pref };
+const save = () => localStorage.setItem("deprem", JSON.stringify(Object.fromEntries(["hours", "min", "dark", "stationsOn", "sound", "notify", "here"].map(k => [k, S[k]]))));
 
 /* ---------- yardımcılar ---------- */
 function h(tag, attrs = {}, ...kids) {
@@ -72,21 +79,21 @@ function flash([key, phase]) {
 }
 function stationPopup(key) {
   const box = h("div", { class: "trace" }, h("strong", {}, key), h("p", { class: "note" }, "Yükleniyor…"));
-  if (REPO) {
+  if (REPO && !brain) {
     const a = S.status.ages?.[key];
     box.replaceChildren(h("strong", {}, key), h("p", { class: "note" }, a == null ? "Bu istasyondan veri gelmiyor." : `Veri yaklaşık ${span(a)} geriden geliyor.`));
     return L.popup({ autoPanPadding: [30, 60] }).setLatLng(S.stations.get(key).pos).setContent(box).openOn(MAP);
   }
   let on = true;
-  const load = async () => {
-    const d = await json(`api/trace/${encodeURIComponent(key)}`);
+  const draw = async () => {
+    const path = `api/trace/${encodeURIComponent(key)}`, d = await (brain ? ask(path) : json(path));
     if (!on) return;
     box.replaceChildren(h("strong", {}, key), h("span", { class: "note" }, d ? ` düşey bileşen, son 5 dakika · veri ${span(Math.max(0, now() - d.t - d.x.length / d.sps))} geriden` : " Bu istasyondan son dakikalarda veri gelmedi."), d ? trace(d, 320, clock) : "");
-    setTimeout(load, 3000);
+    setTimeout(draw, 3000);
   };
   const p = L.popup({ minWidth: 330, maxWidth: 330, autoPanPadding: [30, 60] }).setLatLng(S.stations.get(key).pos).setContent(box).openOn(MAP);
   p.on("remove", () => { on = false; });
-  load();
+  draw();
 }
 
 const visible = () => { const t = now() - S.hours * 3600; return [...S.events.values()].filter(e => e.t0 > t && e.mag >= S.min).sort((a, b) => b.t0 - a.t0); };
@@ -146,8 +153,8 @@ function render() {
     h("small", {}, `${nf(e.depth, 0)} km derin · ${e.nsta} istasyon`), h("small", {}, agoNode(e.t0))))),
     ...(list.length ? [] : [h("li", { class: "empty" }, S.hello ? "Bu aralıkta çözülmüş deprem yok. İstasyonlar dinleniyor; yeni deprem kendiliğinden görünür." : "Depremler yükleniyor…")]));
   if (had) $(`.row[data-id="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
-  const top = list.reduce((a, e) => Math.max(a, e.mag), -9), st = S.status;
-  $("#kpi").replaceChildren(...[["Deprem", list.length], ["En büyük", top > -9 ? nf(top) : "–"], ["İstasyon", h("span", { title: `${st.online ?? 0} canlı, ${st.delayed ?? 0} gecikmeli` }, `${st.online ?? "–"} `, h("small", {}, st.delayed ? `+${st.delayed}` : ""))]]
+  const top = list.reduce((a, e) => Math.max(a, e.mag), -9), st = S.status, late = (st.delayed ?? 0) - (st.online ?? 0);           // sunucu gecikmelilere canlıları da sayar
+  $("#kpi").replaceChildren(...[["Deprem", list.length], ["En büyük", top > -9 ? nf(top) : "–"], ["İstasyon", h("span", { title: `${st.online ?? 0} canlı, ${late} gecikmeli` }, `${st.online ?? "–"} `, h("small", {}, late ? `+${late}` : ""))]]
     .map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))));
   const shown = S.events.get(S.open);
   drawEvents(shown && !list.includes(shown) ? [...list, shown] : list);
@@ -159,7 +166,7 @@ async function open(id, fly = true) {
   S.open = id;
   if (other) { S.view = S.waves = S.wavesAt = S.framed = null; history.replaceState(null, "", `#${id}`); }
   render();
-  const v = await json(file("deprem", id, S.events.get(id)?.updated));
+  const v = await load("deprem", id, S.events.get(id)?.updated);
   if (S.open !== id) return;
   if (!v) { if (other) close(); return; }
   S.view = v;
@@ -247,7 +254,7 @@ const PANES = {
     if (S.wavesAt !== v.updated) {
       const id = v.id;
       S.wavesAt = v.updated;
-      json(file("dalga", id, v.updated)).then(x => { if (S.open === id) { S.waves = x ?? []; if (S.tab === "dalga") detail(false); } });
+      load("dalga", id, v.updated).then(x => { if (S.open === id) { S.waves = x ?? []; if (S.tab === "dalga") detail(false); } });
     }
     if (!S.waves) return [h("p", { class: "note" }, "Kayıtlar yükleniyor…")];
     if (!S.waves.length) return [h("p", { class: "note" }, "Bu deprem için saklanmış kayıt yok.")];
@@ -311,20 +318,48 @@ function announce(e) {
 }
 
 /* ---------- canlı bağlantı ---------- */
-let socket, beatAt = 0, tries = 0;
+let socket, beatAt = 0, tries = 0, main;          // main: ana motorun son durumu
 function live(state, text) { $("#live").className = `live ${state}`; $("#live span").textContent = text; }
-function onStatus(m) {
-  S.status = m;
-  beatAt = Date.now();
-  if (REPO) {
+function onStatus(m, here = false) {
+  if (REPO && !here) {
+    main = m;
     const on = now() - m.now < 720 && m.live_age < 300;                      // motor en geç 5 dakikada bir bildirir, önbellek 5 dakika ekler
-    if (!on) S.status = { now: m.now };
+    if (on) halt(); else if (S.here && !brain) start();
+    offer(!on);
+    if (brain) return;                                                       // bu cihazdaki motorun durumu gösteriliyor
+    S.status = on ? m : { now: m.now };
     live(on ? "on" : "bad", on ? `Motor çalışıyor · ${ago(m.now)}` : `Motor şu an kapalı · son bildirim ${ago(m.now)}`);
     return drawStations();
   }
+  S.status = m;
+  beatAt = Date.now();
   S.offset = m.now - Date.now() / 1000;
-  live(m.live_age < 30 ? "on" : "", m.live_age == null ? "Veri bekleniyor" : m.live_age < 30 ? `Canlı · ${Math.round(m.live_age)} sn geriden` : `Veri gecikiyor · ${span(m.live_age)}`);
+  live(m.live_age != null && m.live_age < 30 ? "on" : "", (m.live_age == null ? "Veri bekleniyor" : m.live_age < 30 ? `Canlı · ${Math.round(m.live_age)} sn geriden` : `Veri gecikiyor · ${span(m.live_age)}`) + (here ? " · bu cihazda" : ""));
   drawStations();
+}
+
+/* ---------- bu cihazda çalışan motor ---------- */
+function offer(show, trouble) {
+  const box = $("#here");
+  box.hidden = !show;
+  box.replaceChildren(h("p", {}, brain ? "Motor bu cihazda çalışıyor. Sayfa açık kaldıkça depremleri burada çözer." : [h("strong", {}, trouble ? "Motor bu cihazda başlatılamadı. " : "Ana motor şu an kapalı. "),
+    trouble || "İsterseniz motoru bu cihazda çalıştırın: canlı sismograf kayıtlarını doğrudan alır, depremi burada çözer. Saatte yaklaşık 160 MB veri kullanır."]),
+    h("button", { class: brain ? "" : "primary", onclick: () => { store("here", !brain); if (brain) { halt(); onStatus(main); } else start(); } }, brain ? "Durdur" : trouble ? "Yeniden dene" : "Bu cihazda başlat"));
+}
+function halt() {
+  brain?.terminate(); brain = null;
+  waiting.forEach(yes => yes(null)); waiting.clear();
+}
+function start() {
+  const fail = why => { halt(); store("here", false); offer(true, why); live("bad", "Motor kapalı"); };
+  brain = new Worker("static/motor/isci.js", { type: "module" });
+  brain.onerror = () => fail("Tarayıcınız bunu desteklemiyor olabilir; güncel Chrome, Edge, Firefox ya da Safari ile deneyin.");
+  brain.onmessage = ({ data: d }) => {
+    if (d.reply) { waiting.get(d.reply)?.(d.body); waiting.delete(d.reply); }
+    else if (d.type === "fail") fail(d.error);
+    else if (d.type !== "hello" || !S.hello) { if (d.type === "event") mine.add(d.event.id); ON[d.type](d, true); }
+  };
+  live("", "Motor başlatılıyor…"); offer(true);
 }
 const ON = {
   hello(m) {
@@ -365,7 +400,7 @@ const ON = {
     if (S.open === id) close(); else render();
   },
   picks: ({ data }) => data.forEach(flash),
-  status(m) { onStatus(m); if (!$("#list").contains(document.activeElement)) render(); },
+  status(m, here) { onStatus(m, here); if (!$("#list").contains(document.activeElement)) render(); },
 };
 function connect() {
   socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
@@ -383,14 +418,14 @@ async function take(m) {
     return listen(m.bell);
   }
   const ids = new Set(m.events.map(e => e.id));
-  [...S.events.keys()].filter(id => !ids.has(id)).forEach(id => ON.cancel({ id }));
+  [...S.events.keys()].filter(id => !ids.has(id) && !mine.has(id)).forEach(id => ON.cancel({ id }));
   m.events.filter(e => S.events.get(e.id)?.updated !== e.updated).forEach(event => ON.event({ event }));
   ON.status({ ...m.status, now: m.now });
 }
 async function poll() {                                                        // zil kaçarsa diye; GitHub bu dosyayı 5 dakika önbellekte tutar
   const m = await json(`${REPO}ozet.json`, { cache: "no-store" });
-  if (m) await take(m); else if (!S.hello) live("bad", "Veri alınamadı, yeniden deneniyor");
-  if (S.hello) onStatus(S.status);
+  if (m) await take(m); else if (!S.hello && !brain) { live("bad", "Veri alınamadı, yeniden deneniyor"); offer(true); }
+  if (S.hello) onStatus(main);
   setTimeout(poll, S.hello ? 60000 : 5000);
 }
 function listen(bell) {                                                        // zil, yeni sürümün numarasını söyler; dosyası depoda hazırdır
