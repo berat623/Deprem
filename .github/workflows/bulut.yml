@@ -27,13 +27,17 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: Motoru Cloudflare ortamında başlat
-        working-directory: bulut
         run: |
-          npx -y wrangler@4 deploy --dry-run --outdir /tmp/paket | tail -20
-          npx -y wrangler@4 dev --port 8787 --inspector-port 9229 --show-interactive-dev-session=false > /tmp/motor.log 2>&1 &
+          npx -y wrangler@4 deploy --cwd bulut --dry-run --outdir /tmp/paket | tail -20
+          npx -y wrangler@4 dev --cwd bulut --port 8787 --inspector-port 9229 --show-interactive-dev-session=false > /tmp/motor.log 2>&1 &
           until curl -sf -o /dev/null http://127.0.0.1:8787/api/events; do sleep 2; kill -0 $! || { cat /tmp/motor.log; exit 1; }; done
       - name: Canlı veri, arşivler, ziyaretçi bağlantısı
         run: node bulut/dene.mjs http://127.0.0.1:8787 600
+      - name: İkinci adres (pages.dev) aynı motora ulaşıyor
+        run: |
+          npx -y wrangler@4 pages dev --cwd bulut/ayna --port 8788 --inspector-port 9230 --show-interactive-dev-session=false > /tmp/ayna.log 2>&1 &
+          for i in {1..30}; do curl -sf -o /dev/null http://127.0.0.1:8788/api/events && break; sleep 2; done
+          node bulut/dene.mjs http://127.0.0.1:8788 60 || { cat /tmp/ayna.log; exit 1; }
       - name: Bellek (128 MB sınırı) ve işlemci
         run: |
           node bulut/bellek.mjs 9229 18

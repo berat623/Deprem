@@ -1,6 +1,7 @@
 /* Gecikmeli dalga arşivleri (FDSN dataselect): düşey kanalların sürekli taranması ve deprem anının üç bileşenli verisi. Python sürümü: deprem/archive.py */
 import { config } from "./engine.js";
 import { dist } from "./geo.js";
+import { header } from "./mseed.js";
 
 export const ARCHIVES = { koeri: { url: "http://eida.koeri.boun.edu.tr/fdsnws", batch: 12 }, noa: { url: "http://eida.gein.noa.gr/fdsnws", batch: 45 } };        // batch: istek başına istasyon
 const FIRST = 420, LONGEST = 600, stamp = t => new Date(1000 * t).toISOString().slice(0, 19);                                                                    // s; ilk istekte ve kesinti sonrasında geriye dönük süre
@@ -53,6 +54,7 @@ export class Archive {
       retry = null;
       if (rows.length) try {
         const data = await this.get(this.cfg.url + "/dataselect/1/query", this.body(rows));
+        if (data.length && !header(data)) throw new Error("yanıt dalga kaydı değil");                                  // ör. ağın giriş sayfası
         this.take(rows, this.engine.add(data));
         wait = this.pause;
       } catch (e) {

@@ -14,7 +14,7 @@ import { Service } from "../../deprem/web/motor/service.js";
 import { buildTable } from "../../deprem/web/motor/ttimes.js";
 import { Store, inflate } from "./kayit.js";
 
-const BEAT = 10000;                                                             // ms; gelen her istek nesnenin işlemci hakkını (30 s) yeniler, nesne kapanmışsa yeniden açar
+const BEAT = 10000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı
 const SITE = "https://berat623.github.io/Deprem/", PAST = "https://raw.githubusercontent.com/berat623/Deprem/veri/";
 const HEADERS = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" };
 const AGENT = { "User-Agent": "seismic-monitor/1.0" };
@@ -64,6 +64,7 @@ export class Motor extends DurableObject {
   }
   async alarm() {
     await this.ctx.storage.setAlarm(Date.now() + BEAT);
+    await pulse(this.env).catch(e => console.warn(`nabız: ${e.message}`));
     for (const e of this.past.splice(0, 4)) try { await this.adopt(e); } catch (err) { console.warn(`geçmişteki deprem alınamadı: ${err.message}`); }
   }
 
@@ -85,10 +86,11 @@ export class Motor extends DurableObject {
 }
 
 const motor = env => env.MOTOR.get(env.MOTOR.idFromName("motor"), { locationHint: "weur" });
+const pulse = async env => void await (await motor(env).fetch("https://motor/healthz")).text();     // gelen her istek nesnenin işlemci hakkını (30 s) yeniler, nesne kapanmışsa yeniden açar
 export default {
   fetch(req, env) {
     if (new URL(req.url).pathname === "/") return Response.redirect(SITE);
     return req.method === "GET" ? motor(env).fetch(req) : new Response(null, { status: 405 });
   },
-  async scheduled(_, env) { await (await motor(env).fetch("https://motor/healthz")).text(); },          // dakikada bir: nesne bir nedenle durduysa yeniden açılsın
+  scheduled: (_, env) => pulse(env),                                            // dakikada bir: nesne bir nedenle durduysa yeniden açılsın
 };

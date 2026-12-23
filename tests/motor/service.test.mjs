@@ -76,6 +76,12 @@ test("arşiv: deprem isteği taramadan önce gelir, hata bir kez yinelenir", asy
   await a.run(stop);
   assert.equal(sent[0], sent[1]); assert.equal(sent[0].split("\n").length, 4); assert.match(sent[2], /HHZ/); assert.ok(a.ok);
 });
+test("arşiv: veri yerine web sayfası gelirse istek başarısız sayılır, istasyonlar boş sanılmaz", async () => {
+  const sent = [], warned = [], stop = { on: false }, page = Buffer.from(`<?xml version='1.0' encoding='UTF-8' ?>\n<!DOCTYPE html><title>Giriş</title>${" ".repeat(600)}`);
+  const a = new Archive("koeri", { url: "http://x", batch: 20 }, engine(), { clock: () => NOW, warn: m => warned.push(m), rest: () => new Promise(r => setTimeout(r, 1)), get: async (_, body) => { if (sent.push(body) > 3) stop.on = true; return new Uint8Array(page); } });
+  await a.run(stop);
+  assert.equal(a.ok, 0); assert.equal(warned.length, 4); assert.ok(![...a.empty.values()].some(v => v));
+});
 test("arşiv: sürekli boş dönen istasyon seyrek yoklanır", () => {
   const a = new Archive("koeri", { url: "http://x", batch: 20 }, engine());
   for (let k = 0; k < 3; k++) a.take(a.scan(NOW), new Set());
