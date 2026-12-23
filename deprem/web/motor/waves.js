@@ -1,10 +1,11 @@
-/* Kanal tamponları ve fiziksel birimde (m/s veya m/s²) Z-K-D pencereleri. Kayıtlar sıkışık saklanır, okunurken açılır (bellek ~1,3 bayt/örnek). Python sürümü: deprem/waves.py */
+/* Kanal tamponları ve fiziksel birimde (m/s veya m/s²) Z-K-D pencereleri. Kayıtlar sıkışık saklanır, okunurken açılır (bellek ~1 bayt/örnek). Python sürümü: deprem/waves.py */
 import { RAD } from "./geo.js";
 import { resample, std } from "./dsp.js";
 import { samples } from "./mseed.js";
+import { pack, unpack } from "./pack.js";
 
-const CHUNK = 4096;
-let work = new Float64Array(8192);
+const CHUNK = 4096, BLOCK = 1024;                                               // bellek parçası (bayt); bu kadar örneğe ulaşan blok kapanır
+let work = new Float64Array(8192), joint = new Float64Array(8192 + BLOCK);
 
 class Channel {
   constructor(sps, seconds) { this.sps = sps; this.n = Math.floor(sps * seconds); this.i1 = null; this.recs = []; this.have = []; this.chunk = null; this.used = this.size = 0; }      // have: dolu aralıklar [[ilk, son), …]
@@ -17,26 +18,39 @@ class Channel {
     let fresh = Math.max(i0, old);
     for (const [a, b] of this.have) if (a <= fresh && fresh < b) fresh = b;
     if (fresh >= i1) return Infinity;
-    if (work.length < r.n + 8) work = new Float64Array(2 * r.n);
+    if (work.length < r.n + 8) { work = new Float64Array(2 * r.n); joint = new Float64Array(2 * r.n + BLOCK); }
     samples(r, bytes.subarray(r.from, r.from + r.len), work);                   // bozuk kayıt tampona girmesin
-    let top = 0;
-    for (let i = 0; i < r.n; i++) { const v = Math.abs(work[i]); if (v > top) top = v; }
-    if (!this.chunk || this.used + r.len > this.chunk.length) { this.chunk = new Uint8Array(Math.max(CHUNK, r.len)); this.used = 0; }
-    this.chunk.set(bytes.subarray(r.from, r.from + r.len), this.used);
-    this.recs.push({ i0, n: r.n, enc: r.enc, big: r.big, data: this.chunk, at: this.used, len: r.len, top });
-    this.used += r.len; this.size += r.len;
+    this.store(fresh, work.subarray(fresh - i0, r.n));
     this.i1 = Math.max(this.i1 ?? i1, i1);
-    const low = this.i1 - this.n, joined = [];
-    for (const [a, b] of [...this.have, [i0, i1]].sort((x, y) => x[0] - y[0])) {
-      const last = joined.at(-1);
-      if (last && a <= last[1]) last[1] = Math.max(last[1], b); else if (b > low) joined.push([a, b]);
+    const low = this.i1 - this.n, tail = this.have.at(-1), joined = [];
+    if (tail?.[1] === fresh) tail[1] = i1;                                      // olağan hal: son aralığın devamı
+    else {
+      for (const [a, b] of [...this.have, [fresh, i1]].sort((x, y) => x[0] - y[0])) {
+        const last = joined.at(-1);
+        if (last && a <= last[1]) last[1] = Math.max(last[1], b); else if (b > low) joined.push([a, b]);
+      }
+      this.have = joined;
     }
-    this.have = joined;
     this.drop(low);
     return fresh / this.sps;
   }
 
-  /* low (örnek no) ve öncesinde biten kayıtları bırakır */
+  /* Örnekleri paketler: küçük kayıtlar, arada boşluk yoksa son bloğun ucuna eklenir */
+  store(i0, x) {
+    const n = x.length;
+    let b = this.recs.at(-1), p = null, top = 0;
+    for (let i = 0; i < n; i++) { const v = Math.abs(x[i]); if (v > top) top = v; }
+    if (b && b.n < BLOCK && b.i0 + b.n === i0 && b.data === this.chunk && b.at + b.len === this.used) p = pack(x, n, this.last);
+    if (!p || this.used + p.length > this.chunk.length) {
+      p = pack(x, n);
+      if (!this.chunk || this.used + p.length > this.chunk.length) { this.chunk = new Uint8Array(Math.max(CHUNK, p.length)); this.used = 0; }
+      this.recs.push(b = { i0, n: 0, data: this.chunk, at: this.used, len: 0, top: 0 });
+    }
+    this.chunk.set(p, this.used);
+    b.n += n; b.len += p.length; b.top = Math.max(b.top, top); this.used += p.length; this.size += p.length; this.last = x[n - 1];
+  }
+
+  /* low (örnek no) ve öncesinde biten blokları bırakır */
   drop(low) {
     if (!this.recs.length || this.recs[0].i0 + this.recs[0].n > low) return;
     this.recs = this.recs.filter(r => r.i0 + r.n > low);
@@ -50,8 +64,8 @@ class Channel {
   get(t0, t1) {
     const i0 = Math.round(t0 * this.sps), n = Math.round((t1 - t0) * this.sps), out = new Float32Array(n).fill(NaN);
     for (const r of this.recs) if (r.i0 < i0 + n && r.i0 + r.n > i0) {
-      samples(r, r.data.subarray(r.at, r.at + r.len), work);
-      for (let i = Math.max(r.i0, i0), e = Math.min(r.i0 + r.n, i0 + n); i < e; i++) out[i - i0] = work[i - r.i0];
+      unpack(r.data.subarray(r.at, r.at + r.len), joint);
+      for (let i = Math.max(r.i0, i0), e = Math.min(r.i0 + r.n, i0 + n); i < e; i++) out[i - i0] = joint[i - r.i0];
     }
     return out;
   }
@@ -82,7 +96,7 @@ export class Waves {
     return [slot[0], from];
   }
 
-  /* Tutulan ham kayıtların toplam boyutu */
+  /* Tutulan paketlenmiş verinin toplam boyutu */
   get bytes() { let s = 0; for (const c of this.rings.values()) s += c.size; return s; }
   /* from(istasyon, tür, bileşen, veri sonu) → saklanması gereken ilk an; daha eski kayıtlar bırakılır */
   trim(from) { for (const [id, c] of this.rings) { const [key, kind, i] = id.split("|"); c.drop(Math.floor(from(key, kind, +i, c.end) * c.sps)); } }
@@ -124,10 +138,13 @@ export class Waves {
     return [x, ok];
   }
 
-  /* Aralığa değen kayıtlardaki en büyük ham sayım (kırpılma denetimi için) */
+  /* Aralıktaki en büyük ham sayım (kırpılma denetimi için) */
   peak(key, t0, t1, kind = "vel") {
     let top = 0;
-    for (let i = 0; i < 3; i++) { const c = this.ring(key, kind, i); for (const r of c?.recs ?? []) if (r.i0 < t1 * c.sps && r.i0 + r.n > t0 * c.sps && r.top > top) top = r.top; }
+    for (let i = 0; i < 3; i++) {
+      const c = this.ring(key, kind, i);
+      for (const b of c?.recs ?? []) if (b.top > top && b.i0 < t1 * c.sps && b.i0 + b.n > t0 * c.sps) for (const v of c.get(Math.max(t0, b.i0 / c.sps), Math.min(t1, (b.i0 + b.n) / c.sps))) top = Math.max(top, Math.abs(v) || 0);
+    }
     return top;
   }
 }

@@ -7,7 +7,7 @@ import { makeEvent } from "../../deprem/web/motor/engine.js";
 import { firstMotion } from "../../deprem/web/motor/mechanism.js";
 import { header, records } from "../../deprem/web/motor/mseed.js";
 import { Waves } from "../../deprem/web/motor/waves.js";
-import { INV, motor, record } from "./ortak.mjs";
+import { INV, PICKER, load, motor, record } from "./ortak.mjs";
 
 const T = 1.797e9, KEY = "KO.MLTY", g = INV[KEY].vel, noise = n => Array.from({ length: n }, (_, i) => ((i * 7919) % 1009) - 500);
 
@@ -52,9 +52,22 @@ test("bellek sınırı zorlanınca önce depremin uzağındaki kayıtlar bırak�
   eng.tidy(T + 900, held / 2);
   assert.ok(eng.waves.bytes < 0.75 * held, `${held} → ${eng.waves.bytes}`); assert.ok(header(record("KO", "A", "", "HHZ", T, 100, [1, 2])).n === 2);
 });
+v8.setFlagsFromString("--expose-gc");
+const gc = vm.runInNewContext("gc");
+test("seçici ağ bir pencerede az geçici bellek harcar", () => {
+  const x = [0, 1, 2].map(c => Float32Array.from({ length: 3001 }, (_, i) => Math.sin(i / (7 + c)) * (i > 1500 ? 9 : 1))), total = () => v8.getHeapStatistics().total_allocated_bytes, run = n => { for (let k = 0; k < n; k++) PICKER.probs(x); };
+  run(20);                                                                      // derleyici ısınsın
+  const before = total(); run(10); const spent = (total() - before) / 10;
+  assert.ok(spent < 1e6, `pencere başına ${(spent / 1e6).toFixed(2)} MB`);
+});
+test("gelen kayıt yerleşirken neredeyse hiç geçici bellek harcanmaz", () => {
+  const list = load("elazig"), total = () => v8.getHeapStatistics().total_allocated_bytes, run = () => { const w = new Waves(INV, () => 600); for (const { bytes } of list) w.add(header(bytes), bytes); };
+  for (let k = 0; k < 6; k++) run();
+  const before = total(); run(); const spent = (total() - before) / list.length;
+  assert.ok(spent < 3000, `kayıt başına ${spent.toFixed(0)} bayt`);
+});
 test("fay düzlemi araması bittikten sonra bellekte yer tutmaz", () => {
-  v8.setFlagsFromString("--expose-gc");
-  const gc = vm.runInNewContext("gc"), used = () => { gc(); const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
+  const used = () => { gc(); const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
   const rows = Array.from({ length: 12 }, (_, i) => [30 * i + 10, 60, (30 * i + 10) % 180 < 90 ? 1 : -1, 1, NaN]), before = used(), fm = firstMotion(rows), grown = used() - before;
   assert.ok(fm.misfit < 0.05 && fm.plane1[1] > 60, JSON.stringify(fm)); assert.ok(grown < 3e6, `${(grown / 1e6).toFixed(1)} MB`);
 });

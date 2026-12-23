@@ -26,7 +26,7 @@ export function header(b, at = 0) {
   return { key: `${text(b, at + 18, 2)}.${text(b, at + 8, 5)}`, loc: text(b, at + 13, 2), cha: text(b, at + 15, 3), t0, sps, n: v.getUint16(30, le), enc, big: order, from: at + from, len: size - from, size };
 }
 
-const BITS2 = [null, [[4, 8]], [null, [1, 30], [2, 15], [3, 10]], [[5, 6], [6, 5], [7, 4]]];       // Steim-2: denetim kodu → (fark sayısı, bit)
+const BITS1 = [null, [4, 8], [2, 16], [1, 32]], BITS2 = [null, [[4, 8]], [null, [1, 30], [2, 15], [3, 10]], [[5, 6], [6, 5], [7, 4]]];       // Steim-2: denetim kodu → (fark sayısı, bit)
 /* Kaydın örneklerini out'a açar (out en az n + 7 uzunlukta olmalı); bozuksa hata verir */
 export function samples({ n, enc, big }, data, out) {
   const v = new DataView(data.buffer, data.byteOffset, data.length), le = !big;
@@ -37,10 +37,10 @@ export function samples({ n, enc, big }, data, out) {
       for (let w = 1; w < 16 && k < n; w++) {
         const code = control >>> (30 - 2 * w) & 3, word = v.getInt32(frame + 4 * w, le);
         if (!code) { if (!frame && w === 1) x = word; continue; }
-        let count, bits;
-        if (enc === 10) [count, bits] = [[4, 8], [2, 16], [1, 32]][code - 1];
-        else { const kind = BITS2[code][code === 1 ? 0 : word >>> 30]; if (!kind) throw new Error("bozuk Steim-2 karesi"); [count, bits] = kind; }
-        for (let j = count - 1; j >= 0; j--) {
+        const kind = enc === 10 ? BITS1[code] : BITS2[code][code === 1 ? 0 : word >>> 30];
+        if (!kind) throw new Error("bozuk Steim-2 karesi");
+        const bits = kind[1];
+        for (let j = kind[0] - 1; j >= 0; j--) {
           const d = bits === 32 ? word : word << (32 - bits * (j + 1)) >> (32 - bits);
           if (k) x += d;                                                        // ilk fark önceki kayda göredir: ilk örnek X0'dır
           out[k++] = x;

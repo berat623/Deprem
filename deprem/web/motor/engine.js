@@ -22,7 +22,7 @@ const CLIP = 7.4e6, MT_MIN = 3.4, BAND = butter(2, [2, 12], 100);               
 const AFTER = [1.2, 3, 7, 14, 24], LATE = [4, 24];                              // s; tetikten sonra seçicinin çalıştığı anlar: canlıda, toplu gelen kayıtta
 const AIM = [4, 9, 14];                                                         // s; dalganın beklendiği yere bakan pencereler: seçici aynı dalgayı bir pencerede görür, ötekinde görmez
 const KEEP = { live: 720, archive: 600 };                                       // s; ham kaydın en uzun saklanma süresi; sakin zamanda QUIET kadarı durur (tidy)
-const QUIET = { live: 600, flat: 300, strong: 120, archive: 400 }, BUDGET = 30e6;                                // s; canlı düşey, canlı yatay, hız ölçeri olan istasyonun ivmeölçeri, arşiv; bayt
+const QUIET = { live: 600, flat: 300, strong: 120, archive: 400 }, BUDGET = 24e6;                                // s; canlı düşey, canlı yatay, hız ölçeri olan istasyonun ivmeölçeri, arşiv; bayt
 
 export const makeEvent = (sol, members, q, born) => ({
   id: "", sol, members, q, born, sta: new Map(), ml: null, early: true, fm: null, rows: "", mt: null, mtAt: 0, mtN: 0, asked: new Set(), history: [], first: null,

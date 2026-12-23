@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 24 }
+        with: { node-version: 26 }
       - run: node --test tests/motor/*.test.mjs
   calistir:
     runs-on: ubuntu-latest
@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 24 }
+        with: { node-version: 26 }
       - name: Motoru Cloudflare ortamında başlat
         run: |
           npx -y wrangler@4 deploy --cwd bulut --dry-run --outdir /tmp/paket | tail -20

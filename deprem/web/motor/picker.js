@@ -81,33 +81,39 @@ class PhaseNet {
     }
     const [w, b] = this.out, p = new Float32Array(N), s = new Float32Array(N);
     for (let i = 0; i < N; i++) {
-      const y = [b[0], b[1], b[2]];
-      for (let o = 0; o < 3; o++) for (let c = 0; c < 8; c++) y[o] += w[8 * o + c] * h[c][PAD + i];
-      const m = Math.max(...y), e = y.map(v => Math.exp(v - m)), sum = e[0] + e[1] + e[2];
-      p[i] = e[0] / sum; s[i] = e[1] / sum;
+      let y0 = b[0], y1 = b[1], y2 = b[2];
+      for (let c = 0; c < 8; c++) { const v = h[c][PAD + i]; y0 += w[c] * v; y1 += w[8 + c] * v; y2 += w[16 + c] * v; }
+      const m = Math.max(y0, y1, y2), e0 = Math.exp(y0 - m), e1 = Math.exp(y1 - m), sum = e0 + e1 + Math.exp(y2 - m);
+      p[i] = e0 / sum; s[i] = e1 / sum;
     }
     return [p, s];
   }
 }
 PhaseNet.T = { inc: buf(8, N), same: CH.map((c, i) => buf(c, LEN[i])), down: [0, 1, 2, 3].map(i => buf(CH[i], LEN[i + 1])), up: [0, 1, 2, 3].map(i => buf(CH[i], LEN[i])), back: [0, 1, 2, 3].map(i => buf(CH[i], LEN[i])) };
 
-const norm = x => {
-  const out = new Float64Array(N + 2 * PAD);
+/* Düz döngüler ve hazır tamponlar: seçici saniyede birkaç kez çalışır, dizi yöntemleri pencere başına megabaytlarca çöp ederdi */
+const RAW = buf(3, N), HIGH = buf(3, N), zeroed = new Float32Array(N);
+function norm(x, out) {
   let m = 0, top = 1e-30;
-  for (const v of x) m += v / x.length;
-  for (const v of x) top = Math.max(top, Math.abs(v - m));
-  x.forEach((v, i) => { out[PAD + i] = (v - m) / top; });
+  for (let i = 0; i < N; i++) m += x[i] / N;
+  for (let i = 0; i < N; i++) top = Math.max(top, Math.abs(x[i] - m));
+  for (let i = 0; i < N; i++) out[PAD + i] = (x[i] - m) / top;
   return out;
-};
+}
+function high(x) {
+  for (let i = 0; i < N; i++) zeroed[i] = x[i] - x[0];
+  return sosfilt(HP1, zeroed);
+}
 
 export class Picker {
   constructor(files) { [this.instance, this.geofon, this.stead] = ["instance", "geofon", "stead"].map(k => new PhaseNet(files[k])); }
 
   /* x: Z-K-D hız (3 × 3001). → [P, S] olasılıkları. INSTANCE yakın, GEOFON uzak P'de; STEAD S'de en iyisi */
   probs(x) {
-    const raw = x.map(norm), hp = x.map(v => norm(sosfilt(HP1, v.map(a => a - v[0]))));
+    const raw = x.map((v, c) => norm(v, RAW[c])), hp = x.map((v, c) => norm(high(v), HIGH[c]));
     const [a] = this.instance.run(hp), [b] = this.geofon.run(raw), [, s] = this.stead.run(hp);
-    return [a.map((v, i) => Math.max(v, b[i])), s];
+    for (let i = 0; i < N; i++) if (b[i] > a[i]) a[i] = b[i];
+    return [a, s];
   }
 }
 

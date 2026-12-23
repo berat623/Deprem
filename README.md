@@ -8,7 +8,7 @@ Türkiye ve yakın çevresi için bağımsız deprem çözümleme sistemi. Yaln�
 
 ## Nasıl çalışır?
 
-1. **Canlı katman.** 72 istasyon SeedLink ile saniyeler içinde gelir. Üç PhaseNet modeli P ve S dalgalarını okur, okumalar bölge genelinde aranan bir depremle eşleşince ilk çözüm ekrana düşer. Çözüm her saniye yeni verilerle iyileşir.
+1. **Canlı katman.** 73 istasyon SeedLink ile saniyeler içinde gelir. Üç PhaseNet modeli P ve S dalgalarını okur, okumalar bölge genelinde aranan bir depremle eşleşince ilk çözüm ekrana düşer. Çözüm her saniye yeni verilerle iyileşir.
 2. **Arşiv katmanı.** KOERI ve Atina'nın yaklaşık 500 istasyonu 5 dakika geriden taranır. Küçük depremleri bu katman yakalar, büyüklerin konumunu ve fay düzlemini yakın istasyonlarla kesinleştirir. Tarama yalnızca düşey kayıtları alır. Bunlar bir depremden kuşkulandırır ama kanıt yetmezse, yakın istasyonların yatay kayıtları ayrıca istenir: S dalgası varsa deprem yayımlanır, yoksa kuşku düşer.
 
 | Hesap | Yöntem |
@@ -148,11 +148,13 @@ OpenStreetMap'in kendi döşeme sunucusu yalnızca hafif kullanım içindir. Ziy
 
 ## Daha hızlı ve daha duyarlı yapmak
 
-Hızı belirleyen, canlı veri veren istasyon sayısıdır: 72 canlı istasyonun yalnızca 12 kadarı Türkiye'dedir. KOERI ya da AFAD'dan canlı SeedLink erişimi alınırsa:
+Hızı belirleyen, canlı veri veren istasyon sayısıdır: 73 canlı istasyonun yalnızca 12 kadarı Türkiye'dedir. KOERI ya da AFAD'dan canlı SeedLink erişimi alınırsa:
 
 1. [deprem/config.py](deprem/config.py) içindeki `SERVERS` listesine sunucuyu ekleyin: `{"name": "koeri", "host": "...", "proto": 3}`
 2. İstasyon listesini yenileyin: `python -m deprem.stations`
 3. Yeniden başlatın.
+
+Raspberry Shake istasyonları bu yüzden yok: herkese açık verileri [30 dakika geriden gelir](https://manual.raspberryshake.org/fdsn.html), anlık akışları ücretlidir ve [lisansları](https://raspberryshake.org/license/) verinin başka bir sisteme bağlanmasına izin vermez. İzin alınırsa ya da kendi cihazınız varsa aynı yoldan eklenir; istasyon bilgisi için aynı dosyadaki `METADATA` listesine `https://data.raspberryshake.org/fdsnws` da yazılır.
 
 ## Doğruluk ve sınırlar
 
