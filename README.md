@@ -24,7 +24,7 @@ Site GitHub Pages'te durur ve hep açıktır; GitHub yalnızca sayfayı barınd�
 
 | Motor | Ne zaman çalışır | Kurulum |
 |---|---|---|
-| Cloudflare'in ücretsiz planında ([bulut/](bulut)) | 7/24, bilgisayarınız kapalıyken de | [Bir kez kurulur](#724-ücretsiz-motor) |
+| Cloudflare'in ücretsiz planında ([bulut/](bulut)) | 7/24, bilgisayarınız kapalıyken de; **site bu motora bağlıdır** ([durumu](https://deprem.berat623.workers.dev/healthz)) | [Bir kez kurulur](#724-ücretsiz-motor) |
 | Siteyi açanın tarayıcısında | "Bu cihazda başlat"a basılan sayfa açık kaldıkça | Gerekmez |
 | Kendi bilgisayarınızda ya da sunucunuzda (Python) | Bilgisayar açık kaldıkça | [Aşağıda](#python-motoru) |
 
@@ -34,7 +34,7 @@ Cloudflare'deki motora ulaşılamazsa sayfa bunu yazar ve tarayıcıdakini öner
 
 ## 7/24 ücretsiz motor
 
-Gereken tek şey ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-up). Hesabı açtıktan sonra panelde **Workers & Pages** sayfasına bir kez girin; `workers.dev` adresiniz orada oluşur. Bilgisayarda [Node.js](https://nodejs.org) kurulu olmalıdır.
+Bu deponun motoru kuruludur ve çalışır. Kendi kopyanız için ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-up) ve bilgisayarda [Node.js](https://nodejs.org) gerekir.
 
 1. Oturum açın (tarayıcıda izin sayfası açılır):
 
@@ -42,7 +42,7 @@ Gereken tek şey ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/
    npx wrangler@4 login
    ```
 
-2. Motoru yükleyin. Komut, motorun adresini yazar (`https://deprem.HESABINIZ.workers.dev`):
+2. Motoru yükleyin. İlk seferde `workers.dev` adınızı sorar; bu ad herkese görünür, e-posta adresinizi yazmayın. Komut, motorun adresini yazar (`https://deprem.HESABINIZ.workers.dev`); adres birkaç dakika içinde açılır:
 
    ```powershell
    npx wrangler@4 deploy --cwd bulut
