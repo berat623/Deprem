@@ -24,3 +24,8 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
       - id: yayin
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.yayin.outcome == 'failure'               # GitHub az önce yüklenen dosyaları ara sıra birkaç saniye göremiyor
+        run: sleep 20
+      - if: steps.yayin.outcome == 'failure'
+        uses: actions/deploy-pages@v4
