@@ -100,12 +100,15 @@ export class Waves {
   /* Bileşenin bu aralıktaki verisi eksik mi? */
   missing(key, kind, i, t0, t1) { return (this.ring(key, kind, i)?.filled(t0, t1) ?? 0) < 0.95; }
 
+  /* Bileşenin kaydı bu pencereyi çözmeye yetecek kadar bellekte mi? */
+  holds(key, kind, i, t0, t1) { return (this.ring(key, kind, i)?.filled(t0, t1) ?? 0) >= 0.6; }
+
   /* [3 bileşen (ortalaması alınmış, fiziksel birimde), bileşen verisi yeterli mi] */
   window(key, t0, t1, kind = "vel", sps = 100) {
     const g = this.inv[key][kind], n = Math.round((t1 - t0) * sps), x = [0, 1, 2].map(() => new Float32Array(n)), ok = [false, false, false];
     g.sens.forEach((sens, i) => {
+      if (!this.holds(key, kind, i, t0, t1)) return;
       const r = this.ring(key, kind, i);
-      if (!r || r.filled(t0, t1) < 0.6) return;
       let d = r.get(t0, t1), sum = 0, count = 0;
       for (const v of d) if (v === v) { sum += v; count++; }
       const m = sum / count;

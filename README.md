@@ -169,6 +169,7 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 - İlk çözüm genellikle depremden 30–90 saniye sonra gelir. Bu süre dalganın en yakın dört canlı istasyona varmasıdır, hesap bir saniyeden kısa sürer.
 - Canlı istasyonların uzak olduğu yerlerde (Van gibi) ilk konum 20–30 km kayabilir; 6–8 dakika sonra gelen yakın istasyonlarla düzelir.
 - Canlı ağın seçemediği küçük depremler 6–8 dakika sonra görünür.
+- Bulut motoru, Python motorunun bulduğu 29 küçük depremin (M1,0–3,0) 26'sını aynı kayıtlardan buldu; konum farkının ortancası 0,6 km. Kaçırdığı üçünde dalga gürültü düzeyindeydi ya da konum çok belirsizdi.
 - Her deprem yakalanamaz. AFAD'ın yaklaşık 1000 istasyonluk ağı dışarıya kapalıdır; çok küçük depremler ve büyük bir depremin hemen ardındaki artçılar kaçabilir.
 - Yanlış bir çözüm yayımlanırsa motor sonraki verilerle onu geri çeker. "Kalite D" zayıf çözüm demektir.
 - Şiddet değerleri bir zemin haritası içermez; yumuşak zeminde bir derece yüksek olabilir.

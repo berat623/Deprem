@@ -44,4 +44,4 @@ jobs:
           ps -C workerd -o time=,etimes= | sort | tail -1
       - name: Motorun günlüğü
         if: always()
-        run: grep -v "GET /" /tmp/motor.log | tail -80
+        run: grep -v "GET /" /tmp/motor.log | grep . | tail -200

@@ -48,6 +48,21 @@ test("şüphelinin yeri belirsizdir: çevresindeki yatay kayıt, dalganın geçe
   for (let t = 1; t < 36; t++) assert.ok(ends.filter(e => t > e - 28 && t < e - 2).length >= 2, `${t}. saniyeye bakılmadı: ${ends}`);
 });
 
+test("yatay kaydı bellekten düşmüş istasyonda S aranmaz: aynı pencereler beş saniyede bir yeniden okunup kuyruğu doldururdu", () => {
+  const T = 1.797e9, key = "HA.ELEO", s = INV[key], sol = { lat: s.lat + 0.3, lon: s.lon, depth: 10, t0: T, smaj: 5, dist: [] };
+  for (const known of [false, true]) {
+    let now = T + 400;
+    const eng = motor({ [key]: s }, { clock: () => now });
+    eng.review = () => {}; eng.tidy = () => {};
+    s.vel.codes.forEach((c, i) => eng.add(record("HA", "ELEO", s.vel.loc, c, T + (i ? 200 : -15), 100, Array.from({ length: (i ? 200 : 415) * 100 }, (_, k) => ((k * 7919) % 1009) - 500))));
+    for (let k = 0; k < 40 && eng.step(); k++);                                 // ön tetikleyicinin kendi çağrıları bitsin
+    const before = eng.windows;
+    if (known) eng.events.push(makeEvent(sol, [], 5, now - 200)); else eng.doubts.push({ sol, keys: new Set(), q: 2 });
+    for (let k = 0; k < 12; k++, now += 5) for (let j = 0; eng.step() && j < 40; j++);
+    assert.ok(eng.windows - before <= 3, `${known ? "deprem" : "şüphe"}: ${eng.windows - before} pencere`);                              // yalnız P'ye bakılır
+  }
+});
+
 test("yerine geçen şüphe, öncekinin sorulmamış istasyonlarını da sorar", () => {
   const eng = motor(), p = key => ({ key, ph: 0, t: 5 });
   eng.suspect({ lat: 38.3, lon: 24.25, depth: 10, t0: 0 }, [p("HA.ELEO"), p("HA.KARY"), p("HA.MRTH")], 2.1);

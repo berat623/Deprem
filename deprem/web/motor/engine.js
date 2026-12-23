@@ -160,14 +160,14 @@ export class Engine {
       const key = this.assoc.keys[i], end = this.end(key), ran = this.ran.get(key) ?? [];
       if (!end) continue;
       const covered = (a, b, flat) => ran.some(r => r.e >= a && r.e <= b && (!flat || r.flat)) || this.calls.some(c => c.key === key && c.rank === 1 && c.ends.some(e => e >= a && e <= b));
-      const flat = this.waves.ends(key, this.kind[key]).slice(1);
+      const flat = this.waves.ends(key, this.kind[key]).slice(1), held = e => [1, 2].some(c => this.waves.holds(key, this.kind[key], c, e - SPAN, e));       // yatay kayıt gelmiş ama bellekten bırakılmış olabilir
       for (const [ph, col, a, b] of [[0, P, 4, 26], [1, SG, 6, 25]].slice(0, mag ? 2 : 1)) {
         const t = s.t0 + lookup(this.tab, d[i], s.depth, col), last = ph ? Math.min(end, ...flat.filter(e => e > t - 25)) : end;
         if (last < t + a || got.has(`${key}|${ph}`) || ph && !flat.some(e => e >= t + a) || covered(t + a - 1, t + b, ph)) continue;
-        const ends = AIM.slice(0, members.length < 12 ? 3 : 1).map(x => t + a + x).filter(e => e <= last);
-        this.calls.push({ key, t, ends: ends.length ? ends : [last], rank: 1 });
+        const ends = AIM.slice(0, members.length < 12 ? 3 : 1).map(x => t + a + x).filter(e => e <= last), looks = (ends.length ? ends : [last]).filter(e => !ph || held(e));
+        if (looks.length) this.calls.push({ key, t, ends: looks, rank: 1 });
       }
-      if (!mag) for (let e = s.t0 + 14; e <= Math.min(s.t0 + 44, end, ...flat.filter(v => v > s.t0)); e += 6) if (flat.some(v => v >= e) && !covered(e - 2, e + 2, true)) this.calls.push({ key, t: e, ends: [e], rank: 1 });       // S, geçebileceği bütün sürede aranır
+      if (!mag) for (let e = s.t0 + 14; e <= Math.min(s.t0 + 44, end, ...flat.filter(v => v > s.t0)); e += 6) if (flat.some(v => v >= e) && held(e) && !covered(e - 2, e + 2, true)) this.calls.push({ key, t: e, ends: [e], rank: 1 });       // S, geçebileceği bütün sürede aranır
       if (watch && d[i] < 150 && near++ < 12) {
         const from = Math.max(s.t0, ...ran.map(r => r.e), ...this.calls.filter(c => c.key === key).flatMap(c => c.ends));
         for (let e = Math.max(from, end - 300) + ("live" in this.inv[key] ? 8 : 20); e <= end; e += 20) this.calls.push({ key, t: e, ends: [e], rank: 3 });
