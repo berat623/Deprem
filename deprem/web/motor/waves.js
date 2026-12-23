@@ -3,11 +3,11 @@ import { RAD } from "./geo.js";
 import { resample, std } from "./dsp.js";
 import { samples } from "./mseed.js";
 
-const CHUNK = 8192;
+const CHUNK = 4096;
 let work = new Float64Array(8192);
 
 class Channel {
-  constructor(sps, seconds) { this.sps = sps; this.n = Math.floor(sps * seconds); this.i1 = null; this.recs = []; this.have = []; this.chunk = null; this.used = 0; }      // have: dolu aralıklar [[ilk, son), …]
+  constructor(sps, seconds) { this.sps = sps; this.n = Math.floor(sps * seconds); this.i1 = null; this.recs = []; this.have = []; this.chunk = null; this.used = this.size = 0; }      // have: dolu aralıklar [[ilk, son), …]
   get end() { return this.i1 === null ? 0 : this.i1 / this.sps; }
 
   /* → ilk yeni örneğin zamanı (yeni veri yoksa sonsuz) */
@@ -24,7 +24,7 @@ class Channel {
     if (!this.chunk || this.used + r.len > this.chunk.length) { this.chunk = new Uint8Array(Math.max(CHUNK, r.len)); this.used = 0; }
     this.chunk.set(bytes.subarray(r.from, r.from + r.len), this.used);
     this.recs.push({ i0, n: r.n, enc: r.enc, big: r.big, data: this.chunk, at: this.used, len: r.len, top });
-    this.used += r.len;
+    this.used += r.len; this.size += r.len;
     this.i1 = Math.max(this.i1 ?? i1, i1);
     const low = this.i1 - this.n, joined = [];
     for (const [a, b] of [...this.have, [i0, i1]].sort((x, y) => x[0] - y[0])) {
@@ -32,8 +32,18 @@ class Channel {
       if (last && a <= last[1]) last[1] = Math.max(last[1], b); else if (b > low) joined.push([a, b]);
     }
     this.have = joined;
-    if (this.recs[0].i0 + this.recs[0].n <= low) this.recs = this.recs.filter(x => x.i0 + x.n > low);
+    this.drop(low);
     return fresh / this.sps;
+  }
+
+  /* low (örnek no) ve öncesinde biten kayıtları bırakır */
+  drop(low) {
+    if (!this.recs.length || this.recs[0].i0 + this.recs[0].n > low) return;
+    this.recs = this.recs.filter(r => r.i0 + r.n > low);
+    this.size = this.recs.reduce((s, r) => s + r.len, 0);
+    const from = this.recs.reduce((m, r) => Math.min(m, r.i0), Infinity);
+    this.have = this.have.filter(([, b]) => b > from).map(([a, b]) => [Math.max(a, from), b]);
+    if (!this.recs.length) this.chunk = null;
   }
 
   /* Ham sayımlar; boşluklar NaN */
@@ -71,6 +81,11 @@ export class Waves {
     if (from < Infinity) this.tap(slot, work, Math.round(r.t0 * c.sps), r.n, c.sps);
     return [slot[0], from];
   }
+
+  /* Tutulan ham kayıtların toplam boyutu */
+  get bytes() { let s = 0; for (const c of this.rings.values()) s += c.size; return s; }
+  /* from(istasyon, tür, bileşen, veri sonu) → saklanması gereken ilk an; daha eski kayıtlar bırakılır */
+  trim(from) { for (const [id, c] of this.rings) { const [key, kind, i] = id.split("|"); c.drop(Math.floor(from(key, kind, +i, c.end) * c.sps)); } }
 
   /* Bileşenlerin veri sonu zamanları (veri yoksa 0) */
   ends(key, kind = "vel") { return (this.inv[key][kind]?.codes ?? []).map((_, i) => this.ring(key, kind, i)?.end ?? 0); }

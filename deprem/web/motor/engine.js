@@ -20,7 +20,8 @@ const SPAN = 30.01, WORK = 4;                                                   
 const POOL = 1800, ACTIVE = 1500, YOUNG = 180;                                  // s; pikler bu kadar saklanır; deprem bu kadar güncellenir; bu yaştan sonra seyrek baştan ilişkilendirilir
 const CLIP = 7.4e6, MT_MIN = 3.4, BAND = butter(2, [2, 12], 100);               // 24 bit sayısallaştırıcıda kırpılma sınırı (sayım); moment tensörü denenecek en küçük büyüklük
 const AFTER = [1.2, 3, 7, 14, 24], LATE = [4, 24];                              // s; tetikten sonra seçicinin çalıştığı anlar: canlıda, toplu gelen kayıtta
-const KEEP = { live: 720, archive: 600 };                                       // s; ham kaydın saklanma süresi
+const KEEP = { live: 720, archive: 600 };                                       // s; ham kaydın en uzun saklanma süresi; sakin zamanda QUIET kadarı durur (tidy)
+const QUIET = { live: 600, flat: 300, strong: 120, archive: 400 }, BUDGET = 45e6;                                // s; canlı düşey, canlı yatay, hız ölçeri olan istasyonun ivmeölçeri, arşiv; bayt
 
 export const makeEvent = (sol, members, q, born) => ({
   id: "", sol, members, q, born, sta: new Map(), ml: null, early: true, fm: null, rows: "", mt: null, mtAt: 0, mtN: 0, asked: new Set(), history: [], first: null,
@@ -42,7 +43,7 @@ export class Engine {
     this.gates = new Map(); this.calls = []; this.unseen = new Map(); this.ran = new Map();                    // ön tetikleyiciler; bekleyen seçici çağrıları; henüz bakılmamış tetikler; bakılmış pencereler
     this.blind = new Set(); this.heard = new Set();                             // düşey sensörü ölü istasyonlar; kaydın sağlam olduğu görülen (istasyon, 10 s'lik dilim)
     this.picks = new Map(); this.fresh = new Map();                             // istasyon → pikler; 2 dakikalık dilim → ilişkilendirilmeyi bekleyen yeni pikler
-    this.events = []; this.polar = new Map(); this.swept = this.tied = 0; this.task = null; this.serial = 0; this.windows = 0;
+    this.events = []; this.polar = new Map(); this.swept = this.tied = this.tidied = 0; this.task = null; this.serial = 0; this.windows = 0;
     this.farEvent = makeEvent(null, [], 0, 0);                                  // uzak depremlerin dalgasına ait piklerin sahibi
     this.doubts = []; this.asked = {};                                          // şüpheliler: { sol, keys: sorulacak istasyonlar, q }; arşiv → son soru anı
   }
@@ -71,6 +72,7 @@ export class Engine {
     const now = this.clock();
     if (now - this.swept > 60) this.sweep(now);
     let ready = this.pick(now);
+    if (now - this.tidied >= 10) this.tidy(now);
     if (this.tie(now, ready)) ready = true;
     for (const ev of [...this.events]) try { this.review(ev, now); } catch (e) { this.warn(`${ev.id || "deprem"} işlenemedi: ${e.stack}`); }        // bir depremdeki hesap hatası ötekileri bekletmesin
     if (this.task) this.slice();
@@ -86,6 +88,21 @@ export class Engine {
     for (const key in this.inv) if (this.kind[key] === "vel" && this.waves.dead(key) !== this.blind.has(key)) {
       if (!this.blind.delete(key)) this.blind.add(key);
       this.gates.delete(key);                                                   // sensör değişti: yatay kayıt baştan dinlenir
+    }
+  }
+
+  /* Sakin zamanda eski ham kayıt tutulmaz; süren depremin ve şüphelilerin çevresindeki istasyonlarda oluş anından öncesine kadar durur.
+     Bellek sınırı zorlanırsa bu çevre daraltılır */
+  tidy(now, budget = BUDGET) {
+    this.tidied = now;
+    const busy = new Map(), recent = o => now - o.sol.t0 < KEEP.live, { keys, slat, slon } = this.assoc;
+    for (const c of this.calls) busy.set(c.key, Math.min(busy.get(c.key) ?? Infinity, c.ends[0] - SPAN - 5));                                    // seçicinin bakacağı pencereler
+    const holds = [...this.events.filter(recent).map(e => { const m = magOf(e)[0] ?? 3; return [e.sol, m >= 4.5 ? 900 : m >= MT_MIN ? 600 : 350]; }), ...this.doubts.filter(recent).map(d => [d.sol, 200])];
+    const far = holds.map(([s]) => keys.map((_, i) => dist(s.lat, s.lon, slat[i], slon[i]))), clipped = new Set(keys.filter(k => "acc" in this.inv[k] && "vel" in this.inv[k] && this.waves.peak(k, 0, Infinity) > CLIP / 2));
+    for (const share of [1, 0.6, 0.4, 0.25, 0]) {
+      const from = new Map(keys.map((k, i) => [k, holds.reduce((t, [s, reach], j) => far[j][i] <= reach * share ? Math.min(t, s.t0 - moment.PRE - 10) : t, busy.get(k) ?? Infinity)]));
+      this.waves.trim((k, kind, i, end) => Math.min(from.get(k), end - (kind === "acc" && this.kind[k] === "vel" && !clipped.has(k) ? QUIET.strong : !("live" in this.inv[k]) ? QUIET.archive : i && !this.blind.has(k) ? QUIET.flat : QUIET.live)));
+      if (this.waves.bytes <= budget) return;
     }
   }
 
