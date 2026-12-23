@@ -2,8 +2,8 @@
 import { ball, depthCurve, fits, section, trace } from "./charts.js";
 
 const $ = (q, root = document) => root.querySelector(q);
-/* GitHub Pages'te sunucu yoktur (adresini .github/site.sh yazar): motor çözümleri deponun "veri" dalına yazar, sayfa oradan okur */
-const DEPO = document.documentElement.dataset.depo, REPO = DEPO ? `https://raw.githubusercontent.com/${DEPO}/veri/` : null;
+/* Sayfayı motorun kendisi sunmuyorsa (GitHub Pages; .github/site.sh yazar) 7/24 çalışan motorun adresi MOTOR'dur. O kurulu değilse ev motorunun deponun "veri" dalına yazdıkları okunur */
+const { depo: DEPO, motor: MOTOR = "" } = document.documentElement.dataset, REPO = DEPO && !MOTOR ? `https://raw.githubusercontent.com/${DEPO}/veri/` : null;
 const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json() : null; };
 /* Ana motor kapalıyken aynı motor bu cihazda, Web Worker içinde çalışabilir: kendi bulduğu depremlerin ayrıntısı ondan sorulur */
 let brain = null, serial = 0;
@@ -11,7 +11,7 @@ const mine = new Set(), waiting = new Map();
 const ask = path => new Promise(yes => { waiting.set(++serial, yes); brain.postMessage({ id: serial, path }); });
 const load = (kind, id, updated) => {
   const path = `api/events/${encodeURIComponent(id)}${kind === "dalga" ? "/waves" : ""}`;
-  return mine.has(id) ? brain ? ask(path) : null : json(REPO ? `${REPO}${kind}/${encodeURIComponent(id)}-${Math.round(updated * 10)}.json` : path);
+  return mine.has(id) ? brain ? ask(path) : null : json(REPO ? `${REPO}${kind}/${encodeURIComponent(id)}-${Math.round(updated * 10)}.json` : MOTOR + path);
 };
 const MAP = L.map("map", { preferCanvas: true, zoomControl: false, minZoom: 4, maxZoom: 16, worldCopyJump: false });
 const COLORS = { m0: "#8fa3c0", m3: "#fbb315", m4: "#f18a59", m5: "#dc3c3d" };
@@ -86,7 +86,7 @@ function stationPopup(key) {
   }
   let on = true;
   const draw = async () => {
-    const path = `api/trace/${encodeURIComponent(key)}`, d = await (brain ? ask(path) : json(path));
+    const path = `api/trace/${encodeURIComponent(key)}`, d = await (brain ? ask(path) : json(MOTOR + path));
     if (!on) return;
     box.replaceChildren(h("strong", {}, key), h("span", { class: "note" }, d ? ` düşey bileşen, son 5 dakika · veri ${span(Math.max(0, now() - d.t - d.x.length / d.sps))} geriden` : " Bu istasyondan son dakikalarda veri gelmedi."), d ? trace(d, 320, clock) : "");
     setTimeout(draw, 3000);
@@ -344,7 +344,7 @@ function offer(show, trouble) {
   box.hidden = !show;
   box.replaceChildren(h("p", {}, brain ? "Motor bu cihazda çalışıyor. Sayfa açık kaldıkça depremleri burada çözer." : [h("strong", {}, trouble ? "Motor bu cihazda başlatılamadı. " : "Ana motor şu an kapalı. "),
     trouble || "İsterseniz motoru bu cihazda çalıştırın: canlı sismograf kayıtlarını doğrudan alır, depremi burada çözer. Saatte yaklaşık 160 MB veri kullanır."]),
-    h("button", { class: brain ? "" : "primary", onclick: () => { store("here", !brain); if (brain) { halt(); onStatus(main); } else start(); } }, brain ? "Durdur" : trouble ? "Yeniden dene" : "Bu cihazda başlat"));
+    h("button", { class: brain ? "" : "primary", onclick: () => { store("here", !brain); if (!brain) return start(); halt(); if (REPO) onStatus(main); else { offer(true); live("bad", "Motora ulaşılamıyor, yeniden deneniyor"); } } }, brain ? "Durdur" : trouble ? "Yeniden dene" : "Bu cihazda başlat"));
 }
 function halt() {
   brain?.terminate(); brain = null;
@@ -366,11 +366,11 @@ const ON = {
     if (!REPO) S.offset = m.now - Date.now() / 1000;
     if (!S.hello) {
       L.tileLayer(m.tiles, { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> katkıcıları' }).addTo(MAP);
-      for (const [key, lat, lon] of m.stations) {
-        const mark = new Tri([lat, lon], { ...stationStyle(key), bubblingMouseEvents: false }).bindTooltip(key, { direction: "top" }).on("click", () => stationPopup(key)).addTo(stationLayer);
-        S.stations.set(key, { mark, pos: [lat, lon] });
-      }
       if (S.stationsOn) stationLayer.addTo(MAP);
+    }
+    for (const [key, lat, lon] of m.stations) if (!S.stations.has(key)) {       // bu cihazdaki motordan ana motora geçince istasyonlar çoğalır
+      const mark = new Tri([lat, lon], { ...stationStyle(key), bubblingMouseEvents: false }).bindTooltip(key, { direction: "top" }).on("click", () => stationPopup(key)).addTo(stationLayer);
+      S.stations.set(key, { mark, pos: [lat, lon] });
     }
     S.events = new Map(m.events.map(e => [e.id, e]));
     if (REPO) onStatus({ ...m.status, now: m.now }); else live("on", "Bağlandı");
@@ -403,10 +403,14 @@ const ON = {
   status(m, here) { onStatus(m, here); if (!$("#list").contains(document.activeElement)) render(); },
 };
 function connect() {
-  socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  socket.onopen = () => { tries = 0; beatAt = Date.now(); };
+  socket = new WebSocket(new URL("ws", MOTOR || location.origin).href.replace("http", "ws"));
+  socket.onopen = () => { tries = 0; beatAt = Date.now(); halt(); offer(false); };
   socket.onmessage = m => { const d = JSON.parse(m.data); ON[d.type]?.(d); };
-  socket.onclose = () => { live("bad", "Bağlantı koptu, yeniden deneniyor"); setTimeout(connect, Math.min(15000, 1000 * 2 ** tries++) * (.7 + Math.random() * .6)); };
+  socket.onclose = () => {
+    if (DEPO && tries >= 3) { if (S.here && !brain) start(); offer(true); }
+    if (!brain) live("bad", tries ? "Motora ulaşılamıyor, yeniden deneniyor" : "Bağlantı koptu, yeniden deneniyor");
+    setTimeout(connect, Math.min(15000, 1000 * 2 ** tries++) * (.7 + Math.random() * .6));
+  };
 }
 /* Depodan gelen özet, sunucudan gelen iletilerle aynı yoldan işlenir */
 let taken = 0, rung = 0, soon;
