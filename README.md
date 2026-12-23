@@ -18,7 +18,71 @@ Türkiye ve yakın çevresi için bağımsız deprem çözümleme sistemi. Yaln�
 | Fay düzlemi | İlk hareket yönü ve S/P oranı; 3,4 ve üzerinde dalga biçimi uydurmasıyla moment tensörü |
 | Şiddet | İstasyonlarda ölçülen ivme ve hız, yerleşimler için uzaklık azalım bağıntısı |
 
-## Bu bilgisayarda çalıştırma
+## Motor nerede çalışır?
+
+Site GitHub Pages'te durur ve hep açıktır; GitHub yalnızca sayfayı barındırır. Depremi çözen motor üç yerde çalışabilir:
+
+| Motor | Ne zaman çalışır | Kurulum |
+|---|---|---|
+| Cloudflare'in ücretsiz planında ([bulut/](bulut)) | 7/24, bilgisayarınız kapalıyken de | [Bir kez kurulur](#724-ücretsiz-motor) |
+| Siteyi açanın tarayıcısında | "Bu cihazda başlat"a basılan sayfa açık kaldıkça | Gerekmez |
+| Kendi bilgisayarınızda ya da sunucunuzda (Python) | Bilgisayar açık kaldıkça | [Aşağıda](#python-motoru) |
+
+İlk ikisi aynı JavaScript motorudur ([deprem/web/motor/](deprem/web/motor)); Python motorunun hesaplarını kullanır. Yapay zekâ seçiciyi her saniye değil, ön tetikleyicinin sinyal gördüğü ve dalganın beklendiği yerlerde çalıştırır; ücretsiz planın işlemci ve bellek sınırına böyle sığar. Tarayıcıdaki motor yalnız 58 canlı istasyonu dinler: tarayıcılar KOERI ve Atina arşivlerine erişemez.
+
+Cloudflare'deki motora ulaşılamazsa sayfa bunu yazar ve tarayıcıdakini önerir; bağlantı gelince kendiliğinden ona döner.
+
+## 7/24 ücretsiz motor
+
+Gereken tek şey ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-up). Hesabı açtıktan sonra panelde **Workers & Pages** sayfasına bir kez girin; `workers.dev` adresiniz orada oluşur. Bilgisayarda [Node.js](https://nodejs.org) kurulu olmalıdır.
+
+1. Oturum açın (tarayıcıda izin sayfası açılır):
+
+   ```powershell
+   npx wrangler@4 login
+   ```
+
+2. Motoru yükleyin. Komut, motorun adresini yazar (`https://deprem.HESABINIZ.workers.dev`):
+
+   ```powershell
+   npx wrangler@4 deploy --cwd bulut
+   ```
+
+3. Motorun çalıştığını dışarıdan sınayın (canlı veri, arşivler, sayfa bağlantısı):
+
+   ```powershell
+   node bulut/dene.mjs https://deprem.HESABINIZ.workers.dev
+   ```
+
+4. İkinci adresi açın. Türkiye'de bazı internet sağlayıcılarının `workers.dev` ([örnek](https://github.com/gavalkadir2-tech/calcut/pull/40)), bazılarının `pages.dev` ([örnek](https://github.com/tasdeleno/CVReviewer/pull/2)) adreslerini engellediği bildirildi; sayfa ikisini sırayla dener:
+
+   ```powershell
+   npx wrangler@4 pages project create deprem-motor --production-branch main
+   ```
+
+   ```powershell
+   npx wrangler@4 pages deploy --cwd bulut/ayna --branch main
+   ```
+
+5. Siteyi motora bağlayın (komutların yazdığı adreslerle, sonlarında `/`, aralarında boşluk):
+
+   ```powershell
+   gh variable set MOTOR_URL --body "https://deprem.HESABINIZ.workers.dev/ https://deprem-motor.pages.dev/"
+   ```
+
+   ```powershell
+   gh workflow run site.yml
+   ```
+
+Motorda bir değişiklik yapınca 2. adımı yineleyin. Günlük için `npx wrangler@4 tail --cwd bulut`, kapatmak için `npx wrangler@4 delete --cwd bulut`.
+
+Ücretsiz planın [günlük sınırları](https://developers.cloudflare.com/durable-objects/platform/pricing/) motora yeter: sürekli açık kalması 13.000 GB-saniyenin 11.059'unu, kendi uyanışları 100.000 isteğin yaklaşık 19.000'ini kullanır. Kalan istekler günde on binlerce sayfa açılışı demektir. Sınır aşılırsa para istenmez, motor 03.00'e (00.00 UTC) kadar durur.
+
+Motor `main` dalına her gönderimde Cloudflare'in çalışma ortamında gerçek canlı veriyle [denenir](.github/workflows/bulut.yml).
+
+## Python motoru
+
+### Bu bilgisayarda
 
 Python 3.12 gerekir.
 
@@ -36,32 +100,13 @@ py -3.12 -m venv .venv
 
 Site `http://localhost:8000` adresinde açılır.
 
-## Yayındaki site
+Yayındaki siteyi buradan beslemek için [baslat.cmd](baslat.cmd) dosyasına çift tıklayın; durdurmak için açılan pencereyi kapatın. [GitHub CLI](https://cli.github.com) kurulu ve `gh auth login` ile oturum açılmış olmalıdır. Motor çözdüğü depremi bu deponun `veri` dalına yazar ve [ntfy.sh](https://ntfy.sh) üzerinden açık sayfalara haber verir. Site bu dalı yalnız `MOTOR_URL` tanımlı değilken okur. Bilgisayar uyursa ya da dizüstünün kapağı kapanırsa motor durur.
 
-Site GitHub Pages'te durur ve hep açıktır. GitHub yalnızca sayfayı barındırır; hesabı yapan motor bir bilgisayarda ya da [sunucuda](#motoru-724-çalışan-bir-sunucuya-kurmak) çalışır. Motor çözdüğü depremi bu deponun `veri` dalına yazar ve [ntfy.sh](https://ntfy.sh) üzerinden açık sayfalara haber verir; deprem sayfaya birkaç saniyede düşer. ntfy.sh iletisi yalnız sürüm numarası taşır, veri hep bu depodan okunur. Günlük ileti sınırı dolarsa sayfalar en geç 5–6 dakikada bir kendileri yenilenir. Motor kapalıyken site açık kalır, "Motor şu an kapalı" yazar ve yeni deprem düşmez.
+### Kendi sunucunuzda
 
-Motoru Windows'ta başlatmak için [baslat.cmd](baslat.cmd) dosyasına çift tıklayın; durdurmak için açılan pencereyi kapatın. Bilgisayarda [GitHub CLI](https://cli.github.com) kurulu ve `gh auth login` ile oturum açılmış olmalıdır. Motor çalıştıkça bilgisayar kendiliğinden uyumaz; elle uyutursanız ya da dizüstünün kapağını kapatırsanız motor durur.
+Ubuntu 24.04, 2 çekirdek ve 4 GB bellek yeter; x86 ve ARM üzerinde [baştan sona denenir](.github/workflows/sunucu.yml).
 
-`deprem/web` klasöründeki bir değişiklik `main` dalına gönderilince site kendiliğinden güncellenir.
-
-## Motoru 7/24 çalışan bir sunucuya kurmak
-
-Bilgisayarınız kapalıyken de yeni deprem düşmesi için motoru küçük bir Linux sunucuda çalıştırın. Site yine GitHub Pages'te durur; alan adı ya da dışarıya açık bir kapı gerekmez.
-
-Gerekenler: Ubuntu 24.04, 2 çekirdek, 4 GB bellek. Kurulum x86 ve ARM işlemcili boş Ubuntu makinelerinde [baştan sona denenir](.github/workflows/sunucu.yml).
-
-Oracle Cloud'un süresiz ücretsiz katmanı yeterlidir. [Hesabı açarken](https://signup.oraclecloud.com) ana bölge olarak **Germany Central (Frankfurt)** seçin: bölge sonradan değişmez, ücretsiz makine yalnız orada açılır ve Frankfurt'ta üç bölme (availability domain) vardır. Makineyi **Compute → Instances → Create instance** ile şöyle açın:
-
-| Alan | Seçim |
-|---|---|
-| Shape | Ampere → `VM.Standard.A1.Flex`, 2 OCPU, 12 GB (ücretsiz sınır). Öbür ücretsiz seçenek `VM.Standard.E2.1.Micro` 1 GB belleklidir, motora yetmez |
-| Image | Canonical Ubuntu 24.04 |
-| Networking | Yeni sanal ağ ve genel alt ağ (public subnet), "Automatically assign public IPv4 address" açık |
-| SSH keys | "Generate a key pair for me" → özel anahtarı indirin |
-
-"Out of host capacity" hatası o an yer olmadığını söyler: başka bir bölme seçin ya da daha sonra yeniden deneyin. Bağlanmak için: `ssh -i İNDİRİLEN_ANAHTAR.key ubuntu@SUNUCU_IP`
-
-1. Sunucuya bağlanıp şu komutu çalıştırın:
+1. Sunucuda şu komutu çalıştırın:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/berat623/Deprem/main/kur.sh | sudo bash
@@ -69,17 +114,14 @@ Oracle Cloud'un süresiz ücretsiz katmanı yeterlidir. [Hesabı açarken](https
 
 2. Kurulum `ssh-ed25519` ile başlayan bir satır gösterip bekler. Satırı deponun [anahtar ekleme sayfasına](https://github.com/berat623/Deprem/settings/keys/new) yapıştırın, **Allow write access** kutusunu işaretleyip ekleyin. Bu anahtar yalnız bu depoya yazabilir ve sunucudan çıkmaz.
 
-Kurulum kendiliğinden sürer, canlı veri akmaya başlayınca biter. Sitedeki geçmiş depremleri de alır. Sunucu yeniden başlarsa ya da motor takılırsa motor kendiliğinden açılır.
+Kurulum kendiliğinden sürer, canlı veri akmaya başlayınca biter. Sunucu yeniden başlarsa ya da motor takılırsa motor kendiliğinden açılır. Güncellemek için aynı komutu yeniden çalıştırın.
 
-- **Güncelleme:** aynı komutu yeniden çalıştırın.
 - **Günlük:** `cd /opt/deprem && sudo docker compose logs -f deprem`
 - **Durdurma:** `cd /opt/deprem && sudo docker compose down`
 
-Aynı anda birden çok motor çalışırsa siteye en son başlatılan yazar. Öbürü bekler; yazan motor susarsa 7–14 dakika içinde yerini alır.
+Aynı anda birden çok Python motoru çalışırsa siteye en son başlatılan yazar. Öbürü bekler; yazan motor susarsa 7–14 dakika içinde yerini alır.
 
-### Siteyi kendi alan adınızda da barındırmak (isteğe bağlı)
-
-Çözümler açık sayfalara GitHub'ı beklemeden gider. Alan adınızın **A kaydını** sunucunun IP adresine yöneltin, 80 ve 443 kapılarını açın, sonra:
+Siteyi sunucuda kendi alan adınızla barındırmak isterseniz **A kaydını** sunucunun IP adresine yöneltin, 80 ve 443 kapılarını açın, sonra:
 
 ```bash
 cd /opt/deprem
@@ -87,9 +129,11 @@ printf 'COMPOSE_PROFILES=site\nSITE=deprem.ornek.com\n' | sudo tee .env
 sudo docker compose up -d
 ```
 
-HTTPS sertifikasını Caddy kendisi alır ve yeniler. `https://alanadiniz/healthz`, canlı veri 5 dakikadan eskiyse 503 döndürür; dışarıdan bir izleme hizmetine verilebilir.
+HTTPS sertifikasını Caddy kendisi alır ve yeniler. `https://alanadiniz/healthz`, canlı veri 5 dakikadan eskiyse 503 döndürür.
 
 ## Ayarlar
+
+Python motorunun ortam değişkenleri:
 
 | Değişken | Anlamı | Varsayılan |
 |---|---|---|
@@ -133,7 +177,9 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 
 - İstasyon listesi: `python -m deprem.stations` (birkaç ayda bir; yeni açılan ve kapanan istasyonlar için)
 - Yerleşim adları: GeoNames'ten `TR.zip`, `cities500.zip`, `admin1CodesASCII.txt` indirip `python -m deprem.places TR.zip cities500.zip admin1CodesASCII.txt`
-- Testler: `python -m pip install pytest pytest-asyncio obspy`, ardından `python -m pytest` (ObsPy yalnız bağımsız karşılaştırma içindir, motor kullanmaz)
+- Python testleri: `python -m pip install pytest pytest-asyncio obspy`, ardından `python -m pytest` (ObsPy yalnız bağımsız karşılaştırma içindir, motor kullanmaz)
+- JavaScript testleri: `node --test tests/motor/*.test.mjs` (kurulum gerekmez)
+- `deprem/web` klasöründeki bir değişiklik `main` dalına gönderilince site kendiliğinden güncellenir.
 
 ## Kaynaklar
 

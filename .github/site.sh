@@ -1,5 +1,5 @@
 #!/bin/bash
-# GitHub Pages'te yayımlanan klasörü hazırlar. Kullanım: site.sh <çıktı klasörü> <sürüm> <kullanıcı/Depo> [7/24 çalışan motorun adresi, sonunda / ile]
+# GitHub Pages'te yayımlanan klasörü hazırlar. Kullanım: site.sh <çıktı klasörü> <sürüm> <kullanıcı/Depo> [7/24 çalışan motorun adresleri, sonlarında / ile]
 set -e
 cd "$(dirname "$0")/.."
 out=$1 v=$2 motor=$4

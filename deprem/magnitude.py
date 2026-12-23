@@ -57,6 +57,13 @@ def reach(mag):
     return min(600, max(100, 150 * (mag - 1)))
 
 
+def stray(r, rows):
+    """Ölçüm depremin değil, bozuk bir istasyonun mu? S'si seçilemeyen istasyonun `cap` değeri depremin en çok hangi büyüklükte olabileceğini söyler:
+    daha yakında olup bu büyüklüğü yalanlayanlar, destekleyenlerin iki katından çoksa evet."""
+    against = sum(o["d"] <= r["d"] and o.get("cap", math.inf) < r["ml"] - 1 for o in rows)
+    return against >= 3 and against > 2 * sum(o["stage"] == "S" and o["ml"] is not None and o["ml"] > r["ml"] - 1 for o in rows)
+
+
 def network(sta):
     """(uzaklık, büyüklük) çiftlerinden (ortalama, saçılım, sayı): ortancadan uzak düşenler ve depremin görünemeyeceği uzaklıkta ölçülenler (başka depremin dalgası) atılır."""
     best, far = None, math.inf

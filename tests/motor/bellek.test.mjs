@@ -1,7 +1,10 @@
 /* Bellek: ücretsiz sunucuda bütün motora 128 MB düşer; sakin zamanda eski kayıt tutulmaz, depremin çevresi baştan beri durur. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import v8 from "node:v8";
+import vm from "node:vm";
 import { makeEvent } from "../../deprem/web/motor/engine.js";
+import { firstMotion } from "../../deprem/web/motor/mechanism.js";
 import { header, records } from "../../deprem/web/motor/mseed.js";
 import { Waves } from "../../deprem/web/motor/waves.js";
 import { INV, motor, record } from "./ortak.mjs";
@@ -48,4 +51,10 @@ test("bellek sınırı zorlanınca önce depremin uzağındaki kayıtlar bırak�
   const held = eng.waves.bytes;
   eng.tidy(T + 900, held / 2);
   assert.ok(eng.waves.bytes < 0.75 * held, `${held} → ${eng.waves.bytes}`); assert.ok(header(record("KO", "A", "", "HHZ", T, 100, [1, 2])).n === 2);
+});
+test("fay düzlemi araması bittikten sonra bellekte yer tutmaz", () => {
+  v8.setFlagsFromString("--expose-gc");
+  const gc = vm.runInNewContext("gc"), used = () => { gc(); const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
+  const rows = Array.from({ length: 12 }, (_, i) => [30 * i + 10, 60, (30 * i + 10) % 180 < 90 ? 1 : -1, 1, NaN]), before = used(), fm = firstMotion(rows), grown = used() - before;
+  assert.ok(fm.misfit < 0.05 && fm.plane1[1] > 60, JSON.stringify(fm)); assert.ok(grown < 3e6, `${(grown / 1e6).toFixed(1)} MB`);
 });

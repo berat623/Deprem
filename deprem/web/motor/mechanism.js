@@ -56,16 +56,17 @@ export function polarity(x, i) {
   return [0, 0];
 }
 
-const TRIAL = [];                                                               // denenen bütün düzlemlerin tensörleri
+const R = 360 / STEP, D = 90 / STEP, TRIALS = R * D * R;                        // denenen düzlemler; tensörleri saklanmaz (17 MB tutar), her aramada hesaplanır
+const trial = n => [Math.floor(n / (D * R)) * STEP, (Math.floor(n / R) % D + 1) * STEP, n % R * STEP - 180];
 /* rows: [azimut, çıkış açısı, yön, ağırlık, log10 S/P ya da NaN]. Yetersiz veride null */
 export function firstMotion(rows) {
   rows = rows.filter(r => r[2] && r[3] > 0.05);
   if (rows.length < MIN_POL) return null;
-  if (!TRIAL.length) for (let s = 0; s < 360; s += STEP) for (let d = STEP; d <= 90; d += STEP) for (let r = -180; r < 180; r += STEP) TRIAL.push([[s, d, r], tensor6(s, d, r)]);
   const rays = rows.map(([az, ih, pol, w, sp]) => { const a = az * RAD, i = ih * RAD; return { g: [sin(i) * cos(a), sin(i) * sin(a), cos(i)], v: [cos(i) * cos(a), cos(i) * sin(a), -sin(i)], h: [-sin(a), cos(a)], pol, w, sp }; });
-  const wt = rows.reduce((s, r) => s + r[3], 0), nsp = rows.filter(r => r[4] === r[4]).length, cost = new Float64Array(TRIAL.length);
+  const wt = rows.reduce((s, r) => s + r[3], 0), nsp = rows.filter(r => r[4] === r[4]).length, cost = new Float64Array(TRIALS);
   let low = Infinity;
-  TRIAL.forEach(([, [m0, m1, m2, m3, m4, m5]], n) => {
+  for (let n = 0; n < TRIALS; n++) {
+    const [m0, m1, m2, m3, m4, m5] = tensor6(...trial(n));
     let e = 0, q = 0;
     for (const { g, v, h, pol, w, sp } of rays) {
       const t0 = m0 * g[0] + m3 * g[1] + m4 * g[2], t1 = m3 * g[0] + m1 * g[1] + m5 * g[2], t2 = m4 * g[0] + m5 * g[1] + m2 * g[2], p = g[0] * t0 + g[1] * t1 + g[2] * t2;
@@ -74,13 +75,13 @@ export function firstMotion(rows) {
     }
     cost[n] = e / wt + (nsp ? 0.35 * q / nsp : 0);
     if (cost[n] < low) low = cost[n];
-  });
+  }
   const ok = [];
   cost.forEach((c, n) => { if (c <= low + 0.04) ok.push(n); });
-  const sols = ok.sort((a, b) => cost[a] - cost[b]).slice(0, 600).map(n => TRIAL[n]), sum = [0, 0, 0, 0, 0, 0];
-  for (const [, t] of sols) t.forEach((v, i) => { sum[i] += v; });
+  const sols = ok.sort((a, b) => cost[a] - cost[b]).slice(0, 600).map(trial), sum = [0, 0, 0, 0, 0, 0];
+  for (const q of sols) tensor6(...q).forEach((v, i) => { sum[i] += v; });
   const [plane1, plane2] = planes(full(sum)), skip = Math.max(1, Math.floor(sols.length / 150)), m = tensor(...plane1);
-  const spread = sqrt(mean(sols.filter((_, i) => i % skip === 0).map(([q]) => kagan(plane1, q) ** 2)));
+  const spread = sqrt(mean(sols.filter((_, i) => i % skip === 0).map(q => kagan(plane1, q) ** 2)));
   const wrong = rays.reduce((s, { g, pol, w }) => s + (pol * g.reduce((a, x, i) => a + x * (m[i][0] * g[0] + m[i][1] * g[1] + m[i][2] * g[2]), 0) < 0 ? w : 0), 0) / wt;
   const az = rows.map(r => r[0]).sort((a, b) => a - b), gap = Math.max(...az.map((a, i) => (az[i + 1] ?? az[0] + 360) - a)), n = rows.length;
   const rank = Math.max(spread <= 25 && wrong <= .15 ? 0 : spread <= 35 && wrong <= .2 ? 1 : spread <= 45 && wrong <= .3 ? 2 : 3, gap <= 110 ? 0 : gap <= 150 ? 1 : gap <= 210 ? 2 : 3, n >= 14 ? 0 : n >= 10 ? 1 : 2);

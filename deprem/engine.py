@@ -11,6 +11,7 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import numpy as np
 from scipy.signal import butter, sosfilt
@@ -283,7 +284,8 @@ class Engine:
                 if not found:
                     break
                 sol, members, q = found[0]
-                near = [e for e in self.events if abs(e.sol.t0 - sol.t0) < 15 + e.sol.rms and geo.dist_az(e.sol.lat, e.sol.lon, sol.lat, sol.lon)[0] < 120]
+                apart = 50 if len({p.key for p in members if p.ph} & {p.key for p in members if not p.ph}) >= 3 else 120       # üç S−P farkı yeri kesinleştirir: aynı anda olan başka bir deprem
+                near = [e for e in self.events if abs(e.sol.t0 - sol.t0) < 15 + e.sol.rms and geo.dist_az(e.sol.lat, e.sol.lon, sol.lat, sol.lon)[0] < apart]
                 if near:                                                        # aynı deprem ikiye bölünmüş: baştan ilişkilendir
                     ev = max(near, key=lambda e: e.q)
                     best = self.assoc.run(ev.members + members, self.alive, limit=1)
@@ -298,16 +300,31 @@ class Engine:
         for s, m, q in self.assoc.doubts:
             self._suspect(s, m, q)
         self.assoc.doubts.clear()
+        for p in fresh:                                                         # seyrek ağda küçük deprem yalnız iki komşu istasyonda açık görülür: ilk varılanın çevresine bakılır
+            if p.ev is None and not p.ph and p.prob >= 0.8 and p.snr >= 10 and not self._busy(p):
+                pair = next((o for ps in self.picks.values() for o in ps if o.ev is None and not o.ph and o.prob >= 0.5 and o.snr >= 6 and self._neighbours(p, o)), None)
+                if pair:
+                    one = min(p, pair, key=lambda x: x.t)
+                    self._suspect(SimpleNamespace(t0=one.t - 2, lat=self.inv[one.key]["lat"], lon=self.inv[one.key]["lon"]), [p, pair], 0.5)
+
+    def _neighbours(self, p, o):
+        """İki P komşu istasyonlarda ve aynı depremden olabilecek kadar yakın zamanlı mı? Aynı yerdeki iki istasyon aynı gürültüyü duyar: sayılmaz."""
+        if abs(o.t - p.t) > 20:
+            return False
+        (a, b), (c, d) = ((self.inv[x.key]["lat"], self.inv[x.key]["lon"]) for x in (p, o))
+        d = geo.dist_az(a, b, c, d)[0]
+        return 3 < d < 100 and abs(o.t - p.t) < d / 5 + 0.5
 
     def _suspect(self, s, members, q):
         """Kanıtı yetmeyen aday: arşiv yalnız düşey tarandığı için S görünmez. Üyelerin ve en yakın istasyonların yatayları istenir."""
         same = lambda t, la, lo, *_: abs(t - s.t0) < 20 and geo.dist_az(la, lo, s.lat, s.lon)[0] < 120
         if any(same(e.sol.t0, e.sol.lat, e.sol.lon) for e in self.events) or any(same(*d) and d[4] > q - 0.1 for d in self.doubts):
             return
+        left = {k for d in self.doubts if same(*d) for k in d[3]}               # öncekinin henüz sorulmamış istasyonları
         self.doubts = [d for d in self.doubts if not same(*d)]
         dist = self._dist(s)
         near = [self.assoc.keys[i] for i in np.argsort(dist) if dist[i] < 100 and self.assoc.sensitive[i]][:6]
-        self.doubts.append((s.t0, s.lat, s.lon, {k for k in [*near, *(p.key for p in members)] if "live" not in self.inv[k]}, q))
+        self.doubts.append((s.t0, s.lat, s.lon, {k for k in [*near, *(p.key for p in members), *left] if "live" not in self.inv[k]}, q))
         log.info("şüpheli: %s, %.2f K %.2f D, %d istasyon, kalite %.1f", time.strftime("%H:%M:%S", time.gmtime(s.t0)), s.lat, s.lon, len({p.key for p in members}), q)
 
     # ---- depremin yaşam döngüsü ----------------------------------------------------------------------------------
@@ -333,10 +350,10 @@ class Engine:
                 self.notify("final", self.view(ev, "kesin"))
 
     def _felt(self, ev):
-        """S penceresi tamamlanan yakın istasyonların en az üçte biri gürültü üstünde sinyal görmüş olmalı.
+        """Yatay kaydı da gelmiş, S penceresi tamamlanan yakın istasyonların en az üçte biri gürültü üstünde sinyal görmüş olmalı.
         Çok tanıklı depremde ve büyük bir depremden sonraki on dakikada aranmaz: orada "gürültü" öncekinin kuyruğudur."""
         clear = {p.key for p in ev.members if p.ph and p.prob > 0.5}                                # S'si açıkça okunan istasyon da görmüştür
-        done = [ev.sta[k]["ml"] is not None or k in clear for k in {p.key for p in ev.members} if ev.sta.get(k, {}).get("stage") == "S" and ev.sta[k]["final"] and ev.sta[k]["d"] < 250]
+        done = [r["ml"] is not None or k in clear for k, r in ((k, ev.sta.get(k)) for k in {p.key for p in ev.members}) if r and r["stage"] == "S" and r["final"] and r["n"] > 1 and r["d"] < 250]
         coda = any(0 < ev.sol.t0 - e.sol.t0 < 600 and (e.mag[0] or 0) >= 4 for e in self.events)
         return coda or ev.q >= 3 * QMIN or len(done) < 3 or sum(done) >= max(2, len(done) / 3)
 
@@ -401,8 +418,11 @@ class Engine:
                     rec["cap"] = magnitude.ml(amp, r)           # S seçilmiyor: deprem en çok bu büyüklükte olabilir
             ev.sta[key] = rec
             fresh |= rec["final"]
-        sw, pw = ([(r["d"], r["ml"]) for r in ev.sta.values() if r["stage"] == st and r["ml"] is not None] for st in "SP")
-        caps = [r["cap"] for r in ev.sta.values() if "cap" in r]
+        rows = list(ev.sta.values())
+        for r in rows:
+            r["stray"] = r["stage"] == "S" and r["ml"] is not None and magnitude.stray(r, rows)
+        sw, pw = ([(r["d"], r["ml"]) for r in rows if r["stage"] == st and r["ml"] is not None and not r["stray"]] for st in "SP")
+        caps = [r["cap"] for r in rows if "cap" in r]
         if not sw and len(caps) >= 3:
             ev.early, ev.ml = False, (float(np.quantile(caps, 0.25)), 0.3, len(caps))
         elif sw or pw:
@@ -542,7 +562,7 @@ class Engine:
             r = rows.setdefault(p.key, dict(key=p.key, d=round(float(d), 1), az=round(float(az))))
             r["ps"[p.ph]], r["ps"[p.ph] + "res"], r["ps"[p.ph] + "prob"] = round(p.t, 2), round(float(res), 2), round(p.prob, 2)
         for k, m in ev.sta.items():
-            if k in rows or m["ml"] is not None:
+            if not m.get("stray") and (k in rows or m["ml"] is not None):
                 r = rows.setdefault(k, dict(key=k, d=round(m["d"], 1)))
                 r |= {c: round(m[c], 3) for c in ("ml", "pga", "pgv", "mmi", "pol") if m.get(c) is not None}
         for r in rows.values():

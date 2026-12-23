@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash .github/site.sh _site ${GITHUB_SHA::8} $GITHUB_REPOSITORY "$MOTOR_URL"
-        env: { MOTOR_URL: "${{ vars.MOTOR_URL }}" }        # 7/24 çalışan motorun adresi (kurulunca: gh variable set MOTOR_URL)
+        env: { MOTOR_URL: "${{ vars.MOTOR_URL }}" }        # 7/24 çalışan motorun adresleri (kurulunca: gh variable set MOTOR_URL)
       - uses: actions/upload-pages-artifact@v3
       - id: yayin
         uses: actions/deploy-pages@v4

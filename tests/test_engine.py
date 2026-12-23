@@ -349,7 +349,7 @@ def test_a_rough_moment_tensor_does_not_replace_the_magnitude_of_a_small_earthqu
 
 
 def readings(eng, t0, *rows):
-    out = [Pick("KO." + k, ph, t0 + t, prob, snr) for k, ph, t, prob, snr in rows]
+    out = [Pick(k if "." in k else "KO." + k, ph, t0 + t, prob, snr) for k, ph, t, prob, snr in rows]
     for p in out:
         eng.picks[p.key].append(p)
     return out
@@ -372,11 +372,60 @@ def test_two_s_minus_p_times_outweigh_more_stations_with_p_waves_alone():
 
 def test_a_clear_s_reading_counts_even_if_the_noise_before_it_is_an_earlier_earthquake():
     eng, ev = Engine(INV), Event("", None, [], 2.0, 0.0)
-    ev.sta = {k: dict(stage="S", final=True, d=60.0, ml=ml) for k, ml in (("A", 2.5), ("B", None), ("C", None))}
+    ev.sta = {k: dict(stage="S", final=True, d=60.0, ml=ml, n=3) for k, ml in (("A", 2.5), ("B", None), ("C", None))}
     ev.members = [Pick(k, 0, 0.0, .8) for k in "ABC"] + [Pick("A", 1, 5.0, .6)]
     assert not eng._felt(ev)
+    ev.sta["C"]["n"] = 1                                                       # yatay kaydı henüz gelmemiş istasyon "görmedi" sayılmaz
+    assert eng._felt(ev)
+    ev.sta["C"]["n"] = 3
     ev.members.append(Pick("B", 1, 9.0, .64))
     assert eng._felt(ev)
+
+
+def test_two_small_simultaneous_earthquakes_far_apart_are_both_found():
+    """22.12.2026 20:45:37 Evia ve Néa Stíra M1,0: ikincisi, 117 km ötedeki birincinin bölünmüş hâli sanılıyordu."""
+    t0, eng = 1797972330.0, Engine(stations.load())
+    evia = [("HL.LKR", 0, 13.2, .92, 34), ("HA.ATAL", 0, 13.2, .92, 16), ("HT.ACHL", 0, 14.9, .78, 3), ("HL.LKR", 1, 14.9, .69, 0), ("HA.ATAL", 1, 14.9, .98, 0), ("HA.MRKA", 0, 17.2, .7, 2), ("HA.PSAH", 0, 17.8, .4, 4), ("HA.AMPE", 0, 18.8, .74, 3)]
+    stira = [("HA.ELEO", 0, 9.4, .64, 26), ("HA.ELEO", 1, 10.7, .99, 0), ("HA.KARY", 0, 12.6, .87, 27), ("HA.KARY", 1, 16.1, .97, 0), ("HA.MRTH", 0, 13.5, .91, 10), ("HA.MRTH", 1, 18.2, .84, 0)]
+    eng.alive = lambda key, t: key in {r[0] for r in evia + stira}
+    eng._associate(readings(eng, t0, *evia), t0 + 400)
+    assert len(eng.events) == 1
+    eng._associate(readings(eng, t0, *stira), t0 + 410)
+    assert len(eng.events) == 2 and geo.dist_az(eng.events[1].sol.lat, eng.events[1].sol.lon, 38.225, 24.28)[0] < 5
+
+
+def test_a_broken_distant_station_does_not_turn_a_small_earthquake_into_a_magnitude_5():
+    """22.12.2026 20:45:39 Evia: 117 km ötedeki HT.NESN gürültüyü M5,2 ölçtü, yakındaki 40 istasyon hiçbir şey görmedi."""
+    def mag(*rows):
+        eng, ev = Engine(INV), Event("", SimpleNamespace(t0=0.0, lat=38.771, lon=23.106, depth=15.0), [], 4.8, 0.0)
+        ev.sta = {i: dict(stage="S", final=True, d=d, ml=ml, n=3, hp=1) | ({} if cap is None else {"cap": cap}) for i, (d, ml, cap) in enumerate(rows)}
+        eng._measure(ev)
+        return ev.ml[0]
+    unseen = [(11, None, .7), (16, None, .5), (29, None, .66), (39, None, 1.32), (42, None, 1.1), (52, None, 1.28)]
+    assert mag(*unseen, (117, 5.2, None)) == pytest.approx(.7, abs=.3)
+    assert mag(*unseen[:3], (35, 1.6, None), (64, 1.74, None), (70, 1.5, None)) == pytest.approx(1.6, abs=.1)       # birkaç istasyonda sönük kalan gerçek deprem
+    assert mag((10, None, -1), (20, None, -1), (30, None, -1), (40, 5.1, None), (60, 5.0, None), (80, 5.3, None)) == pytest.approx(5.13, abs=.05)       # en yakın üç istasyon ölü
+
+
+def test_two_confident_neighbours_are_worth_a_closer_look():
+    """22.12.2026 20:55:48 Marmara M1,7: düşeyde yalnız NMR9 ile NMR8 açık okunuyordu; motor üç istasyon beklediği için hiç bakmıyordu."""
+    t0, inv = 1797972948.0, stations.load()
+    def look(*rows):
+        eng = Engine(inv)
+        eng.alive = lambda key, t: True
+        eng._associate(readings(eng, t0, *rows), t0 + 320)
+        return [d[1:3] for d in eng.doubts]
+    assert look(("NMR9", 0, 2.0, .92, 308), ("NMR8", 0, 4.1, .88, 15)) == [(inv["KO.NMR9"]["lat"], inv["KO.NMR9"]["lon"])]
+    assert look(("NMR9", 0, 2.0, .92, 308), ("NMR8", 0, 14.0, .88, 15)) == []                    # 21 km için çok geç
+    assert look(("NMR9", 0, 2.0, .92, 308), ("VANB", 0, 4.1, .88, 15)) == []
+    assert look(("NMR9", 0, 2.0, .55, 7), ("NMR8", 0, 4.1, .52, 7)) == []                        # ikisi de belirsiz
+
+
+def test_a_replacing_suspect_keeps_the_stations_not_asked_yet():
+    eng, at = Engine(stations.load()), lambda lat, lon, t0: SimpleNamespace(t0=t0, lat=lat, lon=lon, depth=10.0)
+    eng._suspect(at(38.3, 24.25, 0.0), [Pick(k, 0, 5.0, .8) for k in ("HA.ELEO", "HA.KARY", "HA.MRTH")], 2.1)
+    eng._suspect(at(38.7, 23.25, 2.0), [Pick(k, 0, 5.0, .8) for k in ("HA.ERTR", "HA.KARY", "HL.ATH")], 5.5)
+    assert len(eng.doubts) == 1 and {"HA.ELEO", "HA.MRTH", "HA.ERTR"} <= eng.doubts[0][3]
 
 
 def test_a_station_with_a_dead_vertical_is_read_from_its_horizontals():

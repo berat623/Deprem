@@ -2,8 +2,9 @@
 import { ball, depthCurve, fits, section, trace } from "./charts.js";
 
 const $ = (q, root = document) => root.querySelector(q);
-/* Sayfayı motorun kendisi sunmuyorsa (GitHub Pages; .github/site.sh yazar) 7/24 çalışan motorun adresi MOTOR'dur. O kurulu değilse ev motorunun deponun "veri" dalına yazdıkları okunur */
-const { depo: DEPO, motor: MOTOR = "" } = document.documentElement.dataset, REPO = DEPO && !MOTOR ? `https://raw.githubusercontent.com/${DEPO}/veri/` : null;
+/* Sayfayı motorun kendisi sunmuyorsa (GitHub Pages; .github/site.sh yazar) HOSTS 7/24 çalışan motorun adresleridir: bazı sağlayıcılar birini engeller, ulaşılan başta durur.
+   Motor kurulu değilse ev motorunun deponun "veri" dalına yazdıkları okunur */
+const { depo: DEPO, motor: MOTOR = "" } = document.documentElement.dataset, HOSTS = MOTOR.split(" "), REPO = DEPO && !MOTOR ? `https://raw.githubusercontent.com/${DEPO}/veri/` : null;
 const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json() : null; };
 /* Ana motor kapalıyken aynı motor bu cihazda, Web Worker içinde çalışabilir: kendi bulduğu depremlerin ayrıntısı ondan sorulur */
 let brain = null, serial = 0;
@@ -11,7 +12,7 @@ const mine = new Set(), waiting = new Map();
 const ask = path => new Promise(yes => { waiting.set(++serial, yes); brain.postMessage({ id: serial, path }); });
 const load = (kind, id, updated) => {
   const path = `api/events/${encodeURIComponent(id)}${kind === "dalga" ? "/waves" : ""}`;
-  return mine.has(id) ? brain ? ask(path) : null : json(REPO ? `${REPO}${kind}/${encodeURIComponent(id)}-${Math.round(updated * 10)}.json` : MOTOR + path);
+  return mine.has(id) ? brain ? ask(path) : null : json(REPO ? `${REPO}${kind}/${encodeURIComponent(id)}-${Math.round(updated * 10)}.json` : HOSTS[0] + path);
 };
 const MAP = L.map("map", { preferCanvas: true, zoomControl: false, minZoom: 4, maxZoom: 16, worldCopyJump: false });
 const COLORS = { m0: "#8fa3c0", m3: "#fbb315", m4: "#f18a59", m5: "#dc3c3d" };
@@ -24,8 +25,9 @@ const TABS = [["ozet", "Özet"], ["fay", "Fay düzlemi"], ["dalga", "Dalgalar"],
 
 const pref = JSON.parse(localStorage.getItem("deprem") || "{}");
 const S = { events: new Map(), stations: new Map(), status: {}, offset: 0, open: null, view: null, waves: null, tab: "ozet", comp: 0, hello: false,
-            hours: 24, min: -9, dark: true, stationsOn: true, sound: false, notify: false, here: false, ...pref };
-const save = () => localStorage.setItem("deprem", JSON.stringify(Object.fromEntries(["hours", "min", "dark", "stationsOn", "sound", "notify", "here"].map(k => [k, S[k]]))));
+            hours: 24, min: -9, dark: true, stationsOn: true, sound: false, notify: false, here: false, host: "", ...pref };
+HOSTS.sort((a, b) => (b === S.host) - (a === S.host));
+const save = () => localStorage.setItem("deprem", JSON.stringify(Object.fromEntries(["hours", "min", "dark", "stationsOn", "sound", "notify", "here", "host"].map(k => [k, S[k]]))));
 
 /* ---------- yardımcılar ---------- */
 function h(tag, attrs = {}, ...kids) {
@@ -403,10 +405,14 @@ const ON = {
   status(m, here) { onStatus(m, here); if (!$("#list").contains(document.activeElement)) render(); },
 };
 function connect() {
-  socket = new WebSocket(new URL("ws", MOTOR || location.origin).href.replace("http", "ws"));
-  socket.onopen = () => { tries = 0; beatAt = Date.now(); halt(); offer(false); };
+  let reached = false;
+  socket = new WebSocket(new URL("ws", HOSTS[0] || location.origin).href.replace("http", "ws"));
+  const late = setTimeout(() => socket.close(), 8000);
+  socket.onopen = () => { reached = true; clearTimeout(late); store("host", HOSTS[0]); tries = 0; beatAt = Date.now(); halt(); offer(false); };
   socket.onmessage = m => { const d = JSON.parse(m.data); ON[d.type]?.(d); };
   socket.onclose = () => {
+    clearTimeout(late);
+    if (!reached) HOSTS.push(HOSTS.shift());
     if (DEPO && tries >= 3) { if (S.here && !brain) start(); offer(true); }
     if (!brain) live("bad", tries ? "Motora ulaşılamıyor, yeniden deneniyor" : "Bağlantı koptu, yeniden deneniyor");
     setTimeout(connect, Math.min(15000, 1000 * 2 ** tries++) * (.7 + Math.random() * .6));
