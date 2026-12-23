@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { num, place, size, when } from "../../deprem/web/app.js";
+import { faults } from "../../deprem/web/detail.js";
 import { fit, locate, project, tiles } from "../../deprem/web/map.js";
 
 const WEB = new URL("../../deprem/web/", import.meta.url), read = name => fs.readFileSync(new URL(name, WEB), "utf8");
@@ -33,6 +34,10 @@ test("yazılar: yer adı en yakın köyle başlar, aynı ad iki kez yazılmaz", 
 });
 test("yazılar: satırın vurgusu yazılan büyüklüğe göredir", () => {
   assert.deepEqual([0.8, 1.9, 1.96, 2, 2.9, 3, 4, 5, 7.8].map(size), ["m0", "m0", "m2", "m2", "m2", "m3", "m4", "m5", "m5"]);
+});
+test("ayrıntı: motorun büyüklükte güvenmediği moment tensörü fay düzleminde de öne geçmez, zayıf çözüm hiç yazılmaz", () => {
+  const mt = { kind: "mt", quality: "C" }, fm = { kind: "fm", quality: "C" }, kinds = (magtype, ...mech) => faults({ magtype, mech }).map(m => m.kind).join();
+  assert.deepEqual([kinds("ML", mt, fm), kinds("Mw", mt, fm), kinds("ML", mt), kinds("Mw", mt, { ...fm, quality: "D" }), kinds("ML")], ["fm,mt", "mt,fm", "mt", "mt", ""]);
 });
 
 test("harita: konum piksele çevrilip geri alınır, bilinen döşeme doğru bulunur", () => {

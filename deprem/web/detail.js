@@ -46,15 +46,18 @@ function summary(v) {
     ["Durum", settled(v) ? "Son otomatik çözüm" : v.status === "ilk" ? "İlk çözüm, düzeliyor" : "Veri geldikçe düzeliyor"],
   ]);
 }
+/* Fay düzlemi çözümleri, güvenilen başta: küçük depremde kaba moment tensörü gürültüden etkilenir, motor onu büyüklükte de kullanmaz */
+export const faults = v => { const rank = m => m.kind === "fm" ? 1 : v.magtype === "Mw" ? 0 : 2; return v.mech.filter(m => m.quality !== "D").sort((a, b) => rank(a) - rank(b)); };
 function fault(v, w, fold) {
-  const list = v.mech.filter(m => m.quality !== "D"), side = rake => Math.abs(Math.abs(rake) - 90) < 22.5 ? "–" : Math.abs(rake) < 90 ? "sol" : "sağ";
-  if (!list.length) return part("Fay düzlemi", note(settled(v) ? "Güvenilir bir fay düzlemi için yeterli açık kayıt yok; küçük ya da az istasyonlu depremlerde bu olağandır." : "Yeterli kayıt gelince burada görünür."));
-  return list.map(m => part(`Fay düzlemi: ${m.style}`, h("div", { class: "fault" }, ball(m, 300), h("div", {},
+  const [best, other] = faults(v), side = rake => Math.abs(Math.abs(rake) - 90) < 22.5 ? "–" : Math.abs(rake) < 90 ? "sol" : "sağ";
+  if (!best) return part("Fay düzlemi", note(settled(v) ? "Güvenilir bir fay düzlemi için yeterli açık kayıt yok; küçük ya da az istasyonlu depremlerde bu olağandır." : "Yeterli kayıt gelince burada görünür."));
+  const solution = m => [h("div", { class: "fault" }, ball(m, 300), h("div", {},
     table(["Düzlem", "Doğrultu (strike)", "Eğim (dip)", "Kayma (rake)", "Yanal yön"], m.planes.map((p, i) => [`${i + 1}`, `${p[0]}°`, `${p[1]}°`, `${p[2]}°`, side(p[2])])),
     table(["Eksen", "Azimut", "Dalım"], [["P", "Basınç (P)"], ["T", "Gerilme (T)"], ["B", "Nötr (B)"]].map(([k, name]) => [name, ...m.axes[k].map(x => `${x}°`)])))),
     note(`${m.kind === "mt" ? "Moment tensörü: dalga biçimi ters çözümü" : `${m.n} istasyonun ilk hareket yönü ve S/P genlik oranı, uyumsuzluk %${num(m.misfit * 100, 0)}`}. ${m.quality === "C" ? "Kalite C, kaba sonuç: açılar 30° ya da daha çok yanılabilir, fay türü daha güvenilirdir." : `Kalite ${m.quality}, belirsizlik ± ${num(m.spread, 0)}°.`} Koyu alan sıkışma, açık alan genişleme; alt yarımküre.`),
     m.kind === "mt" && [facts([["Moment büyüklüğü", h("b", {}, `Mw ${num(m.mw, 2)}`), `, M₀ ${(10 ** (1.5 * m.mw + 9.1)).toExponential(2).replace("e+", " × 10^")} N·m`], ["Merkez derinliği", `${num(m.depth, 0)} km`], ["Çift kuvvet payı", `%${m.dc}`], ["Dalga uyumu", `%${m.vr}, ${m.fits.length} istasyon, ${m.gap}° açıklık`]]),
-      fold("uyum", "Hesaplanan ve kaydedilen dalgalar", () => [h("p", { class: "keys" }, key("#45443a", "Kayıt"), key(SW, "Hesaplanan")), fits(m.fits, w), note("Derinliğe göre uyum:"), depthCurve(m, w)])]));
+      fold("uyum", "Hesaplanan ve kaydedilen dalgalar", () => [h("p", { class: "keys" }, key("#45443a", "Kayıt"), key(SW, "Hesaplanan")), fits(m.fits, w), note("Derinliğe göre uyum:"), depthCurve(m, w)])]].flat();
+  return part(`Fay düzlemi: ${best.style}`, solution(best), other && fold("oteki", `Öteki yöntemin sonucu: ${other.style} (kalite ${other.quality})`, () => solution(other)));
 }
 function shaking({ intensity: I }) {
   return part("Şiddet (tahmin)", facts([["Merkezde", h("b", {}, I.roman), `, ${FELT[step(I.max)]}`], I.radii[3] && ["Hissedilen alan", `yaklaşık ${I.radii[3]} km yarıçap (III ve üzeri)`]]),
@@ -93,7 +96,7 @@ export function open(pane, id) {
     if (!map) map = new OsmMap(around(v, Math.max(60, 1.5 * (v.intensity.radii[3] ?? 0))), overlay(v), { "aria-label": `Konum haritası: ${name}` });
     else { map.paint = overlay(v); map.repaint(look ? around(v, 60) : null); }
     pane.replaceChildren(back(), h("h2", { tabindex: -1 }, name), h("p", {}, `${date} ${time} Türkiye saati (UTC ${new Date(v.t0 * 1000).toISOString().slice(11, 19)})`),
-      h("div", { class: "two" }, map.box, summary(v)), ...[fault(v, w, fold)].flat(), shaking(v),
+      h("div", { class: "two" }, map.box, summary(v)), fault(v, w, fold), shaking(v),
       fold("istasyon", `İstasyonlar (${v.nsta})`, () => stations(v)), fold("dalga", "Dalga kayıtları", plots), fold("gecmis", "Çözümün geçmişi", () => past(v)));
     if (held && !held.isConnected) (held.closest("details") ? pane.querySelector(`#${held.closest("details").id} ${held.tagName === "BUTTON" ? "[aria-pressed=true]" : "summary"}`) : pane.querySelector("h2")).focus({ preventScroll: true });
   }
