@@ -45,6 +45,14 @@ def test_network_magnitude_ignores_broken_station():
     assert mg.network([]) is None
 
 
+def test_many_distant_stations_do_not_pull_the_magnitude_down():
+    """Muradiye (Van), 23.12.2026 20:41:35, Kandilli 3,3: 200 km'den uzaktaki on istasyon yarım birim eksik ölçüyor, ortalamayı 2,9'a indiriyordu."""
+    near = zip((28, 56, 91, 94, 101, 123, 151, 170, 190), (3.5, 3.2, 3.0, 2.9, 3.4, 3.1, 3.0, 3.4, 3.0))
+    far = zip(range(205, 300, 9), (2.8, 2.5, 2.7, 2.8, 2.7, 2.6, 2.5, 2.8, 2.8, 2.4))
+    m, _, n = mg.network([*far, *near])
+    assert m == pytest.approx(3.19, abs=0.02) and n == 8
+
+
 def test_intensity_prediction_matches_published_equation():
     assert intensity.predict(6.0, 20.0) == pytest.approx(6.405, abs=0.01)     # Allen vd. 2012, elle hesap
     assert intensity.predict(6.0, 100.0) < intensity.predict(6.0, 50.0) < intensity.predict(7.0, 50.0)

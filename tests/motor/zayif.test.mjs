@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { magOf, makeEvent } from "../../deprem/web/motor/engine.js";
-import { SNR, waAmplitude } from "../../deprem/web/motor/magnitude.js";
+import { SNR, network, waAmplitude } from "../../deprem/web/motor/magnitude.js";
 import { INV, Sim, km, load, motor, near, record, subset, vertical } from "./ortak.mjs";
 
 const readings = (eng, t0, rows) => rows.map(([k, ph, t, prob, snr]) => { const p = eng.pickAt(k.includes(".") ? k : "KO." + k, ph, t0 + t, prob, snr); eng.picksOf(p.key).push(p); return p; });
@@ -109,6 +109,12 @@ test("uzaktaki bozuk istasyon küçük depremi M5 yapmaz: yakındakilerin görme
   near(magnitude([[20, 2.1], [70, null, 0.8], [90, null, 0.9]]), 2.1, 0.01);                                                            // çok daha uzaktakilerin görmemesi yakındaki ölçümü yalanlamaz
   const close = [[18, null, .94], [30, null, .81], [31, null, 1.22], [33, null, .93], [41, null, 1.13], [60, null, 1.52], [78, null, 1.23]];
   near(magnitude([...close, ...Array.from({ length: 80 }, (_, i) => [140 + 2 * i, null, 1.6 + i / 80])]), 0.95, 0.15);                      // Pérama M0,9: göremeyecek kadar uzaktakilerin sınırı sayılmaz
+});
+
+test("uzaktaki çok sayıda istasyon büyüklüğü aşağı çekmez: en yakın sekizi sayılır (Muradiye, Kandilli 3,3)", () => {
+  const close = [[28, 3.5], [56, 3.2], [91, 3], [94, 2.9], [101, 3.4], [123, 3.1], [151, 3], [170, 3.4], [190, 3]], far = [2.8, 2.5, 2.7, 2.8, 2.7, 2.6, 2.5, 2.8, 2.8, 2.4].map((m, i) => [205 + 9 * i, m]);
+  const [m, , n] = network([...far, ...close]);
+  near(m, 3.19, 0.02); assert.equal(n, 8);
 });
 
 test("süzgecin ilk sarsıntısı gürültü sayılmaz: deniz dalgaları üstünde açıkça görünen S ölçülür", () => {

@@ -42,15 +42,16 @@ export function stray(r, all) {
 function settle(sta, estimate) {
   let best = null, far = Infinity;
   for (let k = 0; k < 4; k++) {
-    const v = sta.filter(([d, m]) => d <= far && Number.isFinite(m)).map(s => s[1]);
+    const v = sta.filter(([d, m]) => d <= far && Number.isFinite(m)).sort((a, b) => a[0] - b[0]).map(s => s[1]);
     if (!v.length) break;
     best = estimate(v);
     far = reach(best[0]);
   }
   return best;
 }
-/* Ölçümlerin ortalaması; ortancadan uzak düşenler atılır */
-export const network = sta => settle(sta, v => {
+/* En yakın sekiz ölçümün ortalaması; ortancadan uzak düşenler atılır. Azalım bağıntısı 200 km'den ötede yarım birime varan eksik verir (doğuda) */
+export const network = sta => settle(sta, all => {
+  const v = all.slice(0, 8);
   const mid = quantile(v, 0.5), lim = Math.max(0.5, 2.5 * 1.48 * quantile(v.map(m => Math.abs(m - mid)), 0.5)), keep = v.filter(m => Math.abs(m - mid) <= lim);
   return [mean(keep), std(keep), keep.length];
 });

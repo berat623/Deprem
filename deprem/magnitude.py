@@ -68,7 +68,7 @@ def _settle(sta, estimate):
     """(uzaklık, büyüklük) çiftlerinden (büyüklük, saçılım, sayı): bulunan büyüklükteki depremin görünemeyeceği uzaklıktakiler (başka depremin dalgası, uzaktaki gürültü) atılıp yinelenir."""
     best, far = None, math.inf
     for _ in range(4):
-        v = np.array([m for d, m in sta if d <= far and np.isfinite(m)])
+        v = np.array([m for d, m in sorted(sta) if d <= far and np.isfinite(m)])
         if not len(v):
             break
         best = estimate(v)
@@ -77,8 +77,9 @@ def _settle(sta, estimate):
 
 
 def network(sta):
-    """Ölçümlerin ortalaması; ortancadan uzak düşenler atılır."""
+    """En yakın sekiz ölçümün ortalaması; ortancadan uzak düşenler atılır. Azalım bağıntısı 200 km'den ötede yarım birime varan eksik verir (doğuda)."""
     def estimate(v):
+        v = v[:8]
         d = np.abs(v - np.median(v))
         k = v[d <= max(0.5, 2.5 * 1.48 * np.median(d))]
         return float(k.mean()), float(k.std()), len(k)

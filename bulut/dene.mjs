@@ -14,7 +14,9 @@ for (let last = "";;) {
 const got = {}, ws = new WebSocket(`${base.replace("http", "ws")}/ws`);
 await new Promise((yes, no) => { ws.onmessage = m => { const d = JSON.parse(m.data); got[d.type] ??= d; if (got.hello && got.status) yes(); }; ws.onerror = () => no(new Error("WebSocket açılamadı")); setTimeout(no, 30000, new Error("ileti gelmedi")); });
 assert.ok(got.hello.stations.length > 500 && got.status.clients >= 1);
-const live = got.hello.stations.find(([k, , , on]) => on && got.status.ages[k] < 60)[0], trace = await ask(`api/trace/${live}`), list = await ask("api/events");
+const live = got.hello.stations.find(([k, , , on]) => on && got.status.ages[k] < 60)[0], list = await ask("api/events");
+let trace;
+for (let k = 0; k < 5 && !(trace?.body.x?.length > 100); k++) { if (k) await rest(10); trace = await ask(`api/trace/${live}`); }                                    // istasyon az önce bağlanmış olabilir
 assert.ok(trace.status === 200 && trace.cors === "*" && trace.body.x.length > 100, "istasyon izi");
 assert.equal(list.status, 200); assert.equal((await ask("api/events/yok")).status, 404); assert.equal((await ask("baska")).status, 404);
 for (const e of list.body.slice(0, 3)) { const full = await ask(`api/events/${e.id}`); assert.equal(full.body.id, e.id); const w = await ask(`api/events/${e.id}/waves`); console.log(`deprem ${e.id} M${e.mag} ${e.place} · dalga çizimi ${w.status === 200 ? w.body.length + " istasyon" : "yok"}`); }
