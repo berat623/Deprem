@@ -104,6 +104,8 @@ test("uzaktaki bozuk istasyon küçük depremi M5 yapmaz: yakındakilerin görme
   near(magnitude([...unseen, [117, 5.2]]), 0.7, 0.3);
   near(magnitude([...unseen.slice(0, 3), [35, 1.6], [64, 1.74], [70, 1.5]]), 1.6, 0.1);                                                      // birkaç istasyonda sönük kalan gerçek deprem
   near(magnitude([[10, null, -1], [20, null, -1], [30, null, -1], [40, 5.1], [60, 5], [80, 5.3]]), 5.13, 0.05);                              // en yakın üç istasyon ölü
+  near(magnitude([[60, null, 1.33], [110, 2.73], [150, null, 1.19]]), 1.2, 0.15);                                                       // tek istasyondaki gürültü patlaması, yalnız üç canlı istasyon varken (Yenice M0,9)
+  near(magnitude([[20, 2.1], [70, null, 0.8], [90, null, 0.9]]), 2.1, 0.01);                                                            // çok daha uzaktakilerin görmemesi yakındaki ölçümü yalanlamaz
 });
 
 test("küçük depremde kaba moment tensörü büyüklüğün yerini almaz", () => {

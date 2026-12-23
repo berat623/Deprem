@@ -31,11 +31,11 @@ export const corner = m => m < 3 ? 1 : m < 4.5 ? 0.5 : 0.1;
 /* Bu büyüklükteki depremin ölçülebildiği en büyük uzaklık (km) */
 export const reach = m => Math.min(600, Math.max(100, 150 * (m - 1)));
 
-/* Ölçüm depremin değil, bozuk bir istasyonun mu? S'si seçilemeyen istasyonun `cap` değeri depremin en çok hangi büyüklükte olabileceğini söyler:
-   daha yakında olup bu büyüklüğü yalanlayanlar, destekleyenlerin iki katından çoksa evet */
+/* Ölçüm depremin değil, bozuk bir istasyonun ya da o anki gürültünün mü? S'si seçilemeyen istasyonun `cap` değeri depremin en çok hangi büyüklükte olabileceğini söyler:
+   benzer uzaklıkta ya da yakında olup bu büyüklüğü yalanlayanlar en az iki ve destekleyenlerin bir buçuk katından çoksa evet */
 export function stray(r, all) {
-  const against = all.filter(o => o.d <= r.d && o.cap < r.ml - 1).length;
-  return against >= 3 && against > 2 * all.filter(o => o.stage === "S" && o.ml !== null && o.ml > r.ml - 1).length;
+  const against = all.filter(o => o.d <= 1.5 * r.d && o.cap < r.ml - 1).length;
+  return against >= 2 && against > 1.5 * all.filter(o => o.stage === "S" && o.ml !== null && o.ml > r.ml - 1).length;
 }
 
 /* [uzaklık, büyüklük] çiftlerinden [ortalama, saçılım, sayı]: ortancadan uzak düşenler ve depremin görünemeyeceği uzaklıkta ölçülenler atılır */

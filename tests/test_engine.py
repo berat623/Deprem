@@ -405,6 +405,8 @@ def test_a_broken_distant_station_does_not_turn_a_small_earthquake_into_a_magnit
     assert mag(*unseen, (117, 5.2, None)) == pytest.approx(.7, abs=.3)
     assert mag(*unseen[:3], (35, 1.6, None), (64, 1.74, None), (70, 1.5, None)) == pytest.approx(1.6, abs=.1)       # birkaç istasyonda sönük kalan gerçek deprem
     assert mag((10, None, -1), (20, None, -1), (30, None, -1), (40, 5.1, None), (60, 5.0, None), (80, 5.3, None)) == pytest.approx(5.13, abs=.05)       # en yakın üç istasyon ölü
+    assert mag((60, None, 1.33), (110, 2.73, None), (150, None, 1.19)) == pytest.approx(1.2, abs=.15)       # tek istasyondaki gürültü patlaması, yalnız üç canlı istasyon varken (Yenice M0,9)
+    assert mag((20, 2.1, None), (70, None, .8), (90, None, .9)) == pytest.approx(2.1)       # çok daha uzaktakilerin görmemesi yakındaki ölçümü yalanlamaz
 
 
 def test_two_confident_neighbours_are_worth_a_closer_look():

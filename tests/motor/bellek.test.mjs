@@ -52,6 +52,14 @@ test("bellek sınırı zorlanınca önce depremin uzağındaki kayıtlar bırak�
   eng.tidy(T + 900, held / 2);
   assert.ok(eng.waves.bytes < 0.75 * held, `${held} → ${eng.waves.bytes}`); assert.ok(header(record("KO", "A", "", "HHZ", T, 100, [1, 2])).n === 2);
 });
+test("bir kez istenen yatay kayıt ve susan istasyonun kaydı sonsuza dek durmaz", () => {
+  let now = T;
+  const other = "KO.ELL2", eng = motor({ [KEY]: INV[KEY], [other]: { ...INV[KEY], lat: 36 } }, { clock: () => now }), x = noise(6000), put = (key, i) => eng.add(record("KO", key.slice(3), g.loc, g.codes[i], now - 360, 100, x));
+  for (const i of [0, 1, 2]) { put(KEY, i); put(other, i); }                    // şüpheli için istenen tek pencere; öteki istasyon sonra susuyor
+  for (; now < T + 1500; now += 60) { put(KEY, 0); for (let k = 0; eng.step() && k < 50; k++); }
+  const held = (key, i) => eng.waves.ring(key, "vel", i).size;
+  assert.ok(held(KEY, 0) > 0); assert.deepEqual([held(KEY, 1), held(KEY, 2), held(other, 0), held(other, 1)], [0, 0, 0, 0]);
+});
 v8.setFlagsFromString("--expose-gc");
 const gc = vm.runInNewContext("gc");
 test("seçici ağ bir pencerede az geçici bellek harcar", () => {

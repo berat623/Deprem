@@ -423,7 +423,7 @@ class Engine:
             r["stray"] = r["stage"] == "S" and r["ml"] is not None and magnitude.stray(r, rows)
         sw, pw = ([(r["d"], r["ml"]) for r in rows if r["stage"] == st and r["ml"] is not None and not r["stray"]] for st in "SP")
         caps = [r["cap"] for r in rows if "cap" in r]
-        if not sw and len(caps) >= 3:
+        if not sw and len(caps) >= (3 if pw else 2):
             ev.early, ev.ml = False, (float(np.quantile(caps, 0.25)), 0.3, len(caps))
         elif sw or pw:
             ev.early = len(sw) < 3 and len(pw) > len(sw)

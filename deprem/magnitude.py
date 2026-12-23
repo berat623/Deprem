@@ -58,10 +58,10 @@ def reach(mag):
 
 
 def stray(r, rows):
-    """Ölçüm depremin değil, bozuk bir istasyonun mu? S'si seçilemeyen istasyonun `cap` değeri depremin en çok hangi büyüklükte olabileceğini söyler:
-    daha yakında olup bu büyüklüğü yalanlayanlar, destekleyenlerin iki katından çoksa evet."""
-    against = sum(o["d"] <= r["d"] and o.get("cap", math.inf) < r["ml"] - 1 for o in rows)
-    return against >= 3 and against > 2 * sum(o["stage"] == "S" and o["ml"] is not None and o["ml"] > r["ml"] - 1 for o in rows)
+    """Ölçüm depremin değil, bozuk bir istasyonun ya da o anki gürültünün mü? S'si seçilemeyen istasyonun `cap` değeri depremin en çok hangi büyüklükte olabileceğini söyler:
+    benzer uzaklıkta ya da yakında olup bu büyüklüğü yalanlayanlar en az iki ve destekleyenlerin bir buçuk katından çoksa evet."""
+    against = sum(o["d"] <= 1.5 * r["d"] and o.get("cap", math.inf) < r["ml"] - 1 for o in rows)
+    return against >= 2 and against > 1.5 * sum(o["stage"] == "S" and o["ml"] is not None and o["ml"] > r["ml"] - 1 for o in rows)
 
 
 def network(sta):

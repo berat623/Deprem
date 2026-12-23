@@ -95,7 +95,7 @@ export class Engine {
   }
 
   /* Sakin zamanda eski ham kayıt tutulmaz; süren depremin ve şüphelilerin çevresindeki istasyonlarda oluş anından öncesine kadar durur.
-     Bellek sınırı zorlanırsa bu çevre daraltılır */
+     Bir kez istenen yatay ve susan istasyonun kaydı da eskir. Bellek sınırı zorlanırsa bu çevre daraltılır */
   tidy(now, budget = BUDGET) {
     this.tidied = now;
     const busy = new Map(), recent = o => now - o.sol.t0 < KEEP.live, { keys, slat, slon } = this.assoc;
@@ -104,7 +104,7 @@ export class Engine {
     const far = holds.map(([s]) => keys.map((_, i) => dist(s.lat, s.lon, slat[i], slon[i]))), clipped = new Set(keys.filter(k => "acc" in this.inv[k] && "vel" in this.inv[k] && this.waves.peak(k, 0, Infinity) > CLIP / 2));
     for (const share of [1, 0.6, 0.4, 0.25, 0]) {
       const from = new Map(keys.map((k, i) => [k, holds.reduce((t, [s, reach], j) => far[j][i] <= reach * share ? Math.min(t, s.t0 - moment.PRE - 10) : t, busy.get(k) ?? Infinity)]));
-      this.waves.trim((k, kind, i, end) => Math.min(from.get(k), end - (kind === "acc" && this.kind[k] === "vel" && !clipped.has(k) ? QUIET.strong : !("live" in this.inv[k]) ? QUIET.archive : i && !this.blind.has(k) ? QUIET.flat : QUIET.live)));
+      this.waves.trim((k, kind, i, end) => Math.min(from.get(k), Math.max(end, now - 600) - (kind === "acc" && this.kind[k] === "vel" && !clipped.has(k) ? QUIET.strong : !("live" in this.inv[k]) ? QUIET.archive : i && !this.blind.has(k) ? QUIET.flat : QUIET.live)));
       if (this.waves.bytes <= budget) return;
     }
   }
@@ -416,7 +416,7 @@ export class Engine {
     const all = [...ev.sta.values()];
     for (const r of all) r.stray = r.stage === "S" && r.ml !== null && magnitude.stray(r, all);
     const [sw, pw] = ["S", "P"].map(st => all.filter(r => r.stage === st && r.ml !== null && !r.stray).map(r => [r.d, r.ml])), caps = all.filter(r => "cap" in r).map(r => r.cap);
-    if (!sw.length && caps.length >= 3) { ev.early = false; ev.ml = [quantile(caps, 0.25), 0.3, caps.length]; }
+    if (!sw.length && caps.length >= (pw.length ? 3 : 2)) { ev.early = false; ev.ml = [quantile(caps, 0.25), 0.3, caps.length]; }
     else if (sw.length || pw.length) { ev.early = sw.length < 3 && pw.length > sw.length; ev.ml = magnitude.network(ev.early ? pw : sw); }
     return fresh;
   }
