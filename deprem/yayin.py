@@ -83,7 +83,6 @@ class Publisher:
             shutil.rmtree(folder, onexc=lambda remove, path, _: (os.chmod(path, 0o700), remove(path)))
         folder.mkdir(parents=True)
         self.git("init", "-q")
-        self._write("istasyonlar.json", hub.stations)
 
     def git(self, *args):
         return subprocess.run([*GIT, *args], cwd=self.folder, env=os.environ | self.env, check=True, capture_output=True, text=True, encoding="utf-8", timeout=120).stdout.strip()

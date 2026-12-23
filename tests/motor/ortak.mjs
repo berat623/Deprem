@@ -26,7 +26,7 @@ export const motor = (inv = INV, more = {}) => new Engine({ inv, delays: DELAYS,
 export class Sim {
   constructor(inv, more = {}) {
     this.t = 0; this.log = []; this.steps = 0;
-    this.eng = motor(inv, { clock: () => this.t, notify: (kind, data) => { if (kind === "waves") this.waves = data; else if (kind !== "picks") this.log.push([this.t, kind, JSON.parse(JSON.stringify(data))]); }, ...more });
+    this.eng = motor(inv, { clock: () => this.t, notify: (kind, data) => { if (kind === "waves") this.waves = data; else this.log.push([this.t, kind, JSON.parse(JSON.stringify(data))]); }, ...more });
   }
   /* feed: [[varış anı, kayıt]]. Her saniye sıradaki iş biter (en çok `room` dilim) */
   play(feed, until, room = 60) {

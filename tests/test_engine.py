@@ -28,7 +28,7 @@ class Sim:
     def hear(self, kind, data):
         if kind == "waves":
             self.waves = data
-        elif kind != "picks":
+        else:
             self.log.append((self.t, kind, data))
 
     def play(self, feed, until):

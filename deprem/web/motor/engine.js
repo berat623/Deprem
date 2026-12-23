@@ -214,8 +214,6 @@ export class Engine {
     if (!due.length) return false;
     const fresh = [...due[0][1].picks];
     this.fresh.delete(due[0][0]);
-    const seen = fresh.filter(p => now - p.t < 90).map(p => [p.key, p.ph, round(p.t, 1)]);
-    if (seen.length) this.notify("picks", seen);
     this.attach();
     this.rethink(fresh, now);
     this.associate(fresh, now);
@@ -566,7 +564,6 @@ export class Engine {
       first: ev.first, history: ev.history, stations: [...rows.values()].sort((a, b) => a.d - b.d), place: this.places.describe(s.lat, s.lon) };
     if (ev.ml) out.ml = { value: round(ev.ml[0], 2), err: round(ev.ml[1], 2), n: ev.ml[2] };
     out.intensity = this.shaking(s, mag);
-    out.front = [P, SG].map(c => Array.from({ length: 21 }, (_, i) => round(lookup(this.tab, 50 * i, s.depth, c), 1)));
     out.mech = [ev.mt && this.mtView(ev.mt), ev.fm && this.fmView(ev.fm)].filter(m => m);
     return out;
   }
@@ -583,7 +580,7 @@ export class Engine {
         const [x, ok] = this.waves.window(key, a, b, kind, 20);
         if (ok[0] && !(old && old.ok > ok.filter(v => v).length)) {
           const y = x.map(c => sosfilt(sos, c.map(v => v - c[0]))), top = y.map(c => absmax(c));
-          ev.plots.set(key, { id, ok: ok.filter(v => v).length, plot: { key, d: round(d, 1), t: round(a, 2), sps: 20, kind, p: null, s: null, peak: top.map((v, c) => ok[c] ? +v.toPrecision(3) : null), x: y.map((c, k) => ok[k] ? ints(c.map(v => v / (top[k] + 1e-30) * 999)) : null) } });
+          ev.plots.set(key, { id, ok: ok.filter(v => v).length, plot: { key, d: round(d, 1), t: round(a, 2), sps: 20, kind, p: null, s: null, peak: top.map((v, c) => ok[c] ? +v.toPrecision(3) : null), x: y.map((c, k) => ok[k] ? Int16Array.from(c, v => Math.round(v / (top[k] + 1e-30) * 999)) : null) } });
           changed = true;
         }
       }
@@ -591,7 +588,7 @@ export class Engine {
       if (!plot) continue;
       const p = picked.get(`${key}|0`) ?? null, q = picked.get(`${key}|1`) ?? null;
       changed ||= plot.p !== p || plot.s !== q;
-      out.push(Object.assign(plot, { p, s: q, d: round(d, 1) }));
+      out.push({ ...Object.assign(plot, { p, s: q, d: round(d, 1) }), x: plot.x.map(c => c && Array.from(c)) });
     }
     return changed ? out : null;
   }

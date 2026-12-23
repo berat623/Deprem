@@ -7,7 +7,7 @@ import { makeEvent } from "../../deprem/web/motor/engine.js";
 import { firstMotion } from "../../deprem/web/motor/mechanism.js";
 import { header, records } from "../../deprem/web/motor/mseed.js";
 import { Waves } from "../../deprem/web/motor/waves.js";
-import { INV, PICKER, load, motor, record } from "./ortak.mjs";
+import { INV, PICKER, Sim, live, load, motor, record, subset } from "./ortak.mjs";
 
 const T = 1.797e9, KEY = "KO.MLTY", g = INV[KEY].vel, noise = n => Array.from({ length: n }, (_, i) => ((i * 7919) % 1009) - 500);
 
@@ -91,4 +91,11 @@ test("fay düzlemi araması bittikten sonra bellekte yer tutmaz", () => {
   const used = () => { gc(); const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
   const rows = Array.from({ length: 12 }, (_, i) => [30 * i + 10, 60, (30 * i + 10) % 180 < 90 ? 1 : -1, 1, NaN]), before = used(), fm = firstMotion(rows), grown = used() - before;
   assert.ok(fm.misfit < 0.05 && fm.plane1[1] > 60, JSON.stringify(fm)); assert.ok(grown < 3e6, `${(grown / 1e6).toFixed(1)} MB`);
+});
+test("süren depremin dalga çizimleri bellekte sıkı durur: büyük depremin artçıları üst üste gelir", () => {
+  const feed = load("elazig"), s = new Sim(subset(feed));
+  s.play(feed.map(r => live(r)), Math.min(...feed.map(r => r.t0)) + 110);
+  const kept = [...s.eng.events[0].plots.values()].flatMap(p => p.plot.x).filter(c => c), sent = s.waves.data.flatMap(p => p.x).filter(c => c);
+  assert.ok(kept.length > 10 && kept.every(c => c.byteLength === 2 * c.length));
+  assert.ok(sent.length > 10 && sent.every(c => Array.isArray(c) && Math.max(...c.map(Math.abs)) === 999), "sayfa düz dizi bekler");
 });

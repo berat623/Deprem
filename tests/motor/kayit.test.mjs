@@ -23,6 +23,14 @@ for (const [name, make] of [["bellek", () => new Memory()], ["SQLite", () => new
   assert.equal(s.get("b"), null); assert.equal(s.waves("b"), null); assert.deepEqual(s.recent(0).map(e => e.id), ["c", "a"]);
 });
 
+test("önceki sürümün geniş özetleri yeniden açılışta yenilenir", () => {
+  const sql = db(), s = new Store(sql, NOW);
+  s.save(quake("a", NOW - 100, 1.5, { place: { name: "Pütürge (Malatya)", near: "Söğütlü" } })); s.save(quake("b", NOW - 200, 2));
+  sql.exec("UPDATE event SET brief = ? WHERE id = ?", JSON.stringify({ id: "a", t0: NOW - 100, front: [[1], [2]], place: "Pütürge (Malatya)" }), "a");
+  const [a] = new Store(sql, NOW).recent(0);
+  assert.deepEqual([a.id, a.near, a.mag, "front" in a], ["a", "Söğütlü", 1.5, false]);
+});
+
 test("yeniden açılışta kayıtlar durur; küçük depremlerin eski dalga çizimleri silinir", async () => {
   const sql = db(), s = new Store(sql, NOW);
   for (const [id, days, mag] of [["eski-kucuk", 31, 2], ["eski-buyuk", 31, 4.5], ["yeni", 3, 2]]) { s.save(quake(id, NOW - 86400 * days, mag)); await s.saveWaves(id, [id]); }

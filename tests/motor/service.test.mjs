@@ -133,6 +133,16 @@ test("arşiv: sürekli boş dönen istasyon seyrek yoklanır", () => {
   assert.ok(n.filter(v => v).length <= 3, n.join());
 });
 
+test("hizmet: sayfa açılışta yalnız listenin kullandıklarını alır, en çok 500 deprem", () => {
+  const store = new Memory(), full = i => ({ id: `2026${i}`, t0: NOW - 60 * i, lat: 38.2178, lon: 38.62, depth: 16.5, mag: 1.3, magtype: "ML", grade: "C", status: "otomatik", nsta: 6, npick: 11, updated: NOW, smaj: 3, front: [[1.5], [2.5]],
+    place: { name: "Pütürge (Malatya)", near: "Söğütlü", km: 3.2, dir: "doğusu" }, first: { delay: 341 }, intensity: { max: 2, roman: "II", radii: {} }, stations: [{ key: "KO.MLTY" }], mech: i ? [] : [{ style: "Ters", quality: "B", planes: [] }, { style: "Normal", quality: "C" }] });
+  for (let i = 0; i < 620; i++) store.save(full(i));
+  const h = new Service({ inv: {}, delays: {}, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => NOW }).hello();
+  assert.deepEqual(Object.keys(h).sort(), ["events", "now", "status", "tiles", "type"]); assert.equal(h.events.length, 500); assert.equal(h.events[0].id, "20260");
+  assert.deepEqual([h.events[0].place, h.events[0].near, h.events[0].fault, h.events[1].fault], ["Pütürge (Malatya)", "Söğütlü", "Ters", undefined]);
+  assert.ok(JSON.stringify(h).length < 500 * 260, `${JSON.stringify(h).length} B`);
+});
+
 test("hizmet: çözüm kaydedilir, ziyaretçilere duyurulur, sayfanın istediği yollar yanıtlanır", async () => {
   const feed = load("elazig"), T0 = 1797417938.7, sent = [], store = new Memory(), inv = subset(feed);
   let now = 0;
@@ -142,14 +152,15 @@ test("hizmet: çözüm kaydedilir, ziyaretçilere duyurulur, sayfanın istediği
   for (now = list[0][0]; now < T0 + 40; now++) { while (list.length && list[0][0] <= now) s.engine.add(list.shift()[1].bytes); for (let k = 0; s.engine.step() && k < 60; k++); }
   await s.settle();
   const h = s.hello(), id = h.events[0]?.id;
-  assert.equal(h.type, "hello"); assert.equal(h.events.length, 1); assert.equal(h.stations.length, 12); assert.ok(h.events[0].place && !h.events[0].stations);
-  assert.ok(sent.some(m => m.type === "event" && m.event.id === id) && sent.some(m => m.type === "picks"));
+  assert.equal(h.type, "hello"); assert.equal(h.events.length, 1); assert.ok(h.events[0].place && !h.events[0].stations);
+  assert.ok(sent.some(m => m.type === "event" && m.event.id === id)); assert.deepEqual([...new Set(sent.map(m => m.type))], ["event"]);
   assert.equal(s.route(`api/events/${id}`).body.stations.length > 3, true);
   assert.deepEqual(s.route("api/events").body.map(e => e.id), [id]); assert.deepEqual(s.route("api/events", new URLSearchParams("minmag=9")).body, []);
   assert.equal(s.route(`api/events/${id}/waves`).body.id ?? "dizi", "dizi"); assert.ok(s.route(`api/events/${id}/waves`).body.length > 3);
   const key = s.route(`api/events/${id}`).body.stations[0].key;
   assert.equal(s.route(`api/trace/${key}`).body.key, key);
   assert.equal(s.route("api/events/yok").status, 404); assert.equal(s.route("api/events", new URLSearchParams("hours=abc")).status, 400); assert.equal(s.route("api/baska"), null);
-  s.beat(); assert.equal(sent.at(-1).type, "status"); assert.equal(s.route("healthz").status, 200);
+  s.beat(); assert.deepEqual(Object.keys(sent.at(-1)).sort(), ["delayed", "live_age", "now", "online", "type"]);
+  assert.equal(s.route("healthz").status, 200); assert.ok(s.route("healthz").body.ages[key] >= 0);
   assert.equal(store.known(h.events[0].t0 + 3, h.events[0].lat, h.events[0].lon)[0], id); assert.equal(store.known(h.events[0].t0 + 60, h.events[0].lat, h.events[0].lon), null);
 });

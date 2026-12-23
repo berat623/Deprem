@@ -100,7 +100,6 @@ class Engine:
                     self.done[key] = start
         fresh = self._pick()
         if fresh:
-            self.notify("picks", [[p.key, p.ph, round(p.t, 1)] for p in fresh if now - p.t < 90])
             self._attach()
             self._rethink(fresh, now)
             self._associate(fresh, now)
@@ -582,7 +581,6 @@ class Engine:
         if ev.ml:
             out["ml"] = dict(value=round(ev.ml[0], 2), err=round(ev.ml[1], 2), n=ev.ml[2])
         out["intensity"] = self._shaking(s, mag)
-        out["front"] = [[round(float(lookup(self.tab, x, s.depth, c)), 1) for x in range(0, 1001, 50)] for c in (P, SG)]
         out["mech"] = [m for m in (self._mt_view(ev.mt), self._fm_view(ev.fm)) if m]
         return out
 

@@ -13,8 +13,8 @@ for (let last = "";;) {
 }
 const got = {}, ws = new WebSocket(`${base.replace("http", "ws")}/ws`);
 await new Promise((yes, no) => { ws.onmessage = m => { const d = JSON.parse(m.data); got[d.type] ??= d; if (got.hello && got.status) yes(); }; ws.onerror = () => no(new Error("WebSocket açılamadı")); setTimeout(no, 30000, new Error("ileti gelmedi")); });
-assert.ok(got.hello.stations.length > 500 && got.status.clients >= 1);
-const live = got.hello.stations.find(([k, , , on]) => on && got.status.ages[k] < 60)[0], list = await ask("api/events");
+const { ages, clients } = (await ask("healthz")).body, live = Object.keys(ages).find(k => ages[k] < 60), list = await ask("api/events");
+assert.ok(got.hello.events.length <= 500 && got.hello.tiles && clients >= 1);
 let trace;
 for (let k = 0; k < 5 && !(trace?.body.x?.length > 100); k++) { if (k) await rest(10); trace = await ask(`api/trace/${live}`); }                                    // istasyon az önce bağlanmış olabilir
 assert.ok(trace.status === 200 && trace.cors === "*" && trace.body.x.length > 100, "istasyon izi");

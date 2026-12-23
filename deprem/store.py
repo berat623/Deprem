@@ -10,11 +10,11 @@ KEEP_WAVES = 30 * 86400         # s; M4'ten küçük depremlerin çizim kayıtla
 
 
 def brief(e):
-    """Liste ve harita için özet: ayrıntı (istasyonlar, geçmiş, dalga uyumu) çıkarılır."""
-    out = {k: e[k] for k in ("id", "t0", "lat", "lon", "depth", "mag", "magtype", "grade", "status", "nsta", "npick", "smaj", "smin", "saz", "front", "fixed", "updated") if k in e}
-    out |= dict(place=e["place"]["name"], delay=e["first"]["delay"], imax=e["intensity"]["max"], roman=e["intensity"]["roman"], radii=e["intensity"].get("radii"))
-    if e["mech"]:
-        out["mech"] = {k: e["mech"][0][k] for k in ("kind", "m", "planes", "quality", "style")}
+    """Listenin kullandıkları; gerisi (hata payı, istasyonlar, şiddet, fay düzlemi) deprem açılınca istenir."""
+    out = {k: e[k] for k in ("id", "t0", "lat", "lon", "depth", "mag", "magtype", "grade", "status", "nsta", "npick", "updated") if k in e}
+    out |= dict(place=e["place"]["name"], near=e["place"].get("near"), delay=e["first"]["delay"])
+    if style := next((m["style"] for m in e["mech"] if m["quality"] != "D"), None):
+        out["fault"] = style
     return out
 
 

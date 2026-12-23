@@ -25,7 +25,7 @@ Site GitHub Pages'te durur ve hep açıktır; GitHub yalnızca sayfayı barınd�
 | Motor | Ne zaman çalışır | Kurulum |
 |---|---|---|
 | Cloudflare'in ücretsiz planında ([bulut/](bulut)) | 7/24, bilgisayarınız kapalıyken de; **site bu motora bağlıdır** ([durumu](https://deprem.berat623.workers.dev/healthz)) | [Bir kez kurulur](#724-ücretsiz-motor) |
-| Siteyi açanın tarayıcısında | "Bu cihazda başlat"a basılan sayfa açık kaldıkça | Gerekmez |
+| Siteyi açanın tarayıcısında | Buluttaki motora ulaşılamazsa önerilir; sayfa açık kaldıkça | Gerekmez |
 | Kendi bilgisayarınızda ya da sunucunuzda (Python) | Bilgisayar açık kaldıkça | [Aşağıda](#python-motoru) |
 
 İlk ikisi aynı JavaScript motorudur ([deprem/web/motor/](deprem/web/motor)); Python motorunun hesaplarını kullanır. Yapay zekâ seçiciyi her saniye değil, ön tetikleyicinin sinyal gördüğü ve dalganın beklendiği yerlerde çalıştırır; ücretsiz planın işlemci ve bellek sınırına böyle sığar. Tarayıcıdaki motor yalnız 58 canlı istasyonu dinler: tarayıcılar KOERI ve Atina arşivlerine erişemez.
@@ -74,7 +74,7 @@ Bu deponun motoru kuruludur ve çalışır. Kendi kopyanız için ücretsiz bir 
    gh workflow run site.yml
    ```
 
-Motorda bir değişiklik yapınca 2. adımı yineleyin. Günlük için `npx wrangler@4 tail --cwd bulut`, kapatmak için `npx wrangler@4 delete --cwd bulut`.
+Motorda bir değişiklik yapınca 2. adımı yineleyin. Günlük için Cloudflare panelinde motorun **Observability** sayfasındaki olaylara bakın; `wrangler tail` ve paneldeki canlı izleme motoru birkaç dakika içinde yeniden başlatır. Kapatmak için `npx wrangler@4 delete --cwd bulut`.
 
 Ücretsiz planın [günlük sınırları](https://developers.cloudflare.com/durable-objects/platform/pricing/) motora yeter: sürekli açık kalması 13.000 GB-saniyenin 11.059'unu, kendi uyanışları 100.000 isteğin yaklaşık 19.000'ini kullanır. Kalan istekler günde on binlerce sayfa açılışı demektir. Sınır aşılırsa para istenmez, motor 03.00'e (00.00 UTC) kadar durur.
 
@@ -186,4 +186,4 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 
 ## Kaynaklar
 
-Dalga biçimleri: Boğaziçi Üniversitesi Kandilli Rasathanesi (KOERI), Atina Ulusal Gözlemevi (NOA), GEOFON/GFZ, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet (Zhu ve Beroza), SeisBench ağırlıkları (INSTANCE, GEOFON, STEAD). Harita: © OpenStreetMap katkıcıları (ODbL), Leaflet. Yer adları: GeoNames (CC BY 4.0).
+Dalga biçimleri: Boğaziçi Üniversitesi Kandilli Rasathanesi (KOERI), Atina Ulusal Gözlemevi (NOA), GEOFON/GFZ, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet (Zhu ve Beroza), SeisBench ağırlıkları (INSTANCE, GEOFON, STEAD). Harita: © OpenStreetMap katkıcıları (ODbL). Yer adları: GeoNames (CC BY 4.0).

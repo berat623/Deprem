@@ -11,6 +11,7 @@ export class Store {
     sql.exec(`CREATE TABLE IF NOT EXISTS event(id TEXT PRIMARY KEY, t0 REAL, lat REAL, lon REAL, mag REAL, npick INT, brief TEXT, full TEXT);
       CREATE INDEX IF NOT EXISTS event_t0 ON event(t0);
       CREATE TABLE IF NOT EXISTS wave(id TEXT PRIMARY KEY, data BLOB);`);
+    for (const { full } of this.run("SELECT full FROM event WHERE brief LIKE '%\"front\"%'")) this.save(JSON.parse(full));                        // önceki sürümün geniş özetleri
     this.run("DELETE FROM wave WHERE id IN (SELECT id FROM event WHERE t0 < ? AND mag < 4)", now - 30 * 86400);                                    // küçük depremlerin çizimleri 30 gün durur
   }
   run(query, ...values) { return this.sql.exec(query, ...values).toArray(); }

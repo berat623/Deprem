@@ -5,7 +5,7 @@ import subprocess
 import time
 
 import pytest
-from deprem import app, stations, yayin
+from deprem import app, yayin
 from deprem.store import Store
 from test_app import EV
 
@@ -29,7 +29,7 @@ def rung(monkeypatch):
 
 def publisher(tmp_path, home="a"):
     store = Store(tmp_path / f"{home}.db")
-    hub = app.Hub(store, dict(list(stations.load().items())[:5]))
+    hub = app.Hub(store)
     return yayin.Publisher("kisi/Depo", store, hub, tmp_path / home, str(tmp_path / "uzak.git")), store
 
 
@@ -40,7 +40,7 @@ def test_solutions_reach_the_repository_and_withdrawn_ones_leave_it(tmp_path, ru
     store.save(ev)
     store.save_waves(ev["id"], gzip.compress(b"[1]"))
     pub.push()
-    assert [e["id"] for e in read(remote, "ozet.json")["events"]] == [ev["id"]] and len(read(remote, "istasyonlar.json")) == 5
+    assert [e["id"] for e in read(remote, "ozet.json")["events"]] == [ev["id"]]
     assert read(remote, f"deprem/{ev['id']}-10.json")["stations"] and read(remote, f"dalga/{ev['id']}-10.json") == [1]
     assert len(rung) == 1 and read(remote, f"ozet/{rung[0]}.json")["events"][0]["id"] == ev["id"]
     pub.push()

@@ -1,12 +1,12 @@
 /* Depremlerin kaydı. Memory: tarayıcıda ve testte bellekte; Cloudflare'de aynı arayüzü SQLite karşılar (bulut/kayit.js). Python sürümü: deprem/store.py */
 import { dist } from "./geo.js";
 
-const KEYS = ["id", "t0", "lat", "lon", "depth", "mag", "magtype", "grade", "status", "nsta", "npick", "smaj", "smin", "saz", "front", "fixed", "updated"];
-/* Liste ve harita için özet: ayrıntı (istasyonlar, geçmiş, dalga uyumu) çıkarılır */
+const KEYS = ["id", "t0", "lat", "lon", "depth", "mag", "magtype", "grade", "status", "nsta", "npick", "updated"];
+/* Listenin kullandıkları; gerisi (hata payı, istasyonlar, şiddet, fay düzlemi) deprem açılınca istenir */
 export function brief(e) {
-  const out = Object.fromEntries(KEYS.filter(k => k in e).map(k => [k, e[k]])), m = e.mech[0];
-  Object.assign(out, { place: e.place.name, delay: e.first.delay, imax: e.intensity.max, roman: e.intensity.roman, radii: e.intensity.radii });
-  if (m) out.mech = { kind: m.kind, m: m.m, planes: m.planes, quality: m.quality, style: m.style };
+  const out = Object.fromEntries(KEYS.filter(k => k in e).map(k => [k, e[k]])), m = e.mech.find(m => m.quality !== "D");
+  Object.assign(out, { place: e.place.name, near: e.place.near, delay: e.first.delay });
+  if (m) out.fault = m.style;
   return out;
 }
 

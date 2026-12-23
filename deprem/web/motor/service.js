@@ -1,6 +1,6 @@
 /* Motoru canlı verilerle besler, sonuçları kaydeder ve siteye sunar. Barındıran ortamdan bağımsızdır: Cloudflare (bulut/), tarayıcı işçisi (isci.js), test. Python karşılığı: deprem/app.py */
 import { ARCHIVES, Archive } from "./archive.js";
-import { Engine, config } from "./engine.js";
+import { Engine } from "./engine.js";
 import { SERVERS, selection, stream } from "./seedlink.js";
 import { brief } from "./store.js";
 
@@ -13,19 +13,17 @@ export class Service {
     Object.assign(this, { store, send, clients, open, servers, clock, warn, status: {}, stop: { on: false }, saving: null });
     this.engine = new Engine({ ...parts, clock, warn, info, notify: (kind, data) => this.publish(kind, data), known: (...a) => store.known(...a) });
     this.archives = get ? Object.entries(ARCHIVES).map(([name, cfg]) => new Archive(name, cfg, this.engine, { get, clock, warn })) : [];
-    this.stations = Object.entries(this.engine.inv).map(([k, s]) => [k, +s.lat.toFixed(3), +s.lon.toFixed(3), +("live" in s)]);
   }
 
   publish(kind, data) {
     if (kind === "waves") { const text = JSON.stringify(data.data); this.saving = Promise.resolve(this.store.saveWaves(data.id, JSON.parse(text))).catch(e => this.warn(`dalga kaydı: ${e.message}`)); return; }
     if (kind === "cancel") { this.store.cancel(data.id); return this.send({ type: "cancel", id: data.id }); }
-    if (kind === "picks") return this.send({ type: "picks", data });
     this.store.save(data);
     this.send({ type: "event", event: brief(data) });
   }
   async settle() { await this.saving; }
 
-  hello() { return { type: "hello", now: this.clock(), events: this.store.recent(this.clock() - 7 * 86400), stations: this.stations, status: this.status, tiles: TILES, region: config.region }; }
+  hello() { return { type: "hello", now: this.clock(), events: this.store.recent(this.clock() - 7 * 86400).slice(0, 500), status: this.status, tiles: TILES }; }
 
   /* İstasyonların veri yaşı ve bağlantıların durumu */
   beat() {
@@ -33,7 +31,8 @@ export class Service {
     for (const k in inv) { const e = this.engine.last(k); if (e) ages[k] = Math.round(now - e); }
     const live = Object.keys(ages).filter(k => "live" in inv[k]).map(k => ages[k]);
     this.status = { ages, online: live.filter(a => a < 60).length, delayed: Object.values(ages).filter(a => a < 1200).length, archives: Object.fromEntries(this.archives.map(a => [a.name, a.ok ? Math.round(now - a.ok) : null])), live_age: live.length ? Math.min(...live) : null, clients: this.clients() };
-    this.send({ type: "status", now, ...this.status });
+    const { online, delayed, live_age } = this.status;
+    this.send({ type: "status", now, online, delayed, live_age });
   }
 
   /* Sayfanın veri istekleri. → { status, body } ya da bu hizmetin yolu değilse null */

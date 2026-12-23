@@ -33,10 +33,9 @@ def dumps(x):
 class Hub:
     """Açık sayfalara yayın. Yavaş istemcinin kuyruğu dolunca yalnız o düşer."""
 
-    def __init__(self, store, inv):
+    def __init__(self, store):
         self.store, self.clients, self.trace = store, set(), lambda key: None
         self.status, self.live_age = {}, None
-        self.stations = [[k, round(s["lat"], 3), round(s["lon"], 3), int("live" in s)] for k, s in inv.items()]
 
     def send(self, message):
         text = dumps(message)
@@ -47,15 +46,14 @@ class Hub:
                 self.clients.discard(q)
 
     def publish(self, kind, data):
-        self.send({"type": "event", "event": brief(data)} if kind in ("event", "final") else {"type": kind, "id": data["id"]} if kind == "cancel" else {"type": kind, "data": data})
+        self.send({"type": "cancel", "id": data["id"]} if kind == "cancel" else {"type": "event", "event": brief(data)})
 
     def beat(self, live_age, **status):
         self.live_age, self.status = live_age, status | {"live_age": live_age, "clients": len(self.clients)}
-        self.send({"type": "status", "now": time.time(), **self.status})
+        self.send({"type": "status", "now": time.time(), **{k: self.status.get(k) for k in ("online", "delayed", "live_age")}})
 
     def hello(self):
-        return dumps({"type": "hello", "now": time.time(), "events": self.store.recent(time.time() - 7 * 86400), "stations": self.stations, "status": self.status,
-                      "tiles": config.TILES, "region": config.REGION})
+        return dumps({"type": "hello", "now": time.time(), "events": self.store.recent(time.time() - 7 * 86400, limit=500), "status": self.status, "tiles": config.TILES})
 
 
 async def _socket(req):
@@ -156,7 +154,7 @@ def selection(inv, server):
 async def run():
     loop, inv = asyncio.get_running_loop(), stations.load()
     store = Store(config.DATA / "deprem.db")
-    hub, worker = Hub(store, inv), ThreadPoolExecutor(1)
+    hub, worker = Hub(store), ThreadPoolExecutor(1)
     site = Publisher(config.GITHUB, store, hub, config.DATA / "yayin") if config.GITHUB else None
 
     def notify(kind, data):                                      # motorun iş parçacığında çalışır

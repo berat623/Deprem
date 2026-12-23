@@ -2,76 +2,143 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Canlı Deprem Çözümleme · Türkiye ve çevresi</title>
-<meta name="description" content="Sismometre kayıtlarından bağımsız ve otomatik deprem çözümü: konum, derinlik, büyüklük, şiddet ve fay düzlemi, saniyeler içinde.">
-<meta name="theme-color" content="#0b1120">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: https://raw.githubusercontent.com https://ntfy.sh">
+<meta name="description" content="Türkiye ve yakın çevresindeki son depremler. Ham sismograf kayıtlarından, olduğu anda, kendiliğinden çözülür.">
+<meta name="theme-color" content="#fffff2">
+<title>Canlı Deprem</title>
 <link rel="icon" href="static/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="static/leaflet/leaflet.css">
-<link rel="stylesheet" href="static/style.css">
+<style>
+:root { --paper: #fffff2; --ink: #17170f; --dim: #5f5d4c; --rule: #cdc9b1; --hover: #f5f2d8; --new: #ffee9c; --red: #b3201a; --blue: #1d4f91; font: 15px/1.55 ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; -webkit-text-size-adjust: 100%; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+body { max-width: 1140px; margin: 0 auto; padding: 14px 16px 32px; background: var(--paper); color: var(--ink); }
+a { color: var(--blue); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* başlık: noktalar boş kalan yeri doldurur, başlığa yaklaşınca sismograf çizgisine döner */
+.dots { display: flex; gap: 1ch; font-size: 1rem; }
+.dots::before, .dots::after { content: "........................................................................................................................................"; flex: 1 1 0; display: flex; overflow: hidden; white-space: nowrap; color: var(--dim); }
+.dots::before { justify-content: flex-end; }
+h1.dots::before { content: "...................................................................................................:.:|:.||:|.:.:"; }
+h1.dots::after { content: ":.:.|:||.:|:.:..................................................................................................."; }
+h1 a { color: inherit; text-decoration: none; }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 3ch; margin: 12px 0; }
+#live::before { content: "●"; margin-right: 1ch; color: #a86400; }
+#live.on::before { color: #1a7f37; }
+#live.bad::before { color: var(--red); }
+
+/* liste: büyüklük arttıkça satır koyulaşır */
+table { border-collapse: collapse; }
+#list table { width: 100%; }
+th { text-align: left; font-weight: 700; vertical-align: bottom; white-space: nowrap; }
+th::after { content: ""; display: block; border-bottom: 2px dashed; margin: 2px 0 5px; }
+th, td { padding: 1px 1.1ch; }
+#list td { white-space: nowrap; }
+#list td:nth-child(7) { white-space: normal; width: 99%; }
+#list tr > :nth-child(5), #list tr > :nth-child(8) { text-align: right; }
+#list td a { color: inherit; text-decoration: none; }
+#list tr[data-id]:hover { background: var(--hover); cursor: pointer; }
+#list tr[data-id]:hover a { text-decoration: underline; }
+.m0 { color: var(--dim); }
+.m3, .m4, .m5 { font-weight: 700; }
+.m4 { color: var(--red); }
+.new { background: var(--new); }
+#list .m5, #list .m5:hover { background: var(--red); color: #fff; }
+abbr { text-decoration: none; }
+.new td:nth-child(7)::after { content: "◄ yeni"; display: inline-block; margin-left: 1ch; color: var(--red); font-weight: 700; }
+#list .m5 td:nth-child(7)::after { color: #fff; }
+footer { margin-top: 26px; padding-top: 10px; border-top: 2px dashed var(--ink); font-size: 13px; color: var(--dim); }
+footer p { max-width: 104ch; margin-bottom: 8px; }
+footer b { color: var(--ink); }
+
+/* ayrıntı ve harita */
+#more h2 { font-size: 1.25rem; margin: 10px 0 2px; text-wrap: balance; }
+#more h2:focus { outline: none; }
+#more h3 { margin: 26px 0 8px; font-size: 1rem; }
+#more section p, .note { color: var(--dim); font-size: 13px; }
+.two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; margin-top: 14px; align-items: start; }
+.facts div { display: flex; gap: 1ch; }
+.facts dt { flex: 0 0 19ch; overflow: hidden; white-space: nowrap; color: var(--dim); }
+.facts dt::after { content: " .............................."; }
+.facts dd { flex: 1; min-width: 0; }
+.scroll { overflow-x: auto; }
+.scroll table { white-space: nowrap; }
+.fault { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; }
+.fault canvas { width: 150px; height: 150px; }
+canvas { display: block; }
+.plot { position: relative; margin: 8px 0; }
+.plot canvas { width: 100%; }
+.tip { position: absolute; padding: 0 1ch; background: var(--ink); color: var(--paper); font-size: 13px; pointer-events: none; white-space: nowrap; }
+.keys span { margin-right: 3ch; }
+.keys i { display: inline-block; width: 2ch; height: 3px; margin-right: 1ch; vertical-align: middle; background: var(--c); }
+.bar { width: 90px; height: 9px; background: linear-gradient(var(--ink), var(--ink)) no-repeat 0 / var(--w); }
+details { margin-top: 14px; }
+summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+button { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--ink); padding: 5px 1.4ch; cursor: pointer; }
+button:hover { background: var(--hover); }
+button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.map { position: relative; height: 380px; overflow: hidden; border: 1px solid var(--ink); background: #e9e7d5; touch-action: none; user-select: none; cursor: grab; }
+.map.big { height: max(360px, calc(100vh - 230px)); }
+.map img, .map svg { position: absolute; left: 0; top: 0; max-width: none; }
+.map img { width: 256px; height: 256px; pointer-events: none; filter: saturate(.55); }
+.map svg { z-index: 1; overflow: visible; width: 1px; height: 1px; font-size: 13px; font-weight: 700; }
+.map a circle { fill: currentColor; fill-opacity: .4; stroke: currentColor; stroke-width: 1.5; }
+.map a .m2 { color: var(--blue); }
+.map a .m5 { fill: var(--red); stroke: var(--red); }
+.map a:hover circle { fill-opacity: .8; }
+.map .zoom { position: absolute; z-index: 2; right: 8px; top: 8px; display: grid; gap: 6px; }
+.map .zoom button { width: 44px; height: 44px; font-size: 20px; line-height: 1; padding: 0; }
+.map p { position: absolute; z-index: 2; right: 0; bottom: 0; padding: 0 1ch; background: var(--paper); font-size: 12px; }
+
+@media (max-width: 1100px) {
+  :root { font-size: 13px; }
+  th, td { padding: 1px .6ch; }
+  #list td span { display: none; }
+}
+@media (max-width: 620px) {
+  :root { font-size: 14px; }
+  body { padding: 10px 12px 28px; }
+  .dots span { text-align: center; }
+  #list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #list tr[data-id] { display: grid; grid-template-columns: 6.4ch auto auto auto auto 1fr; gap: 0 1.6ch; padding: 6px 4px; border-bottom: 1px dotted var(--dim); }
+  #list tr[data-id] td { padding: 0; font-size: 12.5px; }
+  #list td:nth-child(6) { grid-area: 1 / 1 / 3 / 2; align-self: center; }
+  #list td:nth-child(6) b { display: block; font-size: 21px; line-height: 1.1; }
+  #list td:nth-child(7) { grid-area: 1 / 2 / 2 / 7; width: auto; font-size: 14px !important; font-weight: 700; }
+  #list td:nth-child(3), #list td:nth-child(4) { display: none; }
+  #list td:nth-child(5)::after { content: " km"; }
+  #list td:nth-child(8)::after { content: " ist."; }
+  .two { grid-template-columns: minmax(0, 1fr); }
+  .map { height: 300px; }
+}
+</style>
+<script type="module" src="static/app.js"></script>
 </head>
 <body>
-<a class="skip" href="#list">Deprem listesine geç</a>
-
-<aside id="side" aria-label="Depremler">
-  <header>
-    <h1>Canlı Deprem</h1>
-    <p id="live" class="live" role="status"><i aria-hidden="true"></i><span>Bağlanıyor…</span></p>
-  </header>
-  <div id="here" class="here" hidden></div>
-  <dl id="kpi" class="kpi"></dl>
-  <div class="filters">
-    <div id="span" class="seg" role="group" aria-label="Zaman aralığı">
-      <button data-h="24" aria-pressed="true">24 saat</button><button data-h="72" aria-pressed="false">3 gün</button><button data-h="168" aria-pressed="false">7 gün</button>
-    </div>
-    <label>En küçük büyüklük
-      <select id="minmag"><option value="-9">Tümü</option><option value="2">2+</option><option value="3">3+</option><option value="4">4+</option><option value="5">5+</option></select>
-    </label>
-  </div>
-  <ol id="list" tabindex="-1"></ol>
-  <footer>
-    <p><strong>Resmî değildir.</strong> Bilgisayarın kendi çözümüdür, hata içerebilir. Resmî bilgi: <a href="https://deprem.afad.gov.tr" target="_blank" rel="noopener">AFAD</a></p>
-    <button id="about" class="link">Nasıl çalışır?</button>
-  </footer>
-</aside>
-
+<header>
+<h1 class="dots"><a href="#">CANLI DEPREM LİSTESİ</a></h1>
+<p class="dots"><span id="count">Türkiye ve yakın çevresindeki son depremler</span></p>
+<p class="dots"><span>Otomatik çözümlerdir, uzman denetiminden geçmemiştir. Patlatmalar da listede olabilir.</span></p>
+<div class="top"><p id="live">Bağlanıyor…</p><nav aria-label="Görünüm"><a href="#">Liste</a> | <a href="#harita">Harita</a></nav></div>
+</header>
 <main>
-  <div id="map" aria-label="Deprem haritası"></div>
-  <div id="alert" class="alert" role="alert" hidden></div>
-  <div class="tools" role="toolbar" aria-label="Harita seçenekleri">
-    <button id="t-sound" aria-pressed="false" title="Yeni depremde sesli uyarı"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg><span>Ses</span></button>
-    <button id="t-notify" aria-pressed="false" title="Yeni depremde tarayıcı bildirimi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 21h4"/></svg><span>Bildirim</span></button>
-    <button id="t-stations" aria-pressed="true" title="İstasyonları göster"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5l8 14H4L12 5z"/></svg><span>İstasyon</span></button>
-    <button id="t-dark" aria-pressed="true" title="Koyu harita"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg><span>Koyu</span></button>
-  </div>
-  <details class="legend" id="legend">
-    <summary>Gösterge</summary>
-    <ul>
-      <li><i class="dot m0"></i>3'ten küçük</li><li><i class="dot m3"></i>3,0–3,9</li><li><i class="dot m4"></i>4,0–4,9</li><li><i class="dot m5"></i>5,0 ve üzeri</li>
-      <li><i class="tri on"></i>Canlı istasyon</li><li><i class="tri late"></i>5 dk gecikmeli istasyon</li><li><i class="tri off"></i>Veri gelmiyor</li>
-      <li><i class="ring p"></i>P dalgası cephesi</li><li><i class="ring s"></i>S dalgası cephesi</li>
-    </ul>
-  </details>
+<div id="list">
+<table>
+<caption class="sr">Son depremler, en yenisi üstte</caption>
+<thead><tr><th>Tarih<th>Saat<th>Enlem(K)<th>Boylam(D)<th>Derinlik(km)<th>Büyüklük<th>Yer<th>İstasyon<th>Nitelik</tr></thead>
+<tbody><tr><td colspan="9">Depremler yükleniyor…</td></tr></tbody>
+</table>
+<noscript>Liste JavaScript ile gelir; tarayıcınızda kapalı görünüyor.</noscript>
+</div>
+<div id="more" hidden></div>
 </main>
-
-<section id="detail" aria-label="Deprem ayrıntısı" hidden></section>
-
-<dialog id="info">
-  <h2>Nasıl çalışır?</h2>
-  <p>Bu site hiçbir kurumun deprem çözümünü kullanmaz. Sismometrelerin ham kayıtlarını toplar; P ve S dalgalarını, konumu, derinliği, büyüklüğü, şiddeti ve fay düzlemini kendisi hesaplar.</p>
-  <ul>
-    <li><strong>Canlı istasyonlar</strong> birkaç saniye geriden gelir; hissedilen depremlerin ilk çözümü genellikle dalgalar en az dört istasyona ulaşınca, yaklaşık 20–70 saniyede oluşur.</li>
-    <li><strong>Gecikmeli istasyonlar</strong> (KOERI ve Atina açık arşivleri) verisini yaklaşık 5 dakika sonra yayımlar. Bu veri gelince çözüm keskinleşir ve küçük depremler eklenir.</li>
-    <li>İlk büyüklük yalnız P dalgasından tahmindir; S dalgası gelince ML, yeterli veri varsa Mw olarak güncellenir.</li>
-    <li>Yer sarsıntısı şiddeti bir tahmindir; hasar bilgisi değildir. Site erken uyarı hizmeti değildir.</li>
-  </ul>
-  <h3>Veri ve kaynaklar</h3>
-  <p>Dalga verisi: Boğaziçi Üniversitesi KOERI (KO), GEOFON/GFZ (GE), Atina Ulusal Gözlemevi (HL) ve EarthScope üzerinden açık yayın yapan ağlar. Faz seçici ağırlıkları: SeisBench (PhaseNet; INSTANCE, GEOFON, STEAD). Yer adları: GeoNames (CC BY 4.0). Harita: © OpenStreetMap katkıcıları (ODbL).</p>
-  <form method="dialog"><button class="primary">Kapat</button></form>
-</dialog>
-
-<script src="static/leaflet/leaflet.js"></script>
-<script type="module" src="static/app.js"></script>
+<footer>
+<p><b>Resmî değildir.</b> Resmî bilgi ve uyarılar için <a href="https://deprem.afad.gov.tr" rel="noopener">AFAD</a>'ı izleyin.</p>
+<p>Depremler ham sismograf kayıtlarından bu sitenin kendi motoruyla çözülür; AFAD, Kandilli ya da EMSC çözümleri kullanılmaz. Canlı istasyonların gördüğü deprem 30–90 saniyede, küçükler 6–8 dakikada listeye düşer ve veri geldikçe düzelir. Saatler Türkiye saatidir. Nitelik A çok iyi, D zayıf çözümdür. ~ işareti ilk saniyelerin kaba büyüklüğünü, ◑ işareti fay düzleminin çözüldüğünü gösterir. Satıra dokununca ayrıntı açılır.</p>
+<p>Kayıtlar: Kandilli (KOERI), Atina (NOA), GEOFON, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet, SeisBench. Harita: © OpenStreetMap katkıcıları. Yer adları: GeoNames (CC BY 4.0). <a href="https://github.com/berat623/Deprem" rel="noopener">Nasıl çalışır, kaynak kod</a></p>
+</footer>
+<p id="say" class="sr" role="status"></p>
 </body>
 </html>
