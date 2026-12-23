@@ -9,7 +9,7 @@ Türkiye ve yakın çevresi için bağımsız deprem çözümleme sistemi. Yaln�
 ## Nasıl çalışır?
 
 1. **Canlı katman.** 73 istasyon SeedLink ile saniyeler içinde gelir. Üç PhaseNet modeli P ve S dalgalarını okur, okumalar bölge genelinde aranan bir depremle eşleşince ilk çözüm ekrana düşer. Çözüm her saniye yeni verilerle iyileşir.
-2. **Arşiv katmanı.** KOERI ve Atina'nın yaklaşık 500 istasyonu 5 dakika geriden taranır. Küçük depremleri bu katman yakalar, büyüklerin konumunu ve fay düzlemini yakın istasyonlarla kesinleştirir. Tarama yalnızca düşey kayıtları alır. Bunlar bir depremden kuşkulandırır ama kanıt yetmezse, yakın istasyonların yatay kayıtları ayrıca istenir: S dalgası varsa deprem yayımlanır, yoksa kuşku düşer.
+2. **Arşiv katmanı.** KOERI ve Atina'nın yaklaşık 320 istasyonu sürekli taranır; bu veriler 5 dakika geriden gelir, bir tur Atina'da 1, KOERI'de 3–5 dakika sürer. Küçük depremleri bu katman yakalar, büyüklerin konumunu ve fay düzlemini yakın istasyonlarla kesinleştirir. Tarama yalnızca düşey kayıtları alır. Bunlar bir depremden kuşkulandırır ama kanıt yetmezse, yakın istasyonların yatay kayıtları ayrıca istenir: S dalgası varsa deprem yayımlanır, yoksa kuşku düşer.
 
 | Hesap | Yöntem |
 |---|---|

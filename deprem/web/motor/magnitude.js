@@ -14,7 +14,7 @@ const wood = (x, kind, hp) => highpass(sosfilt(WA[kind], x.map(v => v - x[0])), 
 /* S dalgasının Wood-Anderson genliği (mm, iki yatayın ortalaması) ve sinyal/gürültü oranı */
 export function waAmplitude(x, kind, ip, is, ie, hp, ok) {
   const c = [1, 2].filter(i => ok[i]), k = c.length ? 1 : Z_TO_H, y = (c.length ? c : [0]).map(i => wood(x[i], kind, hp));
-  const a = Math.min(Math.trunc(4 / hp), Math.max(0, ip - 200)), amp = mean(y.map(v => absmax(v, is, ie))) * k;           // a: süzgeç geçişini atla
+  const a = Math.min(Math.trunc(400 / hp), Math.max(0, ip - 200)), amp = mean(y.map(v => absmax(v, is, ie))) * k;         // a: süzgecin ilk 4/hp saniyelik sarsıntısını atla
   return [amp, amp / Math.max(mean(y.map(v => absmax(v, a, Math.max(ip - 50, a + 1)))) * k, 1e-12)];
 }
 
@@ -38,15 +38,21 @@ export function stray(r, all) {
   return against >= 2 && against > 1.5 * all.filter(o => o.stage === "S" && o.ml !== null && o.ml > r.ml - 1).length;
 }
 
-/* [uzaklık, büyüklük] çiftlerinden [ortalama, saçılım, sayı]: ortancadan uzak düşenler ve depremin görünemeyeceği uzaklıkta ölçülenler atılır */
-export function network(sta) {
+/* [uzaklık, büyüklük] çiftlerinden [büyüklük, saçılım, sayı]: bulunan büyüklükteki depremin görünemeyeceği uzaklıktakiler atılıp yinelenir */
+function settle(sta, estimate) {
   let best = null, far = Infinity;
   for (let k = 0; k < 4; k++) {
     const v = sta.filter(([d, m]) => d <= far && Number.isFinite(m)).map(s => s[1]);
     if (!v.length) break;
-    const mid = quantile(v, 0.5), lim = Math.max(0.5, 2.5 * 1.48 * quantile(v.map(m => Math.abs(m - mid)), 0.5)), keep = v.filter(m => Math.abs(m - mid) <= lim);
-    best = [mean(keep), std(keep), keep.length];
+    best = estimate(v);
     far = reach(best[0]);
   }
   return best;
 }
+/* Ölçümlerin ortalaması; ortancadan uzak düşenler atılır */
+export const network = sta => settle(sta, v => {
+  const mid = quantile(v, 0.5), lim = Math.max(0.5, 2.5 * 1.48 * quantile(v.map(m => Math.abs(m - mid)), 0.5)), keep = v.filter(m => Math.abs(m - mid) <= lim);
+  return [mean(keep), std(keep), keep.length];
+});
+/* S hiçbir yerde seçilemiyorsa büyüklüğü en sıkı sınırlar (`cap`) söyler */
+export const ceiling = caps => settle(caps, v => [quantile(v, 0.25), 0.3, v.length]);

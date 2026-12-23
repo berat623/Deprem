@@ -33,27 +33,39 @@ class FakeEngine:
 
 @pytest.fixture
 async def server(monkeypatch):
-    """İstenen her kanala istenen aralıkta veri veren sunucu; `fail` içindeki (kod, gövde) yanıtlarını önce verir."""
-    log = {"bodies": [], "fail": []}
+    """İstenen her kanala istenen aralıkta veri veren sunucu; `fail` içindeki (kod, gövde) yanıtlarını önce verir, `cut` satırdan sonra bağlantıyı koparır."""
+    log = {"bodies": [], "fail": [], "cut": None, "open": 0, "most": 0}
 
     async def query(req):
         rows = [r.split() for r in (await req.text()).splitlines()]
         log["bodies"].append(rows)
+        log["open"] += 1
+        log["most"] = max(log["most"], log["open"])
+        await asyncio.sleep(0.01)
+        log["open"] -= 1
         if log["fail"]:
             status, body = log["fail"].pop()
             return web.Response(status=status, body=body)
-        out = b""
+        parts = []
         for net, sta, loc, cha, a, b in rows:
             t0, t1 = (np.datetime64(x).astype("datetime64[s]").astype(int) for x in (a, b))
-            out += record(net, sta, "" if loc == "--" else loc, cha, float(t0), 1.0, np.arange(int(t1 - t0)))
-        return web.Response(body=out)
+            parts.append(record(net, sta, "" if loc == "--" else loc, cha, float(t0), 1.0, np.arange(int(t1 - t0))))
+        if log["cut"] is None:
+            return web.Response(body=b"".join(parts))
+        n, log["cut"] = log["cut"], None
+        r = web.StreamResponse()
+        await r.prepare(req)
+        await r.write(b"".join(parts[:n]) + parts[n][:100])
+        await asyncio.sleep(0.05)
+        req.transport.close()
+        return r
     app = web.Application()
     app.router.add_post("/dataselect/1/query", query)
     run = web.AppRunner(app)
     await run.setup()
     site = web.TCPSite(run, "127.0.0.1", 0)
     await site.start()
-    monkeypatch.setitem(config.ARCHIVES, "koeri", config.ARCHIVES["koeri"] | {"url": f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}", "batch": 6})
+    monkeypatch.setitem(config.ARCHIVES, "koeri", config.ARCHIVES["koeri"] | {"url": f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}", "batch": 6, "lines": 1})
     yield log
     await run.cleanup()
 
@@ -84,6 +96,30 @@ async def test_neighbours_are_requested_together(server):
     await drive(server, 1)
     s = [INV[f"KO.{r[1]}"] for r in server["bodies"][0]]
     assert max(x["lon"] for x in s) - min(x["lon"] for x in s) <= 1.0
+
+
+async def test_what_a_broken_answer_brought_is_used_and_only_the_rest_is_asked_again(server):
+    server["cut"] = 2
+    eng = await drive(server, 3)
+    first, again, other = ([r[1] for r in b] for b in server["bodies"][:3])
+    assert again == first[2:] and not set(other) & set(first)
+    assert {p.sta for p in eng.got} >= set(first)
+
+
+async def test_two_connections_read_different_stations(server):
+    config.ARCHIVES["koeri"]["lines"] = 2                                           # Kandilli her kanalı saniyelerce bekletiyor
+    await drive(server, 4)
+    assert server["most"] == 2
+    assert len({r[1] for b in server["bodies"][:4] for r in b}) == 20
+
+
+def test_a_station_whose_turn_comes_late_is_also_asked_from_before_the_start():
+    a = archive.Archive("koeri", FakeEngine())
+    (_, _, _, start, end), *_ = a._scan(NOW)
+    assert start < NOW - 900 and end > NOW - 310
+    assert {r[3:] for r in a._scan(NOW + 400)} == {(start, end + 400)}
+    a.engine.waves.ends = lambda k: [NOW - 5000, 0, 0]                               # uzun kesintiden sonra en çok 20 dakika geri gidilir
+    assert {r[4] - r[3] for r in a._scan(NOW)} == {1200}
 
 
 async def test_next_round_continues_where_data_ended(server):

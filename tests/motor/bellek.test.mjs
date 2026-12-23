@@ -46,6 +46,19 @@ test("süren depremin çevresindeki kayıtlar oluş anından öncesine kadar dur
   const far = quarter(eng => { eng.review = () => {}; eng.aim = () => {}; eng.events.push(Object.assign(makeEvent({ ...near, lat: S.lat + 6 }, [], 5, T + 430), { ml: [3, 0.2, 5] })); });
   assert.ok(far.n >= 520, `uzaktaki deprem ${far.n}`);
 });
+test("yeniden açılışta dakikalar sonra bulunan depremin ve şüphelinin kaydı da çözülene kadar durur", () => {
+  const x = noise(6000), sol = { t0: T + 60, lat: INV[KEY].lat, lon: INV[KEY].lon, depth: 10, smaj: 5, dist: [] };
+  const held = (own, wait = 60) => {
+    let now = T + 1100;
+    const eng = motor({ [KEY]: INV[KEY] }, { clock: () => now });
+    for (let t = T; t < T + 780; t += 60) eng.add(record("KO", "MLTY", g.loc, g.codes[0], t, 100, x));
+    eng.calls = [];                                                             // seçicinin bekleyen çağrıları da kaydı tutar
+    own(eng, now); eng.tidy(now += wait);
+    return !eng.waves.missing(KEY, "vel", 0, T + 50, T + 110);
+  };
+  const quake = (eng, now) => eng.events.push(Object.assign(makeEvent(sol, [], 5, now), { ml: [1.5, 0.2, 5] }));
+  assert.ok(!held(() => {}), "sahipsiz eski kayıt durmamalı"); assert.ok(held(eng => eng.suspect(sol, [], 1)), "şüphelinin kaydı"); assert.ok(held(quake), "depremin kaydı"); assert.ok(!held(quake, 600), "çözülen depremin kaydı bırakılmalı");
+});
 test("bellek sınırı zorlanınca önce depremin uzağındaki kayıtlar bırakılır", () => {
   const { eng } = quarter(eng => { eng.review = () => {}; eng.aim = () => {}; eng.events.push(Object.assign(makeEvent({ t0: T + 400, lat: S.lat + 2.5, lon: S.lon, depth: 10, smaj: 5, dist: [] }, [], 5, T + 430), { ml: [3, 0.2, 5] })); });
   const held = eng.waves.bytes;

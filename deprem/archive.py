@@ -10,7 +10,7 @@ import pymseed
 from . import config, geo, seedlink
 
 log = logging.getLogger(__name__)
-FIRST, LONGEST = 420, 900        # s; ilk istekte ve kesinti sonrasında geriye dönük süre
+LONGEST = 1200                   # s; kesintiden sonra en çok bu kadar geriye gidilir
 AGENT = {"User-Agent": "seismic-monitor/1.0"}
 
 
@@ -30,7 +30,7 @@ def neighbours(inv, keys, size):
 
 
 class Archive:
-    """Sunucuya tek bağlantıyla, art arda istek yapar (KOERI eşzamanlı bağlantıları reddeder)."""
+    """Arşivi sürekli dolaşır; sunucuya en çok cfg["lines"] bağlantı açar."""
 
     def __init__(self, name, engine, clock=time.time, pause=1.0):
         self.name, self.engine, self.clock, self.pause = name, engine, clock, pause
@@ -38,18 +38,19 @@ class Archive:
         keys = [k for k, s in inv.items() if s["src"] == name and "live" not in s and "vel" in s]
         self.groups = collections.deque(neighbours(inv, keys, self.cfg["batch"]))
         self.empty = collections.Counter()                      # art arda veri vermeyen istasyonlar
-        self.turn, self.ok, self.retry = 0, 0.0, None           # ok: son başarılı isteğin anı
+        self.turn, self.ok = 0, 0.0                             # ok: son başarılı isteğin anı
+        self.begin = None                                       # ilk turda sırası geç gelen istasyon da motorun açılışından öncesine bakar
 
     def _scan(self, now):
         """Sıradaki grubun, son alınan veriden arşivin güncel ucuna kadarki istek satırları."""
         group, end, rows = self.groups[0], now - self.cfg["lag"], []
         self.groups.rotate(-1)
         self.turn += 1
+        self.begin = self.begin or end - self.cfg["first"]
         for k in group:
             if self.empty[k] >= 3 and self.turn % (8 * len(self.groups)) >= len(self.groups):       # kapalı istasyon seyrek yoklanır
                 continue
-            have = self.engine.waves.ends(k)[0]
-            start = max(have, end - LONGEST) if have else end - FIRST
+            start = max(self.engine.waves.ends(k)[0] or self.begin, end - LONGEST)
             if end - start > 15:
                 g = self.engine.inv[k]["vel"]
                 rows += [(k, c, g["loc"], start, end) for c in g["codes"][:3 if k in self.engine.blind else 1]]
@@ -63,35 +64,49 @@ class Archive:
         return [(k, c, g["loc"], a, b) for k in keys for kind in ("vel", "acc") if (g := self.engine.inv[k].get(kind)) and (kind == "vel" or "vel" not in self.engine.inv[k])
                 for i, c in enumerate(g["codes"]) if self.engine.waves.missing(k, kind, i, a, b)]
 
-    async def _fetch(self, http, rows):
+    async def _fetch(self, http, rows, got):
+        """got: kaydı gelen istasyonlar. Yarıda kesilen yanıtın gelen kayıtları da kullanılır."""
         body = "".join(f"{k.replace('.', ' ')} {loc or '--'} {cha} {_stamp(a)} {_stamp(b)}\n" for k, cha, loc, a, b in rows)
         async with http.post(self.cfg["url"] + "/dataselect/1/query", data=body, headers={"Content-Type": "text/plain"}) as r:
             if r.status not in (200, 204):
                 raise ConnectionError(f"HTTP {r.status}")
-            data = await r.read() if r.status == 200 else b""
-        got = set()
-        for p in seedlink.decode(data) if data else ():
-            got.add(f"{p.net}.{p.sta}")
-            self.engine.add(p)
+            data, cut = bytearray(), None
+            try:
+                async for part in r.content.iter_any():
+                    data += part
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                cut = e
+        try:
+            for p in seedlink.decode(bytes(data)) if data else ():
+                got.add(f"{p.net}.{p.sta}")
+                self.engine.add(p)
+        finally:
+            if cut:
+                raise cut
         for k in {r[0] for r in rows}:
             self.empty[k] = 0 if k in got else self.empty[k] + 1
         self.ok = self.clock()
 
     async def run(self):
-        """Hiç dönmez. Deprem istekleri taramadan önce gelir; başarısız deprem isteği bir kez yinelenir."""
-        wait = self.pause
-        async with aiohttp.ClientSession(headers=AGENT, timeout=aiohttp.ClientTimeout(total=120, sock_connect=20)) as http:
-            while True:
-                now = self.clock()
-                again, self.retry = self.retry, None
-                event = again or self._event(now)
-                rows = event or self._scan(now)
-                if rows:
-                    try:
-                        await self._fetch(http, rows)
-                        wait = self.pause
-                    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError, pymseed.MiniSEEDError) as e:       # sonuncusu: veri yerine HTML
-                        log.warning("%s arşivi: %s %s", self.name, type(e).__name__, e)
-                        self.retry = event if event and not again else None
-                        wait = min(max(wait * 2, self.pause), 60)
-                await asyncio.sleep(wait)
+        """Hiç dönmez."""
+        async with aiohttp.ClientSession(headers=AGENT, timeout=aiohttp.ClientTimeout(total=None, sock_connect=20, sock_read=30)) as http:        # yavaş ama süren yanıt kesilmez
+            await asyncio.gather(*(self._line(http) for _ in range(self.cfg["lines"])))
+
+    async def _line(self, http):
+        """Tek bağlantı, art arda istekler. Deprem istekleri taramadan önce gelir; başarısız isteğin gelmeyen istasyonları bir kez daha istenir."""
+        wait, retry = self.pause, None
+        while True:
+            now = self.clock()
+            again, retry = retry, None
+            event = again or self._event(now)
+            rows = event or self._scan(now)
+            got = set()
+            if rows:
+                try:
+                    await self._fetch(http, rows, got)
+                    wait = self.pause
+                except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError, pymseed.MiniSEEDError) as e:       # sonuncusu: veri yerine HTML
+                    log.warning("%s arşivi: %s %s", self.name, type(e).__name__, e)
+                    retry = None if again else event or [r for r in rows if r[0] not in got]
+                    wait = min(max(wait * 2, self.pause), 60)
+            await asyncio.sleep(wait)

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { magOf, makeEvent } from "../../deprem/web/motor/engine.js";
+import { SNR, waAmplitude } from "../../deprem/web/motor/magnitude.js";
 import { INV, Sim, km, load, motor, near, record, subset, vertical } from "./ortak.mjs";
 
 const readings = (eng, t0, rows) => rows.map(([k, ph, t, prob, snr]) => { const p = eng.pickAt(k.includes(".") ? k : "KO." + k, ph, t0 + t, prob, snr); eng.picksOf(p.key).push(p); return p; });
@@ -106,6 +107,13 @@ test("uzaktaki bozuk istasyon küçük depremi M5 yapmaz: yakındakilerin görme
   near(magnitude([[10, null, -1], [20, null, -1], [30, null, -1], [40, 5.1], [60, 5], [80, 5.3]]), 5.13, 0.05);                              // en yakın üç istasyon ölü
   near(magnitude([[60, null, 1.33], [110, 2.73], [150, null, 1.19]]), 1.2, 0.15);                                                       // tek istasyondaki gürültü patlaması, yalnız üç canlı istasyon varken (Yenice M0,9)
   near(magnitude([[20, 2.1], [70, null, 0.8], [90, null, 0.9]]), 2.1, 0.01);                                                            // çok daha uzaktakilerin görmemesi yakındaki ölçümü yalanlamaz
+  const close = [[18, null, .94], [30, null, .81], [31, null, 1.22], [33, null, .93], [41, null, 1.13], [60, null, 1.52], [78, null, 1.23]];
+  near(magnitude([...close, ...Array.from({ length: 80 }, (_, i) => [140 + 2 * i, null, 1.6 + i / 80])]), 0.95, 0.15);                      // Pérama M0,9: göremeyecek kadar uzaktakilerin sınırı sayılmaz
+});
+
+test("süzgecin ilk sarsıntısı gürültü sayılmaz: deniz dalgaları üstünde açıkça görünen S ölçülür", () => {
+  const x = Float64Array.from({ length: 5000 }, (_, i) => 1e-6 * Math.sin(Math.PI / 2 * i / 100) + (i > 3000 && i < 3300 ? 4e-7 * Math.sin(6 * Math.PI * i / 100) : 0));
+  for (const hp of [0.5, 1]) assert.ok(waAmplitude([x, x, x], "vel", 2000, 2900, 4000, hp, [true, true, true])[1] > SNR, `hp ${hp}`);
 });
 
 test("küçük depremde kaba moment tensörü büyüklüğün yerini almaz", () => {
@@ -131,12 +139,24 @@ test("iki S−P farkı, yalnız P gören çok istasyondan ağır basar", () => {
 
 test("önündeki gürültü önceki depremse de açık bir S okuması sayılır", () => {
   const eng = motor(), ev = makeEvent(null, [], 2, 0), pick = (key, ph, t, prob) => ({ key, ph, t, prob, snr: 0, ev: null });
-  ev.sol = { t0: 0 };
+  ev.sol = { t0: 0, dist: [60, 60, 60, 60] };
   for (const [k, ml] of [["A", 2.5], ["B", null], ["C", null]]) ev.sta.set(k, { stage: "S", final: true, d: 60, ml, n: 3 });
   ev.members = ["A", "B", "C"].map(k => pick(k, 0, 0, .8)).concat(pick("A", 1, 5, .6));
   assert.ok(!eng.felt(ev));
   ev.sta.get("C").n = 1; assert.ok(eng.felt(ev)); ev.sta.get("C").n = 3;        // yatay kaydı henüz gelmemiş istasyon "görmedi" sayılmaz
   ev.members.push(pick("B", 1, 9, .64)); assert.ok(eng.felt(ev));
+});
+
+test("büyüklüğünün görülemeyeceği uzaklıkta okunan deprem yayımlanmaz: veri yeni başlarken yakın istasyonların sustuğu bilinmez (sahte M1,9)", () => {
+  const log = [], eng = motor(INV, { clock: () => 1000, notify: kind => log.push(kind) }), far = [201, 258, 283, 320, 324, 345];
+  const shown = (mag, dist, q = 1.4) => {
+    const zero = dist.map(() => 0), sol = { t0: 900, lat: 36.78, lon: 39.77, depth: 10, fixed: false, zerr: 5, smaj: 20, smin: 9, saz: 0, gap: 200, dmin: dist[0], rms: 0.5, dist, az: zero, res: zero };
+    const members = Object.keys(INV).slice(0, dist.length).map(key => ({ key, ph: 0, t: 950, prob: 0.5, snr: 6, ev: null }));
+    log.length = 0; eng.publish(Object.assign(makeEvent(sol, members, q, 950), { ml: [mag, 0.3, 4] }), 1000);
+    return log.includes("event");
+  };
+  assert.ok(!shown(1.9, far));
+  assert.ok(shown(3.5, far)); assert.ok(shown(1.9, far, 5)); assert.ok(shown(1.9, [102, 123, 150, 191, 203, 213, 226]));
 });
 
 test("düşey sensörü ölü istasyon yataylarından okunur (KO.VANB)", () => {

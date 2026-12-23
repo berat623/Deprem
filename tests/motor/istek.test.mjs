@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dist } from "../../deprem/web/motor/geo.js";
-import { INV, Sim, live, load, motor, near, subset, vertical } from "./ortak.mjs";
+import { INV, Sim, live, load, motor, near, record, subset, vertical } from "./ortak.mjs";
 
 const T0 = 1797417938.7, LAT = 38.2825, LON = 38.797, FEED = load("elazig"), HERE = subset(FEED);
 const copy = ev => ({ ...ev, sta: new Map(ev.sta), sol: { ...ev.sol }, members: [...ev.members] });
@@ -45,6 +45,17 @@ test("deprem ilk yayımlandığı oluş zamanıyla adlandırılır", () => {
   assert.equal(s.log[0][2].id, new Date(ev.sol.t0 * 1000).toISOString().replace(/\D/g, "").slice(0, 14));
 });
 
+test("saati ileri kaymış istasyonun gelecekten gelen kaydı alınmaz (KO.SNOP)", () => {
+  const eng = motor(INV, { clock: () => 1.797e9 }), g = INV["KO.SNOP"].vel, at = t => eng.add(record("KO", "SNOP", g.loc, g.codes[0], t, 100, Array(900).fill(7)));
+  assert.equal(at(1.797e9 + 260).size, 0); assert.equal(eng.last("KO.SNOP"), 0);
+  assert.ok(at(1.797e9 - 12).has("KO.SNOP")); assert.equal(eng.last("KO.SNOP"), 1.797e9 - 3);
+});
+test("açılışta toplu gelen arşiv kaydının seçici çağrıları atılmaz, sonsuza dek de birikmez", () => {
+  const eng = motor(INV, { warn: () => {} }), fill = n => { eng.calls = Array.from({ length: n }, (_, i) => ({ key: "KO.MLTY", t: i, ends: [i + 4, i + 24], rank: 2 })); };
+  eng.end = () => 1e9; eng.look = (_, e) => [e];
+  fill(1500); eng.pick(0); assert.ok(eng.calls.length >= 1490, `${eng.calls.length}`);
+  fill(9000); eng.pick(0); assert.ok(eng.calls.length <= 2000 && eng.calls.some(c => c.t === 8900), `${eng.calls.length}`);
+});
 test("deprem olmasa da eski pikler unutulur", () => {
   const s = new Sim(HERE);
   s.t = T0;

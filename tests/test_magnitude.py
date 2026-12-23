@@ -31,6 +31,14 @@ def test_noise_only_record_yields_no_magnitude():
     assert mg.wa_amplitude(x, "vel", 2000, 2900, 4000, hp=0.5)[1] < 2.5
 
 
+def test_the_start_up_of_the_filter_is_not_taken_for_noise():
+    """4 saniyelik deniz dalgaları üstünde açıkça görünen S: pencere başındaki sarsıntı gürültüyü birkaç kat büyük gösteriyordu."""
+    t = np.arange(5000) / FS
+    x = np.tile(1e-6 * np.sin(np.pi / 2 * t) + 4e-7 * np.sin(6 * np.pi * t) * ((t > 30) & (t < 33)), (3, 1))
+    for hp in (0.5, 1.0):
+        assert mg.wa_amplitude(x, "vel", 2000, 2900, 4000, hp)[1] > mg.SNR
+
+
 def test_network_magnitude_ignores_broken_station():
     m, s, n = mg.network([(50, x) for x in (4.1, 4.0, 4.2, 4.1, 3.9, 6.8)])
     assert m == pytest.approx(4.06, abs=0.05) and n == 5 and s < 0.2

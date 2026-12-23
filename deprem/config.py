@@ -19,10 +19,12 @@ SERVERS = [
     {"name": "earthscope", "host": "rtserve.earthscope.org", "proto": 3},
     {"name": "geofon", "host": "geofon.gfz.de", "proto": 4},
 ]
-# Açık dalga formu arşivleri (yaklaşık 5 dk geriden gelir); networks: taranan ağlar, lag: verinin arşive düşme gecikmesi (s), batch: istek başına istasyon
+# Açık dalga formu arşivleri (yaklaşık 5 dk geriden gelir); networks: taranan ağlar, lag: verinin arşive düşme gecikmesi (s), batch: istek başına istasyon,
+# lines: aynı anda açık istek, first: motor açılırken arşivin güncel ucundan ne kadar geriye bakılacağı (s; bir tur ve bir depremin çözümü kadar).
+# KOERI her kanalı, istenen süreden bağımsız, 1–4 s bekletir: iki bağlantı turu yarıya indirir, altısını birden reddeder
 ARCHIVES = {
-    "koeri": {"url": "http://eida.koeri.boun.edu.tr/fdsnws", "networks": ["KO"], "lag": 303, "batch": 12},
-    "noa": {"url": "http://eida.gein.noa.gr/fdsnws", "networks": ["HL", "HT", "HA", "HP"], "lag": 303, "batch": 45},
+    "koeri": {"url": "http://eida.koeri.boun.edu.tr/fdsnws", "networks": ["KO"], "lag": 303, "batch": 12, "lines": 2, "first": 600},
+    "noa": {"url": "http://eida.gein.noa.gr/fdsnws", "networks": ["HL", "HT", "HA", "HP"], "lag": 303, "batch": 45, "lines": 1, "first": 420},
 }
 # Yayımlanan duyarlılığı yaklaşık 200 kat yanlış istasyonlar (Aralık 2026 Van depremleriyle ölçüldü): varış zamanı kullanılır, genliği kullanılmaz
 TIMING_ONLY = {"A0.BVR3", "A0.EGV3"}

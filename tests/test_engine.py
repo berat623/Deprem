@@ -170,6 +170,21 @@ def test_magnitude_comes_from_the_tightest_limits_when_no_s_wave_stands_out(stre
     assert ev.ml[0] == pytest.approx(4.5, abs=0.4) and not ev.early
 
 
+def test_a_small_earthquake_is_measured_above_the_sea_noise_from_the_start(streamed):
+    """23.12.2026 Pérama M0,9: ilk saniyesinde M2,6 yayımlandı. Binde birine küçültülmüş deprem, üstünde 4 saniyelik dalgalar."""
+    eng, ev = unmeasured(streamed)
+    for slot in eng.waves.where.values():
+        key, kind, i = slot
+        if ring := eng.waves.rings.get(slot):
+            t0, t1 = ring.end - 200, ring.end
+            x = np.nan_to_num(ring.get(t0, t1))
+            ring.add(t0, np.round(x / 1000 + 1e-5 * INV[key][kind]["sens"][i] * np.sin(np.arange(len(x)) / ring.sps * np.pi / 2)))
+    eng._measure(ev)
+    first = ev.ml[0]
+    eng._measure(ev)
+    assert first == pytest.approx(ev.ml[0], abs=.05) and first == pytest.approx(1.5, abs=.5)          # yinelenince değişmez
+
+
 def test_stations_with_a_wrong_published_gain_serve_for_timing_only(streamed, monkeypatch):
     bad = streamed.eng.events[0].mt.fits[0][0]
     monkeypatch.setattr(config, "TIMING_ONLY", {bad})
@@ -253,6 +268,16 @@ def test_waveforms_for_drawing_are_saved(streamed):
     w = json.loads(gzip.decompress(blob))
     assert id == streamed.log[-1][2]["id"] and w[0]["key"] == "KO.MLTY" and len(w) >= 8
     assert max(map(max, w[0]["x"])) <= 999 and w[0]["p"] < w[0]["s"] and len(w[0]["x"][0]) > 300
+
+
+def test_data_from_a_station_whose_clock_runs_ahead_is_ignored():
+    """KO.SNOP, 23 Aralık 2026: saati dört dakika ilerideydi."""
+    sim = Sim({"KO.SNOP": stations.load()["KO.SNOP"]})
+    sim.t = T0
+    for t0 in (T0 + 260, T0 - 12):
+        sim.eng.add(seedlink.Packet("KO", "SNOP", "", "HHZ", t0, 100.0, np.full(900, 7, np.float32)))
+        sim.eng.step()
+    assert sim.eng.last("KO.SNOP") == T0 - 3
 
 
 def test_restart_does_not_publish_a_poorer_copy_of_a_stored_earthquake():
@@ -371,7 +396,7 @@ def test_two_s_minus_p_times_outweigh_more_stations_with_p_waves_alone():
 
 
 def test_a_clear_s_reading_counts_even_if_the_noise_before_it_is_an_earlier_earthquake():
-    eng, ev = Engine(INV), Event("", None, [], 2.0, 0.0)
+    eng, ev = Engine(INV), Event("", SimpleNamespace(t0=0.0, dist=[60.0] * 4), [], 2.0, 0.0)
     ev.sta = {k: dict(stage="S", final=True, d=60.0, ml=ml, n=3) for k, ml in (("A", 2.5), ("B", None), ("C", None))}
     ev.members = [Pick(k, 0, 0.0, .8) for k in "ABC"] + [Pick("A", 1, 5.0, .6)]
     assert not eng._felt(ev)
@@ -380,6 +405,23 @@ def test_a_clear_s_reading_counts_even_if_the_noise_before_it_is_an_earlier_eart
     ev.sta["C"]["n"] = 3
     ev.members.append(Pick("B", 1, 9.0, .64))
     assert eng._felt(ev)
+
+
+def test_an_earthquake_read_only_where_its_magnitude_cannot_be_seen_is_not_published():
+    """Veri yeni başlarken yakın istasyonların sustuğu bilinmez: 200 km'den yakını olmayan altı okumadan M1,9 kurulmuştu."""
+    log, eng = [], Engine(INV, clock=lambda: 1000.0, notify=lambda kind, data: log.append(kind))
+    far = [201, 258, 283, 320, 324, 345]
+
+    def shown(mag, dist, q=1.4):
+        sol = SimpleNamespace(t0=900.0, lat=36.78, lon=39.77, depth=10.0, fixed=False, zerr=5.0, smaj=20.0, smin=9.0, saz=0.0, gap=200.0, dmin=dist[0], rms=0.5, dist=np.array(dist, float),
+                              az=np.zeros(len(dist)), res=np.zeros(len(dist)))
+        ev = Event("", sol, [Pick(k, 0, 950.0, .5) for k in list(INV)[:len(dist)]], q, 950.0, ml=(mag, 0.3, 4))
+        log.clear()
+        eng._publish(ev, 1000.0)
+        return "event" in log
+
+    assert not shown(1.9, far)
+    assert shown(3.5, far) and shown(1.9, far, 5.0) and shown(1.9, [102, 123, 150, 191, 203, 213, 226])
 
 
 def test_two_small_simultaneous_earthquakes_far_apart_are_both_found():
@@ -407,6 +449,8 @@ def test_a_broken_distant_station_does_not_turn_a_small_earthquake_into_a_magnit
     assert mag((10, None, -1), (20, None, -1), (30, None, -1), (40, 5.1, None), (60, 5.0, None), (80, 5.3, None)) == pytest.approx(5.13, abs=.05)       # en yakın üç istasyon ölü
     assert mag((60, None, 1.33), (110, 2.73, None), (150, None, 1.19)) == pytest.approx(1.2, abs=.15)       # tek istasyondaki gürültü patlaması, yalnız üç canlı istasyon varken (Yenice M0,9)
     assert mag((20, 2.1, None), (70, None, .8), (90, None, .9)) == pytest.approx(2.1)       # çok daha uzaktakilerin görmemesi yakındaki ölçümü yalanlamaz
+    close = [(18, None, .94), (30, None, .81), (31, None, 1.22), (33, None, .93), (41, None, 1.13), (60, None, 1.52), (78, None, 1.23)]
+    assert mag(*close, *((140 + 2 * i, None, 1.6 + i / 80) for i in range(80))) == pytest.approx(.95, abs=.15)       # Pérama M0,9: göremeyecek kadar uzaktakilerin sınırı sayılmaz
 
 
 def test_two_confident_neighbours_are_worth_a_closer_look():

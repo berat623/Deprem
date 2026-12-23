@@ -2,7 +2,7 @@
    Tek iş parçacığında çalışır: `step` kısa bir iş dilimi yapar, sırada iş kaldıysa true döner. Python'dan farkı: yapay zekâ seçici her pencerede değil,
    ön tetikleyicinin (gate.js) uyandığı, bilinen bir depremin dalgasının beklendiği ya da şüphe doğan yerlerde çalışır. Zamanlar epoch saniyesidir. */
 import { Associator, FAR, QMIN, SNR3, keysOf } from "./associate.js";
-import { absmax, butter, mean, quantile, sosfilt } from "./dsp.js";
+import { absmax, butter, mean, sosfilt } from "./dsp.js";
 import { Gate } from "./gate.js";
 import { RAD, azimuth, dist } from "./geo.js";
 import * as intensity from "./intensity.js";
@@ -16,12 +16,13 @@ import { Waves } from "./waves.js";
 
 /* region: yayımlanan bölge (enlem, boylam sınırları); timingOnly: duyarlılığı yanlış yayımlanmış istasyonlar; lag: arşivlerin gecikmesi (s) */
 export const config = { region: [33.5, 43.5, 23.5, 46.5], timingOnly: new Set(["A0.BVR3", "A0.EGV3"]), lag: 303 };
-const SPAN = 30.01, WORK = 4;                                                   // seçici penceresi (s); bir adımda en çok pencere
+const SPAN = 30.01, WORK = 4, QUEUE = 2000;                                     // seçici penceresi (s); bir adımda en çok pencere; bekleyen çağrı sınırı (açılışta arşivin 10 dakikası birden gelir)
+const AHEAD = 60;                                                               // s; bilgisayarın saati de biraz yanlış olabilir
 const POOL = 1800, ACTIVE = 1500, YOUNG = 180;                                  // s; pikler bu kadar saklanır; deprem bu kadar güncellenir; bu yaştan sonra seyrek baştan ilişkilendirilir
 const CLIP = 7.4e6, MT_MIN = 3.4, BAND = butter(2, [2, 12], 100);               // 24 bit sayısallaştırıcıda kırpılma sınırı (sayım); moment tensörü denenecek en küçük büyüklük
 const AFTER = [1.2, 3, 7, 14, 24], LATE = [4, 24];                              // s; tetikten sonra seçicinin çalıştığı anlar: canlıda, toplu gelen kayıtta
 const AIM = [4, 9, 14];                                                         // s; dalganın beklendiği yere bakan pencereler: seçici aynı dalgayı bir pencerede görür, ötekinde görmez
-const KEEP = { live: 720, archive: 600 };                                       // s; ham kaydın en uzun saklanma süresi; sakin zamanda QUIET kadarı durur (tidy)
+const KEEP = { live: 720, archive: 1260 };                                      // s; ham kaydın en uzun saklanma süresi (arşivden tek istekte 1200 s gelebilir); sakin zamanda QUIET kadarı durur (tidy)
 const QUIET = { live: 600, flat: 300, strong: 120, archive: 400 }, BUDGET = 24e6;                                // s; canlı düşey, canlı yatay, hız ölçeri olan istasyonun ivmeölçeri, arşiv; bayt
 
 export const makeEvent = (sol, members, q, born) => ({
@@ -48,13 +49,13 @@ export class Engine {
     this.picks = new Map(); this.fresh = new Map();                             // istasyon → pikler; 2 dakikalık dilim → ilişkilendirilmeyi bekleyen yeni pikler
     this.events = []; this.polar = new Map(); this.swept = this.tied = this.tidied = 0; this.task = null; this.serial = 0; this.windows = 0;
     this.farEvent = makeEvent(null, [], 0, 0);                                  // uzak depremlerin dalgasına ait piklerin sahibi
-    this.doubts = []; this.asked = {};                                          // şüpheliler: { sol, keys: sorulacak istasyonlar, q }; arşiv → son soru anı
+    this.doubts = []; this.asked = {};                                          // şüpheliler: { sol, keys: sorulacak istasyonlar, q, born }; arşiv → son soru anı
   }
 
-  /* miniSEED kayıtları. → kaydı gelen istasyonlar */
+  /* miniSEED kayıtları. → kaydı gelen istasyonlar. Saati ileri kaymış istasyonun kaydı alınmaz: okumaları yanlış ana düşer, sağlığı olduğundan iyi görünür */
   add(bytes) {
-    const seen = new Set();
-    for (const r of records(bytes)) try { const got = this.waves.add(r, bytes); if (got) seen.add(got[0]); } catch (e) { this.warn(`${r.key} bozuk kayıt: ${e.message}`); }
+    const seen = new Set(), latest = this.clock() + AHEAD;
+    for (const r of records(bytes)) if (r.t0 + r.n / r.sps <= latest) try { const got = this.waves.add(r, bytes); if (got) seen.add(got[0]); } catch (e) { this.warn(`${r.key} bozuk kayıt: ${e.message}`); }
     return seen;
   }
   /* Yeni örnekler ön tetikleyiciden geçer (düşey; ölüyse ilk yatay) */
@@ -98,7 +99,7 @@ export class Engine {
      Bir kez istenen yatay ve susan istasyonun kaydı da eskir. Bellek sınırı zorlanırsa bu çevre daraltılır */
   tidy(now, budget = BUDGET) {
     this.tidied = now;
-    const busy = new Map(), recent = o => now - o.sol.t0 < KEEP.live, { keys, slat, slon } = this.assoc;
+    const busy = new Map(), recent = o => now - o.sol.t0 < KEEP.live || now - o.born < 300, { keys, slat, slon } = this.assoc;                  // yeniden açılışta deprem dakikalar sonra bulunur
     for (const c of this.calls) busy.set(c.key, Math.min(busy.get(c.key) ?? Infinity, c.ends[0] - SPAN - 5));                                    // seçicinin bakacağı pencereler
     const holds = [...this.events.filter(recent).map(e => { const m = magOf(e)[0] ?? 3; return [e.sol, m >= 4.5 ? 900 : m >= MT_MIN ? 600 : 350]; }), ...this.doubts.filter(recent).map(d => [d.sol, 200])];
     const far = holds.map(([s]) => keys.map((_, i) => dist(s.lat, s.lon, slat[i], slon[i]))), clipped = new Set(keys.filter(k => "acc" in this.inv[k] && "vel" in this.inv[k] && this.waves.peak(k, 0, Infinity) > CLIP / 2));
@@ -116,7 +117,7 @@ export class Engine {
     for (const ev of this.events) if (now - (ev.aimed ?? 0) >= (now - ev.born < YOUNG ? 2 : 10)) { ev.aimed = now; this.aim(ev.sol, magOf(ev)[0] ?? 3, ev.members, now - ev.born < 900 && (magOf(ev)[0] ?? 0) >= 3.5); }
     for (const d of this.doubts) if (now - (d.aimed ?? 0) >= 5) { d.aimed = now; this.aim(d.sol, 0, []); }
     const ready = this.calls.filter(c => this.end(c.key) >= c.ends[0]).sort((a, b) => a.rank - b.rank || b.t - a.t);
-    if (ready.length > 600) { const drop = new Set(ready.splice(600)); this.calls = this.calls.filter(c => !drop.has(c)); this.warn(`seçici yetişemiyor: ${drop.size} çağrı atlandı`); }
+    if (ready.length > QUEUE) { const drop = new Set(ready.splice(QUEUE)); this.calls = this.calls.filter(c => !drop.has(c)); this.warn(`seçici yetişemiyor: ${drop.size} çağrı atlandı`); }
     for (const c of ready.slice(0, WORK)) {
       const end = this.end(c.key), bulk = c.rank !== 0 || end > c.t + 26, e = bulk ? c.ends[0] : end;
       c.ends = bulk ? c.ends.slice(1) : c.ends.filter(x => x > end);
@@ -339,7 +340,7 @@ export class Engine {
     const left = this.doubts.filter(d => same(d.sol)).flatMap(d => [...d.keys]);                               // öncekinin henüz sorulmamış istasyonları
     this.doubts = this.doubts.filter(d => !same(d.sol));
     const [d, order] = this.around(s), near = order.filter(i => d[i] < 100 && this.assoc.sensitive[i]).slice(0, 6).map(i => this.assoc.keys[i]);
-    this.doubts.push({ sol: s, keys: new Set([...near, ...members.map(p => p.key), ...left].filter(k => !("live" in this.inv[k]))), q });
+    this.doubts.push({ sol: s, keys: new Set([...near, ...members.map(p => p.key), ...left].filter(k => !("live" in this.inv[k]))), q, born: this.clock() });
     this.info(`şüpheli: ${stamp(s.t0).slice(11, 19)}, ${s.lat.toFixed(2)} K ${s.lon.toFixed(2)} D, ${keysOf(members).size} istasyon, kalite ${q.toFixed(1)}`);
   }
 
@@ -362,12 +363,14 @@ export class Engine {
   }
 
   /* Yatay kaydı da gelmiş, S penceresi tamamlanan yakın istasyonların en az üçte biri gürültü üstünde sinyal görmüş olmalı.
+     Okumaların üçte biri de bu büyüklüğün görülebileceği uzaklıkta olmalı: veri yeni başlarken yakın istasyonların sustuğu bilinmez.
      Çok tanıklı depremde ve büyük bir depremden sonraki on dakikada aranmaz: orada "gürültü" öncekinin kuyruğudur */
   felt(ev) {
+    const { dist: all } = ev.sol, far = 1.5 * magnitude.reach(magOf(ev)[0] ?? 9);
     const clear = new Set(ev.members.filter(p => p.ph && p.prob > 0.5).map(p => p.key));                       // S'si açıkça okunan istasyon da görmüştür
     const done = [...keysOf(ev.members)].filter(k => { const r = ev.sta.get(k); return r?.stage === "S" && r.final && r.n > 1 && r.d < 250; }).map(k => ev.sta.get(k).ml !== null || clear.has(k));
     const coda = this.events.some(e => { const dt = ev.sol.t0 - e.sol.t0; return dt > 0 && dt < 600 && (magOf(e)[0] ?? 0) >= 4; });
-    return coda || ev.q >= 3 * QMIN || done.length < 3 || done.filter(v => v).length >= Math.max(2, done.length / 3);
+    return coda || ev.q >= 3 * QMIN || all.filter(d => d < far).length >= all.length / 3 && (done.length < 3 || done.filter(v => v).length >= Math.max(2, done.length / 3));
   }
 
   /* Olayı listeden çıkarır. Pikleri olayda kalır: aynı piklerden yeniden deprem kurulmaz */
@@ -383,7 +386,7 @@ export class Engine {
 
   /* Her istasyonda büyüklük, en büyük yer hareketi ve S/P oranı; S gelmeden P'den erken tahmin. → bir istasyonun ölçümü tamamlandıysa true */
   measure(ev) {
-    const s = ev.sol, m = ev.ml ? ev.ml[0] : 3.5, hp = magnitude.corner(m), picked = new Map(ev.members.map(p => [`${p.key}|${p.ph}`, p.t])), [dists, order] = this.around(s);
+    const s = ev.sol, first = !ev.ml, m = first ? 3.5 : ev.ml[0], hp = magnitude.corner(m), picked = new Map(ev.members.map(p => [`${p.key}|${p.ph}`, p.t])), [dists, order] = this.around(s);
     let fresh = false;
     for (const i of order) {
       const d = dists[i], key = this.assoc.keys[i];
@@ -415,9 +418,10 @@ export class Engine {
     }
     const all = [...ev.sta.values()];
     for (const r of all) r.stray = r.stage === "S" && r.ml !== null && magnitude.stray(r, all);
-    const [sw, pw] = ["S", "P"].map(st => all.filter(r => r.stage === st && r.ml !== null && !r.stray).map(r => [r.d, r.ml])), caps = all.filter(r => "cap" in r).map(r => r.cap);
-    if (!sw.length && caps.length >= (pw.length ? 3 : 2)) { ev.early = false; ev.ml = [quantile(caps, 0.25), 0.3, caps.length]; }
+    const [sw, pw] = ["S", "P"].map(st => all.filter(r => r.stage === st && r.ml !== null && !r.stray).map(r => [r.d, r.ml])), caps = all.filter(r => "cap" in r).map(r => [r.d, r.cap]);
+    if (!sw.length && caps.length >= (pw.length ? 3 : 2)) { ev.early = false; ev.ml = magnitude.ceiling(caps); }
     else if (sw.length || pw.length) { ev.early = sw.length < 3 && pw.length > sw.length; ev.ml = magnitude.network(ev.early ? pw : sw); }
+    if (first && ev.ml && magnitude.corner(ev.ml[0]) !== hp) return this.measure(ev) || fresh;                                   // büyüklük bilinmeden seçilen süzgeç yanlış çıktı: yayından önce doğrusuyla ölç
     return fresh;
   }
 
@@ -527,7 +531,7 @@ export class Engine {
 
   publish(ev, now) {
     const s = ev.sol, [mag, kind] = magOf(ev), [a, b, c, d] = config.region;
-    if (mag === null || !(a <= s.lat && s.lat <= b && c <= s.lon && s.lon <= d)) return;
+    if (mag === null || !(a <= s.lat && s.lat <= b && c <= s.lon && s.lon <= d) || !ev.shown && !this.felt(ev)) return;
     if (!ev.id) {
       [ev.id, ev.floor] = this.known(s.t0, s.lat, s.lon) ?? [stamp(s.t0).replace(/\D/g, "").slice(0, 14), 0];
       while (this.events.some(e => e !== ev && e.id === ev.id)) ev.id += "b";

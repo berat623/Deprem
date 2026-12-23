@@ -70,6 +70,17 @@ describe("Elazığ M4,7 canlı akış gibi", () => {
     assert.ok([...ev.sta.values()].filter(r => r.stage === "S").every(r => r.ml === null));
     near(ev.ml[0], 4.5, 0.4); assert.ok(!ev.early);
   });
+  test("küçük deprem daha ilk ölçümde deniz gürültüsünden arınmış süzgeçle ölçülür", () => {        // 23.12.2026 Pérama M0,9: ilk saniyesinde M2,6 yayımlandı
+    const [eng, ev] = unmeasured(), small = motor(HERE, { clock: () => T0 + 200 });
+    for (const [id, [key, kind, i]] of eng.waves.where) {                       // binde birine küçültülmüş deprem, üstünde 4 saniyelik dalgalar
+      const c = eng.waves.ring(key, kind, i), [net, sta] = key.split("."), [, loc, cha] = id.split("|");
+      if (!c) continue;
+      const from = c.have[0][0] / c.sps, sea = 1e-5 * HERE[key][kind].sens[i];
+      small.add(record(net, sta, loc, cha, from, c.sps, Array.from(c.get(from, c.end), (v, k) => Math.round((v || 0) / 1000 + sea * Math.sin(k / c.sps * Math.PI / 2)))));
+    }
+    small.measure(ev); const [first] = ev.ml;
+    small.measure(ev); near(first, ev.ml[0], 0.05, "yinelenince değişti"); near(first, 1.5, 0.5);
+  });
   test("kazancı yanlış yayımlanmış istasyonun yalnız zamanı kullanılır", () => {
     const bad = s.eng.events[0].mt.fits[0].key, old = config.timingOnly;
     config.timingOnly = new Set([bad]);

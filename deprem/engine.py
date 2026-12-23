@@ -28,6 +28,7 @@ BATCH = 360                     # bir adımda en çok pencere: arşiv yığını
 POOL = 1800                     # s; pikler bu kadar saklanır
 ACTIVE = 1500                   # s; deprem bu kadar güncellenir, sonra kesinleşir
 YOUNG = 180                     # s; bu yaştan sonra deprem yeni piklerle daha seyrek baştan ilişkilendirilir
+AHEAD = 60                      # s; bilgisayarın saati de biraz yanlış olabilir
 CLIP = 7.4e6                    # 24 bit sayısallaştırıcıda kırpılma sınırı (sayım)
 MT_MIN = 3.4                    # moment tensörü denenecek en küçük büyüklük
 BAND = butter(2, [2, 12], "band", fs=100, output="sos")
@@ -89,6 +90,8 @@ class Engine:
         now = self.clock()
         while self.queue:
             p = self.queue.popleft()
+            if p.t0 + len(p.data) / p.sps > now + AHEAD:        # saati ileri giden istasyon
+                continue
             if got := self.waves.add(p):
                 key, start = got
                 self.first.setdefault(key, p.t0)
@@ -351,11 +354,13 @@ class Engine:
 
     def _felt(self, ev):
         """Yatay kaydı da gelmiş, S penceresi tamamlanan yakın istasyonların en az üçte biri gürültü üstünde sinyal görmüş olmalı.
+        Okumaların üçte biri de bu büyüklüğün görülebileceği uzaklıkta olmalı: veri yeni başlarken yakın istasyonların sustuğu bilinmez.
         Çok tanıklı depremde ve büyük bir depremden sonraki on dakikada aranmaz: orada "gürültü" öncekinin kuyruğudur."""
+        close = np.asarray(ev.sol.dist) < 1.5 * magnitude.reach(ev.mag[0] if ev.mag[0] is not None else 9)
         clear = {p.key for p in ev.members if p.ph and p.prob > 0.5}                                # S'si açıkça okunan istasyon da görmüştür
         done = [r["ml"] is not None or k in clear for k, r in ((k, ev.sta.get(k)) for k in {p.key for p in ev.members}) if r and r["stage"] == "S" and r["final"] and r["n"] > 1 and r["d"] < 250]
         coda = any(0 < ev.sol.t0 - e.sol.t0 < 600 and (e.mag[0] or 0) >= 4 for e in self.events)
-        return coda or ev.q >= 3 * QMIN or len(done) < 3 or sum(done) >= max(2, len(done) / 3)
+        return coda or ev.q >= 3 * QMIN or close.sum() >= len(close) / 3 and (len(done) < 3 or sum(done) >= max(2, len(done) / 3))
 
     def _drop(self, ev):
         """Olayı listeden çıkarır. Pikleri olayda kalır: aynı piklerden yeniden deprem kurulmaz."""
@@ -373,7 +378,7 @@ class Engine:
     def _measure(self, ev):
         """Her istasyonda büyüklük, en büyük yer hareketi ve S/P oranı; S gelmeden P'den erken tahmin.
         → bir istasyonun ölçümü tamamlandıysa True."""
-        s, m, fresh = ev.sol, ev.ml[0] if ev.ml else 3.5, False
+        s, first, m, fresh = ev.sol, not ev.ml, ev.ml[0] if ev.ml else 3.5, False
         hp, picked = magnitude.corner(m), {(p.key, p.ph): p.t for p in ev.members}
         dist = self._dist(s)
         for i in np.argsort(dist):
@@ -422,12 +427,14 @@ class Engine:
         for r in rows:
             r["stray"] = r["stage"] == "S" and r["ml"] is not None and magnitude.stray(r, rows)
         sw, pw = ([(r["d"], r["ml"]) for r in rows if r["stage"] == st and r["ml"] is not None and not r["stray"]] for st in "SP")
-        caps = [r["cap"] for r in rows if "cap" in r]
+        caps = [(r["d"], r["cap"]) for r in rows if "cap" in r]
         if not sw and len(caps) >= (3 if pw else 2):
-            ev.early, ev.ml = False, (float(np.quantile(caps, 0.25)), 0.3, len(caps))
+            ev.early, ev.ml = False, magnitude.ceiling(caps)
         elif sw or pw:
             ev.early = len(sw) < 3 and len(pw) > len(sw)
             ev.ml = magnitude.network(pw if ev.early else sw)
+        if first and ev.ml and magnitude.corner(ev.ml[0]) != hp:
+            return self._measure(ev) or fresh                   # büyüklük bilinmeden seçilen süzgeç yanlış çıktı: yayından önce doğrusuyla ölç
         return fresh
 
     def _motion(self, rec, x, kind, ip, a, b):
@@ -524,7 +531,7 @@ class Engine:
     def _publish(self, ev, now):
         s, (mag, kind, _, _) = ev.sol, ev.mag
         a, b, c, d = config.REGION
-        if mag is None or not (a <= s.lat <= b and c <= s.lon <= d):
+        if mag is None or not (a <= s.lat <= b and c <= s.lon <= d) or not ev.shown and not self._felt(ev):
             return
         if not ev.id:
             ev.id, ev.floor = self.known(s.t0, s.lat, s.lon) or (time.strftime("%Y%m%d%H%M%S", time.gmtime(s.t0)), 0)

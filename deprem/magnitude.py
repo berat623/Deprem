@@ -23,7 +23,7 @@ def wa_amplitude(x, kind, ip, is_, ie, hp, ok=(True, True, True)):
     k = 1.0 if c else Z_TO_H
     c = c or [0]
     amp = float(np.mean([y[i, is_:ie].max() for i in c])) * k
-    a = min(int(4 / hp), max(0, ip - 200))                        # süzgeç geçişini atla
+    a = min(int(4 / hp * FS), max(0, ip - 200))                   # süzgecin ilk 4/hp saniyelik sarsıntısını atla
     noise = float(np.mean([y[i, a:max(ip - 50, a + 1)].max() for i in c])) * k
     return amp, amp / max(noise, 1e-12)
 
@@ -64,15 +64,27 @@ def stray(r, rows):
     return against >= 2 and against > 1.5 * sum(o["stage"] == "S" and o["ml"] is not None and o["ml"] > r["ml"] - 1 for o in rows)
 
 
-def network(sta):
-    """(uzaklık, büyüklük) çiftlerinden (ortalama, saçılım, sayı): ortancadan uzak düşenler ve depremin görünemeyeceği uzaklıkta ölçülenler (başka depremin dalgası) atılır."""
+def _settle(sta, estimate):
+    """(uzaklık, büyüklük) çiftlerinden (büyüklük, saçılım, sayı): bulunan büyüklükteki depremin görünemeyeceği uzaklıktakiler (başka depremin dalgası, uzaktaki gürültü) atılıp yinelenir."""
     best, far = None, math.inf
     for _ in range(4):
         v = np.array([m for d, m in sta if d <= far and np.isfinite(m)])
         if not len(v):
             break
-        d = np.abs(v - np.median(v))
-        k = v[d <= max(0.5, 2.5 * 1.48 * np.median(d))]
-        best = float(k.mean()), float(k.std()), len(k)
+        best = estimate(v)
         far = reach(best[0])
     return best
+
+
+def network(sta):
+    """Ölçümlerin ortalaması; ortancadan uzak düşenler atılır."""
+    def estimate(v):
+        d = np.abs(v - np.median(v))
+        k = v[d <= max(0.5, 2.5 * 1.48 * np.median(d))]
+        return float(k.mean()), float(k.std()), len(k)
+    return _settle(sta, estimate)
+
+
+def ceiling(caps):
+    """S hiçbir yerde seçilemiyorsa büyüklüğü en sıkı sınırlar (`cap`) söyler."""
+    return _settle(caps, lambda v: (float(np.quantile(v, 0.25)), 0.3, len(v)))

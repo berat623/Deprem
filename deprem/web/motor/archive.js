@@ -3,8 +3,12 @@ import { config } from "./engine.js";
 import { dist } from "./geo.js";
 import { header } from "./mseed.js";
 
-export const ARCHIVES = { koeri: { url: "http://eida.koeri.boun.edu.tr/fdsnws", batch: 12 }, noa: { url: "http://eida.gein.noa.gr/fdsnws", batch: 45 } };        // batch: istek başına istasyon
-const FIRST = 420, LONGEST = 600, stamp = t => new Date(1000 * t).toISOString().slice(0, 19);                                                                    // s; ilk istekte ve kesinti sonrasında geriye dönük süre
+/* batch: istek başına istasyon; lines: aynı anda açık istek; first: motor açılırken arşivin güncel ucundan ne kadar geriye bakılacağı (s; bir tur ve bir depremin çözümü kadar).
+   KOERI her kanalı, istenen süreden bağımsız, 1–4 s bekletir: iki bağlantı turu yarıya indirir, altısını birden reddeder */
+export const ARCHIVES = { koeri: { url: "http://eida.koeri.boun.edu.tr/fdsnws", batch: 12, lines: 2, first: 600 }, noa: { url: "http://eida.gein.noa.gr/fdsnws", batch: 45, lines: 1, first: 420 } };
+const LONGEST = 1200, stamp = t => new Date(1000 * t).toISOString().slice(0, 19);                                                                   // s; kesintiden sonra en çok bu kadar geriye gidilir
+/* Baştaki tam kayıtların toplam boyu */
+const whole = b => { let i = 0; for (let r; (r = header(b, i)) && i + r.size <= b.length;) i += r.size; return i; };
 
 /* Batıdan doğuya, komşu istasyonları bir arada tutan istek grupları: deprem tek grupla yakalanabilsin */
 export function neighbours(inv, keys, size) {
@@ -18,7 +22,7 @@ export function neighbours(inv, keys, size) {
   return out;
 }
 
-/* Sunucuya tek bağlantıyla, art arda istek yapar (KOERI eşzamanlı bağlantıları reddeder). get(url, gövde) → Uint8Array */
+/* Arşivi sürekli dolaşır. get(url, gövde) → yanıtın parçaları (Uint8Array), geldikçe */
 export class Archive {
   constructor(name, cfg, engine, { get, clock = () => Date.now() / 1000, warn = () => {}, pause = 1, rest = s => new Promise(r => setTimeout(r, 1000 * s)) } = {}) {
     Object.assign(this, { name, cfg, engine, get, clock, warn, pause, rest });
@@ -30,9 +34,10 @@ export class Archive {
   /* Sıradaki grubun, son alınan veriden arşivin güncel ucuna kadarki istek satırları */
   scan(now) {
     const group = this.groups[this.turn++ % this.groups.length] ?? [], end = now - config.lag, n = this.groups.length, rows = [];
+    this.begin ??= end - this.cfg.first;                                                 // ilk turda sırası geç gelen istasyon da motorun açılışından öncesine bakar
     for (const key of group) {
       if ((this.empty.get(key) ?? 0) >= 3 && this.turn % (8 * n) >= n) continue;                                // kapalı istasyon seyrek yoklanır
-      const have = this.engine.waves.ends(key)[0], a = have ? Math.max(have, end - LONGEST) : end - FIRST, g = this.engine.inv[key].vel;
+      const a = Math.max(this.engine.waves.ends(key)[0] || this.begin, end - LONGEST), g = this.engine.inv[key].vel;
       if (end - a > 15) for (const cha of g.codes.slice(0, this.engine.blind.has(key) ? 3 : 1)) rows.push({ key, cha, loc: g.loc, a, b: end });
     }
     return rows;
@@ -46,20 +51,35 @@ export class Archive {
   body(rows) { return rows.map(r => `${r.key.replace(".", " ")} ${r.loc || "--"} ${r.cha} ${stamp(r.a)} ${stamp(r.b)}\n`).join(""); }
   take(rows, got) { for (const k of new Set(rows.map(r => r.key))) this.empty.set(k, got.has(k) ? 0 : (this.empty.get(k) ?? 0) + 1); this.ok = this.clock(); }
 
-  /* stop.on verilene dek dönmez. Deprem istekleri taramadan önce gelir; başarısız deprem isteği bir kez yinelenir */
-  async run(stop = {}) {
+  /* Gelen kayıtlar beklemeden motora verilir: istek yarıda kesilse de boşa gitmez. got: kaydı gelen istasyonlar */
+  async fetch(rows, got) {
+    let left = new Uint8Array(0);
+    for await (const part of await this.get(this.cfg.url + "/dataselect/1/query", this.body(rows))) {
+      const b = new Uint8Array(left.length + part.length);
+      b.set(left); b.set(part, left.length);
+      if (b.length >= 48 && !header(b)) throw new Error("yanıt dalga kaydı değil");                                    // ör. ağın giriş sayfası
+      const n = whole(b);
+      if (n) for (const k of this.engine.add(b.subarray(0, n))) got.add(k);
+      left = b.subarray(n);
+    }
+  }
+
+  /* stop.on verilene dek dönmez */
+  run(stop = {}) { return Promise.all(Array.from({ length: this.cfg.lines }, () => this.line(stop))); }
+
+  /* Tek bağlantı, art arda istekler. Deprem istekleri taramadan önce gelir; başarısız isteğin gelmeyen istasyonları bir kez daha istenir */
+  async line(stop) {
     let wait = this.pause, retry = null;
     while (!stop.on) {
-      const now = this.clock(), again = retry, event = again ?? this.event(now), rows = event?.length ? event : this.scan(now);
+      const now = this.clock(), again = retry, event = again ?? this.event(now), rows = event?.length ? event : this.scan(now), got = new Set();
       retry = null;
       if (rows.length) try {
-        const data = await this.get(this.cfg.url + "/dataselect/1/query", this.body(rows));
-        if (data.length && !header(data)) throw new Error("yanıt dalga kaydı değil");                                  // ör. ağın giriş sayfası
-        this.take(rows, this.engine.add(data));
+        await this.fetch(rows, got);
+        this.take(rows, got);
         wait = this.pause;
       } catch (e) {
         this.warn(`${this.name} arşivi: ${e.message}`);
-        if (event?.length && !again) retry = event;
+        if (!again) retry = rows === event ? rows : rows.filter(r => !got.has(r.key));
         wait = Math.min(Math.max(2 * wait, this.pause), 60);
       }
       await this.rest(wait);

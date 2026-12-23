@@ -25,12 +25,18 @@ async function open({ host, port }) {
   return { read: async () => (await reader.read()).value ?? null, write: t => void writer.write(text.encode(t)).catch(() => {}), close: () => void s.close().catch(() => {}) };
 }
 
-async function get(url, body) {
-  const r = await fetch(url, { method: "POST", body, headers: AGENT, signal: AbortSignal.timeout(60000) });
-  if (r.status === 200) return new Uint8Array(await r.arrayBuffer());
-  await r.body?.cancel();
-  if (r.status !== 204 && r.status !== 404) throw new Error(`HTTP ${r.status}`);
-  return new Uint8Array(0);                                                     // bu istasyonların o aralıkta verisi yok
+/* Arşiv yanıtının parçaları. Yavaş ama süren yanıt kesilmez, sunucu susarsa bağlantı bırakılır */
+async function* get(url, body) {
+  const cut = new AbortController(), arm = () => setTimeout(() => cut.abort(new Error("sunucu sustu")), 30000);
+  let timer = arm();
+  try {
+    const r = await fetch(url, { method: "POST", body, headers: AGENT, signal: cut.signal });
+    if (r.status === 200) for await (const part of r.body) { clearTimeout(timer); yield part; timer = arm(); }
+    else {
+      await r.body?.cancel();
+      if (r.status !== 204 && r.status !== 404) throw new Error(`HTTP ${r.status}`);                                   // 204: bu istasyonların o aralıkta verisi yok
+    }
+  } finally { clearTimeout(timer); }
 }
 
 export class Motor extends DurableObject {
