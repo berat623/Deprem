@@ -1,6 +1,6 @@
 /* `wrangler dev` içindeki motorun belleğini hata ayıklama kapısından ölçer (çöp toplandıktan sonra). Ücretsiz planda bütün nesneye 128 MB düşer.
    node bulut/bellek.mjs <kapı> <dakika> [üst sınır MB] */
-const [port, minutes, most = 110] = process.argv.slice(2).map(Number), rest = s => new Promise(r => setTimeout(r, 1000 * s));
+const [port, minutes, most = 95] = process.argv.slice(2).map(Number), rest = s => new Promise(r => setTimeout(r, 1000 * s));
 const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json(), ws = new WebSocket(targets[0].webSocketDebuggerUrl, { headers: { Origin: "http://localhost" } }), waiting = new Map();
 await new Promise((yes, no) => { ws.onopen = yes; ws.onerror = () => no(new Error("hata ayıklama kapısı açılmadı")); });
 ws.onmessage = m => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d.result); waiting.delete(d.id); };
