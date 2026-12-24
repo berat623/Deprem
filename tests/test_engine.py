@@ -283,9 +283,50 @@ def test_data_from_a_station_whose_clock_runs_ahead_is_ignored():
 
 
 def test_restart_does_not_publish_a_poorer_copy_of_a_stored_earthquake():
-    s = Sim(known=lambda t0, lat, lon: ("eski", 15))
+    s = Sim(known=lambda t0, lat, lon, named: None if "eski" in named else ("eski", 15))
     e = s.play([live(p) for p in PACKETS], T0 + 45)
     assert e and {x["id"] for x in e} == {"eski"} and min(x["npick"] for x in e) >= 15
+
+
+def test_stored_earthquake_is_recognised_once_the_location_settles():
+    """Yeniden başlayan motorun ilk konumu yanlış olabilir (Rodos, 24 Aralık 2026: 110 km): yeni kayıt silinir, eskisi sürer."""
+    for npick, after in (5, ["cancel", "event"]), (99, ["cancel"]):               # kayıtlıdan yoksul çözüm eskisinin yerine geçmez
+        def known(t0, lat, lon, named):
+            return ("eski", npick) if "eski" not in named and abs(t0 - T0) < 12 and geo.dist_az(lat, lon, LAT, LON)[0] < 100 else None
+        s = Sim(known=known)
+        s.eng._measure = lambda ev: False
+        s.play([live(p) for p in PACKETS if p.t0 < T0 + 40], T0 + 36)
+        ev = s.eng.events[0]
+        ev.ml, right = (4.4, 0.2, 5), ev.sol
+        ev.sol = copy.copy(right)
+        ev.sol.lat += 1.5
+        s.eng._publish(ev, s.t)
+        new = s.log[0][2]["id"]
+        ev.sol = right
+        for dt in 5, 10:
+            s.eng._publish(ev, s.t + dt)
+        assert new != "eski" and [(k, e["id"]) for _, k, e in s.log[1:]] == [(k, new if k == "cancel" else "eski") for k in after]
+
+
+def test_stored_neighbours_and_late_picks_do_not_change_the_list():
+    """Yeniden başlayan motor arka arkaya iki gerçek depremden yalnız birini bulursa öteki silinmez; kapanan depremin geç pikleri onu ikinci kez listelemez."""
+    for stored in {"ikinci": 5, "ilk": 5}, {}:
+        s = Sim(known=lambda t0, lat, lon, named: next((x for x in stored.items() if x[0] not in named), None))
+        s.eng._measure = lambda ev: False
+        s.play([live(p) for p in PACKETS if p.t0 < T0 + 40], T0 + 36)
+        ev = s.eng.events[0]
+        ev.ml = (4.4, 0.2, 5)
+        for dt in 0, 5, 10:
+            s.eng._publish(ev, s.t + dt)
+        assert {(k, e["id"]) for _, k, e in s.log} == {("event", ev.id)} and ev.id in (stored or {ev.id})
+        if not stored:
+            stored[ev.id] = len(ev.members)
+            s.eng.events.remove(ev)
+            late = Event("", replace(ev.sol, t0=ev.sol.t0 + 1), ev.members[:-2], ev.q, s.t)
+            late.ml = ev.ml
+            s.eng.events.append(late)
+            s.eng._publish(late, s.t + 15)
+            assert {e["id"] for _, _, e in s.log} == {ev.id}
 
 
 def test_live_trace_of_a_station(streamed):

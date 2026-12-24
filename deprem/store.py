@@ -54,10 +54,10 @@ class Store:
         r = self._run("SELECT data FROM wave WHERE id=?", id)
         return r[0][0] if r else None
 
-    def known(self, t0, lat, lon):
-        """Aynı deprem daha önce kaydedilmiş mi: (kimlik, pik sayısı). Yeniden başlatınca ikinci kez yayımlanmasın."""
-        for id, a, b, n in self._run("SELECT id, lat, lon, npick FROM event WHERE t0 BETWEEN ? AND ?", t0 - 12, t0 + 12):
-            if geo.dist_az(lat, lon, a, b)[0] < 100:
+    def known(self, t0, lat, lon, skip=()):
+        """Aynı deprem daha önce kaydedilmiş mi: (kimlik, pik sayısı). Yeniden başlatınca ikinci kez yayımlanmasın. skip: bakılmayacak kimlikler."""
+        for id, a, b, n in self._run("SELECT id, lat, lon, npick FROM event WHERE t0 BETWEEN ? AND ? ORDER BY abs(t0-?)", t0 - 12, t0 + 12, t0):
+            if id not in skip and geo.dist_az(lat, lon, a, b)[0] < 100:
                 return id, n
         return None
 

@@ -1,7 +1,9 @@
 /* JavaScript motoru: arşivden istenecekler ve ilk yayım. Karşılıkları ve açıklamaları: tests/test_engine.py. Çalıştırma: node --test tests/motor */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { makeEvent } from "../../deprem/web/motor/engine.js";
 import { dist } from "../../deprem/web/motor/geo.js";
+import { Memory } from "../../deprem/web/motor/store.js";
 import { INV, Sim, live, load, motor, near, record, subset, vertical } from "./ortak.mjs";
 
 const T0 = 1797417938.7, LAT = 38.2825, LON = 38.797, FEED = load("elazig"), HERE = subset(FEED);
@@ -30,8 +32,55 @@ test("yataylar düşeyin gerisindeyken büyüklük P'den hesaplanır", () => {
 });
 
 test("yeniden başlatma, kayıtlı depremin daha yoksul bir kopyasını yayımlamaz", () => {
-  const e = new Sim(HERE, { known: () => ["eski", 15] }).play(FEED.map(r => live(r)), T0 + 45);
+  const e = new Sim(HERE, { known: (t0, lat, lon, named) => named.has("eski") ? null : ["eski", 15] }).play(FEED.map(r => live(r)), T0 + 45);
   assert.ok(e.length && e.every(x => x.id === "eski" && x.npick >= 15));
+});
+/* Büyüklüğü elle verilmiş, henüz yayımlanmamış deprem */
+function unnamed(store) {
+  const s = new Sim(HERE, { known: (...a) => store.known(...a) });
+  s.eng.measure = () => false;
+  s.play(FEED.filter(r => r.t0 < T0 + 40).map(r => live(r)), T0 + 36);
+  s.eng.events[0].ml = [4.4, 0.2, 5];
+  return s;
+}
+test("yeniden başlayan motorun ilk konumu yanlışsa, konum düzelince kayıtlı deprem tanınır: yeni kayıt silinir, eskisi sürer", () => {
+  /* Rodos, 24 Aralık 2026: ilk çözüm 110 km uzaktaydı, aynı deprem listede iki kez kaldı */
+  for (const [npick, after] of [[5, [["cancel"], ["event", "eski"]]], [99, [["cancel"]]]]) {               // kayıtlıdan yoksul çözüm eskisinin yerine geçmez
+    const s = unnamed(new Memory([{ id: "eski", t0: T0, lat: LAT, lon: LON, npick }])), [ev] = s.eng.events, right = ev.sol;
+    ev.sol = { ...right, lat: right.lat + 1.5, near: null };
+    s.eng.publish(ev, s.t);
+    const [[, kind, { id }]] = s.log;
+    assert.ok(kind === "event" && id !== "eski");
+    ev.sol = right;
+    for (const dt of [5, 10]) s.eng.publish(ev, s.t + dt);
+    assert.deepEqual(s.log.slice(1).map(l => [l[1], l[2].id]), after.map(([kind, name = id]) => [kind, name]));
+  }
+});
+/* Yayımladıkları kayda işlenen motor. publish(dt, taşı): depremi dt saniye sonra, enlemi kaydırılmış olarak yayımlar */
+function recorded(...events) {
+  const store = new Memory(events.map(([id, dt]) => ({ id, t0: T0 + dt, lat: LAT, lon: LON, npick: 5, mag: 3 }))), s = unnamed(store);
+  s.eng.notify = (kind, data) => { if (kind === "event") store.save(JSON.parse(JSON.stringify(data))); if (kind === "cancel") store.cancel(data.id); };
+  const [ev] = s.eng.events, second = dt => { const e = Object.assign(makeEvent({ ...ev.sol, t0: ev.sol.t0 + dt }, ev.members.slice(0, -2), ev.q, s.t), { ml: [4, 0.2, 5] }); s.eng.events.push(e); return e; };
+  const publish = (e, dt, shift = 0) => { e.sol = { ...e.sol, lat: e.sol.lat + shift, near: null }; s.eng.publish(e, s.t + dt); };
+  return { eng: s.eng, ev, second, publish, ids: () => store.recent(0).map(e => e.id).sort() };
+}
+test("arka arkaya iki gerçek deprem, ilki kapanınca da birbirine karışmaz", () => {
+  const { eng, ev, second, publish, ids } = recorded();
+  publish(ev, 0);
+  const next = second(8);
+  publish(next, 1); assert.equal(ids().length, 2);
+  eng.drop(ev); publish(next, 5, 0.05); assert.equal(ids().length, 2);
+});
+test("yeniden başlayan motor arka arkaya iki gerçek depremden yalnız birini bulursa öteki silinmez", () => {
+  const { ev, publish, ids } = recorded(["ilk", -8], ["ikinci", 0]);
+  for (const [dt, shift] of [[0, 0], [5, 0.05], [10, 0]]) publish(ev, dt, shift);
+  assert.equal(ev.id, "ikinci"); assert.deepEqual(ids(), ["ikinci", "ilk"]);
+});
+test("kapanmış depremin geç gelen pikleri onu ikinci kez listelemez", () => {
+  const { eng, ev, second, publish, ids } = recorded();
+  publish(ev, 0); eng.drop(ev);
+  publish(second(1), 5);
+  assert.deepEqual(ids(), [ev.id]);
 });
 
 test("deprem ilk yayımlandığı oluş zamanıyla adlandırılır", () => {

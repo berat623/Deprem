@@ -16,6 +16,8 @@ for (const [name, make] of [["bellek", () => new Memory()], ["SQLite", () => new
   assert.equal(s.recent(0)[0].place, "Yer (İl)"); assert.ok(!("stations" in s.recent(0)[0]));
   assert.deepEqual(s.get("b").stations, [1, 2, 3]); assert.equal(s.get("yok"), null);
   assert.deepEqual(s.known(NOW - 95, 38.5, 39), ["b", 12]); assert.equal(s.known(NOW - 95, 40, 39), null); assert.equal(s.known(NOW - 5, 38, 39), null);
+  assert.equal(s.known(NOW - 95, 38.5, 39, new Set(["b"])), null);              // bakılmayacak kimlik
+  s.save(quake("ikiz", NOW - 91, 2)); assert.deepEqual(s.known(NOW - 92, 38, 39), ["ikiz", 9]); s.cancel("ikiz");                 // arka arkaya iki depremden zamanca yakın olan
   await s.saveWaves("b", [{ key: "KO.A", x: [[1, 2]] }]);
   const w = s.waves("b");
   assert.deepEqual(w instanceof Uint8Array ? JSON.parse(await inflate(w)) : w, [{ key: "KO.A", x: [[1, 2]] }]); assert.equal(s.waves("c"), null);
@@ -29,6 +31,14 @@ test("önceki sürümün geniş özetleri yeniden açılışta yenilenir", () =>
   sql.exec("UPDATE event SET brief = ? WHERE id = ?", JSON.stringify({ id: "a", t0: NOW - 100, front: [[1], [2]], place: "Pütürge (Malatya)" }), "a");
   const [a] = new Store(sql, NOW).recent(0);
   assert.deepEqual([a.id, a.near, a.mag, "front" in a], ["a", "Söğütlü", 1.5, false]);
+});
+
+test("aynı depremin yeniden başlatmadan kalan ikinci kaydı açılışta silinir, gerçek ikiz deprem kalır", async () => {
+  const sql = db(), s = new Store(sql, NOW), rhodes = (id, t0, lon, npick = 17) => quake(id, t0, 2.4, { lat: 35.965, lon, npick });
+  s.save(rhodes("161719", NOW - 900.9, 28.35)); s.save(rhodes("161733", NOW - 900, 28.416)); await s.saveWaves("161719", [1]);
+  s.save(rhodes("artci", NOW - 892, 28.4)); s.save(rhodes("baska", NOW - 900, 30)); s.save(rhodes("yoksul", NOW - 899, 28.41, 9));
+  const again = new Store(sql, NOW);
+  assert.deepEqual(again.recent(0).map(e => e.id).sort(), ["161733", "artci", "baska"]); assert.equal(again.waves("161719"), null);
 });
 
 test("yeniden açılışta kayıtlar durur; küçük depremlerin eski dalga çizimleri silinir", async () => {

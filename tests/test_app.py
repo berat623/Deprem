@@ -37,6 +37,9 @@ def test_store_recognises_the_same_earthquake_after_restart(store):
     store.save(EV)
     assert store.known(EV["t0"] + 2, 38.4, 38.9) == (EV["id"], 23)
     assert store.known(EV["t0"] + 60, 38.4, 38.9) is None and store.known(EV["t0"], 40.5, 30.0) is None
+    assert store.known(EV["t0"] + 2, 38.4, 38.9, {EV["id"]}) is None              # bakılmayacak kimlik
+    store.save(EV | {"id": "ikiz", "t0": EV["t0"] + 8, "npick": 7})
+    assert store.known(EV["t0"] + 7, 38.4, 38.9) == ("ikiz", 7)                    # arka arkaya iki depremden zamanca yakın olan
 
 
 async def test_list_and_detail(client, store):

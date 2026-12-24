@@ -70,7 +70,7 @@ class Event:
 
 
 class Engine:
-    def __init__(self, inv, clock=time.time, notify=lambda kind, data: None, known=lambda t0, lat, lon: None):
+    def __init__(self, inv, clock=time.time, notify=lambda kind, data: None, known=lambda t0, lat, lon, named: None):
         self.inv, self.clock, self.notify, self.known = inv, clock, notify, known
         self.waves, self.picker, self.tab = Waves(inv), Picker(), table()
         self.assoc = Associator(inv, self.tab, stations.delays())
@@ -81,6 +81,7 @@ class Engine:
         self.picks = collections.defaultdict(list)
         self.events, self.polar, self.swept = [], {}, 0.0
         self.far = Event("", None, [], 0.0, 0.0)        # uzak depremlerin dalgasına ait piklerin sahibi
+        self.named = set()                              # bu çalıştırmada verilen kimlikler
         self.doubts, self.asked = [], {}                # şüpheliler: (oluş zamanı, enlem, boylam, sorulacak istasyonlar, kalite); arşiv → son soru anı
 
     def add(self, packet):
@@ -527,15 +528,29 @@ class Engine:
 
     # ---- yayın ---------------------------------------------------------------------------------------------------
 
+    def _name(self, ev):
+        """Depreme kimlik verir; motor yeniden başlayınca kayıtlı deprem eski kimliğiyle sürer.
+        İlk konum yanlışsa kayıtlı deprem ancak konum düzelince tanınır: o zaman yeni kayıt silinir."""
+        if ev.floor:                                    # kayıtlı bir depremi sürdürüyor
+            return
+        s = ev.sol
+        old = self.known(s.t0, s.lat, s.lon, self.named if ev.id else {e.id for e in self.events})
+        if ev.id and not old:
+            return
+        if ev.shown:
+            self.notify("cancel", {"id": ev.id})
+            ev.shown, ev.drawn = None, 0.0
+        ev.id, ev.floor = old or (time.strftime("%Y%m%d%H%M%S", time.gmtime(s.t0)), 0)
+        while any(e is not ev and e.id == ev.id for e in self.events):
+            ev.id += "b"
+        self.named.add(ev.id)
+
     def _publish(self, ev, now):
         s, (mag, kind, _, _) = ev.sol, ev.mag
         a, b, c, d = config.REGION
         if mag is None or not (a <= s.lat <= b and c <= s.lon <= d) or not ev.shown and not self._felt(ev):
             return
-        if not ev.id:
-            ev.id, ev.floor = self.known(s.t0, s.lat, s.lon) or (time.strftime("%Y%m%d%H%M%S", time.gmtime(s.t0)), 0)
-            while any(e is not ev and e.id == ev.id for e in self.events):
-                ev.id += "b"
+        self._name(ev)
         if len(ev.members) < ev.floor:
             return
         if now - ev.drawn > (12 if now - ev.born < 180 else 90):

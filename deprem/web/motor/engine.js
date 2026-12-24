@@ -49,6 +49,7 @@ export class Engine {
     this.picks = new Map(); this.fresh = new Map();                             // istasyon → pikler; 2 dakikalık dilim → ilişkilendirilmeyi bekleyen yeni pikler
     this.events = []; this.polar = new Map(); this.swept = this.tied = this.tidied = 0; this.task = null; this.serial = 0; this.windows = 0;
     this.farEvent = makeEvent(null, [], 0, 0);                                  // uzak depremlerin dalgasına ait piklerin sahibi
+    this.named = new Set();                                                     // bu çalıştırmada verilen kimlikler
     this.doubts = []; this.asked = {};                                          // şüpheliler: { sol, keys: sorulacak istasyonlar, q, born }; arşiv → son soru anı
   }
 
@@ -526,13 +527,21 @@ export class Engine {
 
   /* ---- yayın ---- */
 
+  /* Depreme kimlik verir; motor yeniden başlayınca kayıtlı deprem eski kimliğiyle sürer. İlk konum yanlışsa kayıtlı deprem ancak konum düzelince tanınır: o zaman yeni kayıt silinir */
+  name(ev) {
+    if (ev.floor) return;                                                       // kayıtlı bir depremi sürdürüyor
+    const { t0, lat, lon } = ev.sol, old = this.known(t0, lat, lon, ev.id ? this.named : new Set(this.events.map(e => e.id)));
+    if (ev.id && !old) return;
+    if (ev.shown) { this.notify("cancel", { id: ev.id }); ev.shown = null; ev.drawn = 0; }
+    [ev.id, ev.floor] = old ?? [stamp(t0).replace(/\D/g, "").slice(0, 14), 0];
+    while (this.events.some(e => e !== ev && e.id === ev.id)) ev.id += "b";
+    this.named.add(ev.id);
+  }
+
   publish(ev, now) {
     const s = ev.sol, [mag, kind] = magOf(ev), [a, b, c, d] = config.region;
     if (mag === null || !(a <= s.lat && s.lat <= b && c <= s.lon && s.lon <= d) || !ev.shown && !this.felt(ev)) return;
-    if (!ev.id) {
-      [ev.id, ev.floor] = this.known(s.t0, s.lat, s.lon) ?? [stamp(s.t0).replace(/\D/g, "").slice(0, 14), 0];
-      while (this.events.some(e => e !== ev && e.id === ev.id)) ev.id += "b";
-    }
+    this.name(ev);
     if (ev.members.length < ev.floor) return;
     if (now - ev.drawn > (now - ev.born < 180 ? 12 : 90)) { ev.drawn = now; const data = this.snapshot(ev); if (data) this.notify("waves", { id: ev.id, data }); }
     const best = ev.mt ?? ev.fm, shown = JSON.stringify([round(s.lat, 2), round(s.lon, 2), round(s.depth), round(mag, 1), kind, ev.members.length, [...ev.sta.values()].reduce((n, r) => n + (r.ml !== null) + ("pga" in r), 0), best && ints(best.plane1)]);

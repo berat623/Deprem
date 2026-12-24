@@ -18,6 +18,9 @@ export class Memory {
   get(id) { return this.full.get(id) ?? null; }
   saveWaves(id, data) { this.plots.set(id, data); }
   waves(id) { return this.plots.get(id) ?? null; }
-  /* Aynı deprem daha önce kaydedilmiş mi: [kimlik, pik sayısı]. Yeniden başlatınca ikinci kez yayımlanmasın */
-  known(t0, lat, lon) { const e = [...this.list.values()].find(e => Math.abs(e.t0 - t0) < 12 && dist(lat, lon, e.lat, e.lon) < 100); return e ? [e.id, e.npick] : null; }
+  /* Aynı deprem daha önce kaydedilmiş mi: [kimlik, pik sayısı]. Yeniden başlatınca ikinci kez yayımlanmasın. skip: bakılmayacak kimlikler */
+  known(t0, lat, lon, skip) {
+    const off = e => Math.abs(e.t0 - t0), [e] = [...this.list.values()].filter(e => !skip?.has(e.id) && off(e) < 12 && dist(lat, lon, e.lat, e.lon) < 100).sort((a, b) => off(a) - off(b));
+    return e ? [e.id, e.npick] : null;
+  }
 }
