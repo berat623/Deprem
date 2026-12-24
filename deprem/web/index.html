@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: https://raw.githubusercontent.com https://ntfy.sh">
 <meta name="description" content="Türkiye ve yakın çevresindeki son depremler. Ham sismograf kayıtlarından, olduğu anda, kendiliğinden çözülür.">
-<meta name="theme-color" content="#fffff2">
+<meta name="theme-color" content="#f4ecd8">
 <title>Canlı Deprem</title>
 <link rel="icon" href="static/icon.svg" type="image/svg+xml">
 <link rel="preload" href="static/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -19,7 +19,7 @@
 @font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url("static/poppins-600-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
 @font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url("static/poppins-600.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2212; }
 /* yazı ve boşluklar ekranın genişliğiyle kendiliğinden büyüyüp küçülür */
-:root { --paper: #fffff2; --ink: #17170f; --dim: #5f5d4c; --rule: #e3dfc9; --hover: #f5f2d8; --red: #b3201a; --blue: #1d4f91; font: clamp(14px, 13px + .13vw, 16px)/1.5 Poppins, "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+:root { --paper: #f4ecd8; --ink: #33241a; --dim: #6b5741; --rule: #dccdb0; --hover: #eadfc4; --red: #a5281c; --blue: #2b5480; font: clamp(14px, 13px + .13vw, 16px)/1.5 Poppins, "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
 body { max-width: 1200px; margin: 0 auto; padding: clamp(12px, 2vw, 24px) clamp(12px, 2.6vw, 30px) 36px; background: var(--paper); color: var(--ink); }
@@ -31,7 +31,7 @@ b { font-weight: 600; }
 /* başlık: iki yanında sismograf çizgisi */
 header { text-align: center; color: var(--dim); font-size: .93rem; }
 h1 { display: flex; align-items: center; gap: clamp(10px, 2vw, 22px); margin-bottom: 2px; color: var(--ink); font-size: clamp(1.35rem, 1rem + 1.5vw, 1.95rem); font-weight: 600; line-height: 1.3; white-space: nowrap; }
-h1::before, h1::after { content: ""; flex: 1; height: 1.3em; background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 74 36"><path d="M0 18l4-3 4 6 4-8 4 12 4-20 4 27 4-29 4 24 4-16 4 11 4-7 4 5 4-3 4 1H74" fill="none" stroke="%235f5d4c" stroke-width="1.7" stroke-linejoin="round"/></svg>') no-repeat right / auto 100%, linear-gradient(var(--dim), var(--dim)) no-repeat left / calc(100% - 2.67em) 1px; }
+h1::before, h1::after { content: ""; flex: 1; height: 1.3em; background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 74 36"><path d="M0 18l4-3 4 6 4-8 4 12 4-20 4 27 4-29 4 24 4-16 4 11 4-7 4 5 4-3 4 1H74" fill="none" stroke="%236b5741" stroke-width="1.7" stroke-linejoin="round"/></svg>') no-repeat right / auto 100%, linear-gradient(var(--dim), var(--dim)) no-repeat left / calc(100% - 2.67em) 1px; }
 h1::after { transform: scaleX(-1); }
 h1 a { color: inherit; text-decoration: none; }
 .top { text-align: right; margin: 6px 0 4px; font-size: 1rem; }
@@ -55,6 +55,7 @@ td { border-bottom: 1px solid var(--rule); }
 .m4 { color: var(--red); }
 #list tr.m5, #list tr.m5:hover { background: var(--red); color: #fff; }
 abbr { text-decoration: none; }
+sup { line-height: 0; }
 
 /* ayrıntı ve harita */
 #more h2 { font-size: clamp(1.2rem, 1rem + .8vw, 1.55rem); font-weight: 600; line-height: 1.3; margin: 8px 0 2px; text-wrap: balance; }
@@ -69,12 +70,14 @@ abbr { text-decoration: none; }
 .facts dt::after { content: ":"; }
 .facts dd { padding-left: .8em; }
 section .facts, section table { max-width: 640px; }
+section .facts + * { margin-top: 10px; }
 .scroll { overflow-x: auto; }
 .scroll table { white-space: nowrap; }
-.fault { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; }
-.fault > div { min-width: 0; }
-.fault .scroll + .scroll { margin-top: 12px; }
-.fault canvas { width: 160px; height: 160px; }
+.fault canvas { width: 240px; height: 240px; justify-self: center; }
+.fault > div { display: grid; gap: 14px; }
+.fault :is(table, dl) { width: 100%; max-width: none; table-layout: fixed; }
+.fault :is(th, td) { width: 22%; padding-inline: 0; text-align: right; white-space: normal; vertical-align: bottom; }
+.fault :is(th, td):first-child { width: 34%; text-align: left; }
 canvas { display: block; }
 .plot { position: relative; margin: 8px 0; }
 .plot canvas { width: 100%; }
@@ -87,11 +90,11 @@ summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 button { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--ink); border-radius: 4px; padding: 5px 1em; margin: 0 6px 6px 0; cursor: pointer; }
 button:hover { background: var(--hover); }
 button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
-.map { position: relative; height: clamp(300px, 46vh, 420px); overflow: hidden; border: 1px solid var(--ink); border-radius: 4px; background: #e9e7d5; touch-action: none; user-select: none; cursor: grab; }
+.map { position: relative; height: clamp(300px, 46vh, 420px); overflow: hidden; border: 1px solid var(--ink); border-radius: 4px; background: #e6dabf; touch-action: none; user-select: none; cursor: grab; }
 .map.big { height: max(380px, calc(100dvh - 190px)); }
 .map img, .map svg, .sheet { position: absolute; left: 0; top: 0; max-width: none; }
 .sheet { transform-origin: 0 0; }
-.map img { width: 256px; height: 256px; pointer-events: none; filter: saturate(.55); }
+.map img { width: 256px; height: 256px; pointer-events: none; filter: sepia(.35) saturate(.75); }
 .map svg { z-index: 1; overflow: visible; width: 1px; height: 1px; font-size: 13px; font-weight: 600; }
 .map a circle { fill: currentColor; fill-opacity: .4; stroke: currentColor; stroke-width: 1.5; }
 .map a .m2 { color: var(--blue); }
@@ -118,8 +121,6 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
   #list tr[data-id] td b { display: block; font-size: 1.55rem; text-align: left; }
   #list tr[data-id] td:nth-child(7) { grid-area: 1 / 2 / 2 / 7; width: auto; font-size: 1rem; font-weight: 600; }
   #list tr[data-id] td:nth-child(8)::after { content: " ist."; }
-  .fault th { white-space: normal; vertical-align: bottom; }
-  .fault :is(th, td) { padding-left: 0; }
 }
 </style>
 <script type="module" src="static/app.js"></script>

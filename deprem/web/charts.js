@@ -1,6 +1,6 @@
 /* Çizimler: odak mekanizması topu, derinlik eğrisi, dalga uyumu, kayıt kesiti */
 export const P = "#2a6fc4", SW = "#d9541e";
-const INK = "#17170f", MUTED = "#5f5d4c", GRID = "#dedac3", TRACE = "#45443a", FONT = "Poppins, 'Segoe UI', sans-serif", RAD = Math.PI / 180;
+const INK = "#33241a", MUTED = "#6b5741", GRID = "#dccdb0", FONT = "Poppins, 'Segoe UI', sans-serif", RAD = Math.PI / 180;
 
 function canvas(w, h, draw) {
   const c = document.createElement("canvas"), k = devicePixelRatio || 1, g = c.getContext("2d");
@@ -30,7 +30,16 @@ function plot(c, tipAt) {
 const line = (g, color, width, pts) => { g.strokeStyle = color; g.lineWidth = width; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
 const step = (range, n) => [1, 2, 5, 10, 20, 50, 100, 200].find(s => range / s <= n) ?? 500;
 
-/* Alt yarımküre, eşit alan izdüşümü. m = [Mxx, Myy, Mzz, Mxy, Mxz, Myz], x kuzey, y doğu, z aşağı. */
+/* Alt yarımküre, eşit alan izdüşümü: azimut ve dalım (radyan) → [x, y] */
+const at = (az, down, size) => { const r = Math.sqrt(1 - Math.sin(down)) * (size / 2 - 3); return [size / 2 + r * Math.sin(az), size / 2 - r * Math.cos(az)]; };
+/* Fay düzleminin çizgisi */
+export const arc = ([s, d], size) => [...Array(91)].map((_, i) => {
+  const t = i * 2 * RAD, S = s * RAD, D = d * RAD, x = Math.cos(t) * Math.cos(S) - Math.sin(t) * Math.cos(D) * Math.sin(S), y = Math.cos(t) * Math.sin(S) + Math.sin(t) * Math.cos(D) * Math.cos(S);
+  return at(Math.atan2(y, x), Math.asin(Math.min(1, Math.max(0, Math.sin(t) * Math.sin(D)))), size);
+});
+/* P ve T harfinin ortası: yatay eksen çemberin üstüne düşer, harf kesilmesin diye biraz içeri yazılır */
+export const letter = ([az, down], size) => at(az * RAD, Math.max(17, down) * RAD, size);
+/* m = [Mxx, Myy, Mzz, Mxy, Mxz, Myz], x kuzey, y doğu, z aşağı */
 export function ball({ m, planes, axes, style }, size) {
   const c = document.createElement("canvas"), g = c.getContext("2d"), R = size / 2 - 3, o = size / 2, [xx, yy, zz, xy, xz, yz] = m;
   c.width = c.height = size;
@@ -42,17 +51,13 @@ export function ball({ m, planes, axes, style }, size) {
     if (r2 > 1) continue;
     const s = Math.sqrt(2 - r2), X = n * s, Y = e * s, Z = 1 - r2;           // eşit alan: sin i = r√(2−r²), cos i = 1−r²
     const a = xx * X * X + yy * Y * Y + zz * Z * Z + 2 * (xy * X * Y + xz * X * Z + yz * Y * Z), k = 4 * (j * size + i);
-    img.data.set(a > 0 ? [156, 152, 131, 255] : [255, 255, 242, 255], k);
+    img.data.set(a > 0 ? [184, 158, 118, 255] : [255, 250, 238, 255], k);
   }
   g.putImageData(img, 0, 0);
-  const at = (az, down) => { const r = Math.sqrt(1 - Math.sin(down)) * R; return [o + r * Math.sin(az), o - r * Math.cos(az)]; };
-  for (const [s, d] of planes) line(g, INK, 2.5, [...Array(91)].map((_, i) => {
-    const t = i * 2 * RAD, S = s * RAD, D = d * RAD, x = Math.cos(t) * Math.cos(S) - Math.sin(t) * Math.cos(D) * Math.sin(S), y = Math.cos(t) * Math.sin(S) + Math.sin(t) * Math.cos(D) * Math.cos(S);
-    return at(Math.atan2(y, x), Math.asin(Math.min(1, Math.max(0, Math.sin(t) * Math.sin(D)))));
-  }));
+  for (const p of planes) line(g, INK, 2.5, arc(p, size));
   g.lineWidth = 3; g.strokeStyle = INK; g.beginPath(); g.arc(o, o, R, 0, 7); g.stroke();
   g.font = `600 ${size / 10}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = INK;
-  for (const k of "PT") g.fillText(k, ...at(axes[k][0] * RAD, axes[k][1] * RAD));
+  for (const k of "PT") { const [x, y] = letter(axes[k], size), b = g.measureText(k); g.fillText(k, x, y + (b.actualBoundingBoxAscent - b.actualBoundingBoxDescent) / 2); }
   return c;
 }
 
@@ -81,7 +86,7 @@ export function fits(list, w) {
       line(g, GRID, 1, [[0, y - H / 2], [w, y - H / 2]]);
       g.textAlign = "left"; g.fillStyle = INK; g.fillText(s.key, 8, y - 15);
       g.fillStyle = MUTED; g.fillText(`${s.d} km, ${s.az}°`, 8, y + 1); g.fillText(`uyum %${s.vr}`, 8, y + 17);
-      for (let c = 0; c < 3; c++) for (const [d, color, k] of [[s.data[c], TRACE, 1.6], [s.syn[c], SW, 1.6]])
+      for (let c = 0; c < 3; c++) for (const [d, color, k] of [[s.data[c], INK, 1.6], [s.syn[c], SW, 1.6]])
         line(g, color, k, d.map((v, i) => [l + cw * c + 4 + (cw - 10) * i / (d.length - 1), y - Math.max(-1.25, Math.min(1.25, v / 100)) * H * .38]));
     });
   }), (x, y) => { const s = list[Math.floor((y - 22) / H)]; return s && x > l ? `${s.key}: ${Math.round((x - l) % cw / cw * s.data[0].length)}. sn` : ""; });
@@ -99,7 +104,7 @@ export function section(waves, { t0 }, comp, w) {
       g.fillStyle = MUTED; g.fillText(`${Math.round(r.d)} km`, 8, y + 9);
       if (d) {
         g.lineJoin = "round";
-        line(g, TRACE, .9, d.map((v, k) => [x(r.t + k / r.sps - t0), y - v / 999 * H * .46]));
+        line(g, INK, .9, d.map((v, k) => [x(r.t + k / r.sps - t0), y - v / 999 * H * .46]));
       } else { g.fillText("bu bileşen yok", l + 8, y); }
       for (const [t, color] of [[r.p, P], [r.s, SW]]) if (t) line(g, color, 2.5, [[x(t - t0), y - H * .45], [x(t - t0), y + H * .45]]);
     });

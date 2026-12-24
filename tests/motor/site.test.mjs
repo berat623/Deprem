@@ -4,8 +4,10 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { num, place, size, when } from "../../deprem/web/app.js";
+import { arc, letter } from "../../deprem/web/charts.js";
 import { mechanism } from "../../deprem/web/detail.js";
 import { closer, fit, locate, project, tiles } from "../../deprem/web/map.js";
+import { axes, plunge, tensor } from "../../deprem/web/motor/mechanism.js";
 
 const WEB = new URL("../../deprem/web/", import.meta.url), read = name => fs.readFileSync(new URL(name, WEB), "utf8");
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a}, beklenen ${b} ± ${tol}`);
@@ -28,6 +30,13 @@ test("kullanılmayan dosya kalmaz: her dosyaya sayfadan ulaşılır", () => {
   const text = ["index.html", ...fs.readdirSync(WEB).filter(f => f.endsWith(".js"))].map(read).join("\n");
   for (const f of fs.readdirSync(WEB)) if (f !== "index.html") assert.ok(f === "motor" || text.includes(f), f);
 });
+test("renkler: zemin sepyadır, bütün yazılar zeminde ve satırın üstüne gelince rahat okunur", () => {
+  const page = read("index.html"), tone = Object.fromEntries([...page.matchAll(/--(\w+): (#[0-9a-f]{6});/g)].map(([, name, hex]) => [name, hex])), rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const light = hex => rgb(hex).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0), contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  const [r, g, b] = rgb(tone.paper); assert.ok(r > g && g > b && r - b >= 24 && light(tone.paper) > .75, tone.paper);
+  for (const text of ["ink", "dim", "red", "blue"]) for (const under of ["paper", "hover"]) assert.ok(contrast(tone[text], tone[under]) >= 4.5, `${text} ${under}: ${contrast(tone[text], tone[under]).toFixed(2)}`);
+  assert.equal(page.match(/theme-color" content="([^"]+)"/)[1], tone.paper); assert.ok(page.includes(`stroke="%23${tone.dim.slice(1)}"`), "başlıktaki sismograf çizgisi");
+});
 
 test("yazılar: saat Türkiye saatidir, sayılar noktayla ve sabit basamakla yazılır", () => {
   assert.deepEqual(when(Date.UTC(2026, 11, 23, 22, 41, 30) / 1000 + 0.4), ["24.12.2026", "01:41:30"]);
@@ -45,6 +54,15 @@ test("yazılar: satırın vurgusu yazılan büyüklüğe göredir", () => {
 test("ayrıntı: tek fay çözümü gösterilir; motorun büyüklükte güvenmediği moment tensörü öne geçmez, zayıf çözüm hiç yazılmaz", () => {
   const mt = { kind: "mt", quality: "C" }, fm = { kind: "fm", quality: "C" }, kinds = (magtype, ...mech) => mechanism({ magtype, mech })?.kind;
   assert.deepEqual([kinds("ML", mt, fm), kinds("Mw", mt, fm), kinds("ML", mt), kinds("Mw", mt, { ...fm, quality: "D" }), kinds("ML")], ["fm", "mt", "mt", "mt", undefined]);
+});
+test("ayrıntı: P ve T harfleri hangi depremde olursa olsun çemberin içinde kalır, fay çizgilerine değmez", () => {
+  /* harfin kutusu yazı boyunun en çok 0,59 × 0,72'sidir: Poppins, Segoe UI ve sans-serif tarayıcıda ölçüldü */
+  const size = 400, wide = .295 * size / 10, high = .36 * size / 10, room = size * .015, corner = ([x, y]) => Math.hypot(Math.abs(x - size / 2) + wide, Math.abs(y - size / 2) + high);
+  for (let az = 0; az <= 360; az += 5) for (let down = 0; down <= 90; down += 2) assert.ok(corner(letter([az, down], size)) + room <= size / 2 - 3, `azimut ${az}°, dalım ${down}°`);
+  for (let strike = 0; strike < 360; strike += 24) for (let dip = 5; dip <= 90; dip += 17) for (let rake = -180; rake < 180; rake += 24) {
+    const { p, t } = axes(tensor(strike, dip, rake));
+    for (const v of [p, t]) { const [x, y] = letter(plunge(v), size); for (const [i, j] of arc([strike, dip], size)) assert.ok(Math.abs(i - x) > wide || Math.abs(j - y) > high, `${strike}/${dip}/${rake}`); }
+  }
 });
 
 test("harita: konum piksele çevrilip geri alınır, bilinen döşeme doğru bulunur", () => {

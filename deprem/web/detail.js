@@ -19,12 +19,12 @@ const key = (color, text) => h("span", {}, h("i", { style: `--c: ${color}` }), t
 const overlay = v => (xy, px) => {
   const [cx, cy] = xy(v.lat, v.lon), rings = Object.entries(v.intensity.radii).map(([level, r]) => [level, px(r, v.lat)]), star = [...Array(10)].map((_, i) => { const r = i % 2 ? 5 : 13, a = i * 36 * RAD; return `${cx + r * Math.sin(a)},${cy - r * Math.cos(a)}`; });
   return [
-    v.stations.filter(s => s.p || s.s).map(s => { const [x, y] = xy(s.lat, s.lon); return [svg("line", { x1: cx, y1: cy, x2: x, y2: y, stroke: "#17170f", "stroke-opacity": .16 }),
-      svg("path", { d: `M${x} ${y - 6}l6 10h-12z`, fill: "#17170f", stroke: "#fffff2" }, svg("title", {}, `${s.key}, ${num(s.d, 0)} km`))]; }).flat(),
-    rings.map(([, r]) => svg("circle", { cx, cy, r, fill: "none", stroke: "#b3201a", "stroke-width": 1.5, "stroke-dasharray": "5 5" })),
-    rings.filter(([, r]) => r > 26).map(([level, r]) => svg("text", { x: cx, y: cy - r + 4, "text-anchor": "middle", fill: "#b3201a", stroke: "#fffff2", "stroke-width": 4, "paint-order": "stroke" }, ROMAN[level])),
-    svg("ellipse", { cx, cy, rx: px(v.smin, v.lat), ry: px(v.smaj, v.lat), transform: `rotate(${v.saz} ${cx} ${cy})`, fill: "#b3201a", "fill-opacity": .14, stroke: "#b3201a" }),
-    svg("polygon", { points: star.join(" "), fill: "#b3201a", stroke: "#fffff2", "stroke-width": 1.5 }),
+    v.stations.filter(s => s.p || s.s).map(s => { const [x, y] = xy(s.lat, s.lon); return [svg("line", { x1: cx, y1: cy, x2: x, y2: y, stroke: "var(--ink)", "stroke-opacity": .16 }),
+      svg("path", { d: `M${x} ${y - 6}l6 10h-12z`, fill: "var(--ink)", stroke: "var(--paper)" }, svg("title", {}, `${s.key}, ${num(s.d, 0)} km`))]; }).flat(),
+    rings.map(([, r]) => svg("circle", { cx, cy, r, fill: "none", stroke: "var(--red)", "stroke-width": 1.5, "stroke-dasharray": "5 5" })),
+    rings.filter(([, r]) => r > 26).map(([level, r]) => svg("text", { x: cx, y: cy - r + 4, "text-anchor": "middle", fill: "var(--red)", stroke: "var(--paper)", "stroke-width": 4, "paint-order": "stroke" }, ROMAN[level])),
+    svg("ellipse", { cx, cy, rx: px(v.smin, v.lat), ry: px(v.smaj, v.lat), transform: `rotate(${v.saz} ${cx} ${cy})`, fill: "var(--red)", "fill-opacity": .14, stroke: "var(--red)" }),
+    svg("polygon", { points: star.join(" "), fill: "var(--red)", stroke: "var(--paper)", "stroke-width": 1.5 }),
   ].flat();
 };
 /* Merkezin çevresinde r km'lik görünüm */
@@ -49,12 +49,13 @@ function summary(v) {
 /* Gösterilen tek fay düzlemi çözümü: küçük depremde kaba moment tensörü gürültüden etkilenir, motor onu büyüklükte de kullanmaz */
 export const mechanism = v => { const rank = m => m.kind === "fm" ? 1 : v.magtype === "Mw" ? 0 : 2; return v.mech.filter(m => m.quality !== "D").sort((a, b) => rank(a) - rank(b))[0]; };
 function fault(v, w, fold) {
-  const m = mechanism(v), side = rake => Math.abs(Math.abs(rake) - 90) < 22.5 ? "–" : Math.abs(rake) < 90 ? "sol" : "sağ";
-  return m ? part(`Fay düzlemi: ${m.style}`, h("div", { class: "fault" }, ball(m, 300), h("div", {},
-    table(["Düzlem", "Doğrultu (strike)", "Eğim (dip)", "Kayma (rake)", "Yanal yön"], m.planes.map((p, i) => [`${i + 1}`, `${p[0]}°`, `${p[1]}°`, `${p[2]}°`, side(p[2])])),
-    table(["Eksen", "Azimut", "Dalım"], [["P", "Basınç (P)"], ["T", "Gerilme (T)"], ["B", "Nötr (B)"]].map(([k, name]) => [name, ...m.axes[k].map(x => `${x}°`)])))),
-    m.kind === "mt" && [facts([["Moment büyüklüğü", h("b", {}, `Mw ${num(m.mw, 2)}`), `, M₀ ${(10 ** (1.5 * m.mw + 9.1)).toExponential(2).replace("e+", " × 10^")} N·m`], ["Merkez derinliği", `${num(m.depth, 0)} km`], ["Çift kuvvet payı", `%${m.dc}`], ["Dalga uyumu", `%${m.vr}, ${m.fits.length} istasyon, ${m.gap}° açıklık`]]),
-      fold("uyum", "Hesaplanan ve kaydedilen dalgalar", () => [h("p", { class: "keys" }, key("#45443a", "Kayıt"), key(SW, "Hesaplanan")), fits(m.fits, w), note("Derinliğe göre uyum:"), depthCurve(m, w)])]) : "";
+  const m = mechanism(v), side = rake => /atımlı|yanal/.test(m.style) ? ` (${Math.abs(rake) < 90 ? "sol" : "sağ"} yanal)` : "", deg = x => `${x}°`, [m0, ten] = m?.mw ? (10 ** (1.5 * m.mw + 9.1)).toExponential(2).split("e+") : [];
+  /* İki çizelgenin sütunları aynı hizadadır, bu yüzden eksenlerin son sütunu boştur */
+  return m ? part(`Fay düzlemi: ${m.style}`, h("div", { class: "two fault" }, ball(m, 480), h("div", {},
+    table(["Düzlem", "Doğrultu (strike)", "Eğim (dip)", "Kayma (rake)"], m.planes.map((p, i) => [`${i + 1}${side(p[2])}`, ...p.map(deg)])),
+    table(["Eksen", "Azimut", "Dalım", ""], [["P", "Basınç (P)"], ["T", "Gerilme (T)"], ["B", "Nötr (B)"]].map(([k, name]) => [name, ...m.axes[k].map(deg), ""])),
+    m.kind === "mt" && facts([["Moment büyüklüğü", h("b", {}, `Mw ${num(m.mw, 2)}`), `, M₀ ${m0} × 10`, h("sup", {}, ten), " N·m"], ["Merkez derinliği", `${num(m.depth, 0)} km`], ["Çift kuvvet payı", `%${m.dc}`], ["Dalga uyumu", `%${m.vr}, ${m.fits.length} istasyon, ${m.gap}° açıklık`]]))),
+    m.kind === "mt" && fold("uyum", "Hesaplanan ve kaydedilen dalgalar", () => [h("p", { class: "keys" }, key("var(--ink)", "Kayıt"), key(SW, "Hesaplanan")), fits(m.fits, w), note("Derinliğe göre uyum:"), depthCurve(m, w)])) : "";
 }
 function shaking({ intensity: I }) {
   return part("Şiddet (tahmin)", facts([["Merkezde", h("b", {}, I.roman), `, ${FELT[step(I.max)]}`], I.radii[3] && ["Hissedilen alan", `yaklaşık ${I.radii[3]} km yarıçap (III ve üzeri)`]]),
