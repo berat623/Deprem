@@ -13,10 +13,10 @@ for (let last = "";;) {
 }
 const got = {}, ws = new WebSocket(`${base.replace("http", "ws")}/ws`);
 await new Promise((yes, no) => { ws.onmessage = m => { const d = JSON.parse(m.data); got[d.type] ??= d; if (got.hello && got.status) yes(); }; ws.onerror = () => no(new Error("WebSocket açılamadı")); setTimeout(no, 30000, new Error("ileti gelmedi")); });
-const { ages, clients } = (await ask("healthz")).body, live = Object.keys(ages).find(k => ages[k] < 60), list = await ask("api/events");
+const { ages, clients } = (await ask("healthz")).body, live = Object.keys(ages).filter(k => ages[k] < 60), list = await ask("api/events");
 assert.ok(got.hello.events.length <= 500 && got.hello.tiles && clients >= 1);
 let trace;
-for (let k = 0; k < 5 && !(trace?.body.x?.length > 100); k++) { if (k) await rest(10); trace = await ask(`api/trace/${live}`); }                                    // istasyon az önce bağlanmış olabilir
+for (let k = 0; k < 25 && !(trace?.body.x?.length > 100); k++) { if (k) await rest(2); trace = await ask(`api/trace/${live[k % live.length]}`); }                  // istasyonun kaydında açılıştan kalan boşluk olabilir: sıradakine bakılır
 assert.ok(trace.status === 200 && trace.cors === "*" && trace.body.x.length > 100, "istasyon izi");
 assert.equal(list.status, 200); assert.equal((await ask("api/events/yok")).status, 404); assert.equal((await ask("baska")).status, 404);
 for (const e of list.body.slice(0, 3)) { const full = await ask(`api/events/${e.id}`); assert.equal(full.body.id, e.id); const w = await ask(`api/events/${e.id}/waves`); console.log(`deprem ${e.id} M${e.mag} ${e.place} · dalga çizimi ${w.status === 200 ? w.body.length + " istasyon" : "yok"}`); }
