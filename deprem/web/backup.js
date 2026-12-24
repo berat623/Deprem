@@ -7,7 +7,7 @@ const mine = new Set(), waiting = new Map(), box = h("p");
 /* ---------- bu cihazda çalışan motor (motor/isci.js) ---------- */
 export function offer(trouble = "") {
   box.replaceChildren(brain ? "Motor bu cihazda çalışıyor; sayfa açık kaldıkça depremleri burada çözer. " : `${trouble || "Ana motora şu an ulaşılamıyor."} Motoru bu cihazda çalıştırabilirsiniz: canlı kayıtları doğrudan alır, saatte yaklaşık 160 MB veri kullanır. `,
-    h("button", { onclick: () => { if (brain) stop(); else start(); offer(); } }, brain ? "Durdur" : "Bu cihazda çalıştır"));
+    h("button", { onclick: () => { if (brain) { stop(); live("", "Motor bu cihazda durduruldu"); } else start(); offer(); } }, brain ? "Durdur" : "Bu cihazda çalıştır"));
   if (!box.isConnected) document.querySelector(".top").after(box);
 }
 export function stop() {
@@ -36,7 +36,7 @@ export function repo(name) {
   ask = S.ask = path => { const [, , id, waves] = path.split("/"), e = S.events.get(id); return e ? json(`${base}${waves ? "dalga" : "deprem"}/${id}-${Math.round(e.updated * 10)}.json`) : null; };
   function take(m) {
     if (!m || m.now <= (last?.now ?? 0)) return;
-    if (!last) { ON.hello(m); listen(m.bell); }
+    if (!last) { ON.hello({ ...m, now: Date.now() / 1000 }); listen(m.bell); }                                                  // dosyanın saati eski olabilir, sayfanın saati ona uymasın
     else {
       const ids = new Set(m.events.map(e => e.id));
       for (const id of [...S.events.keys()]) if (!ids.has(id) && !mine.has(id)) ON.cancel({ id });
@@ -58,9 +58,9 @@ export function repo(name) {
   }
   async function poll() {                                                       // zil kaçarsa diye; GitHub bu dosyayı 5 dakika önbellekte tutar
     take(await json(`${base}ozet.json`, { cache: "no-store" }));
-    const age = last && now() - last.now, on = last && age < 720 && last.status.live_age < 300;                             // motor en geç 5 dakikada bir bildirir
-    if (on) { stop(); live("on", `Motor çalışıyor · son bildirim ${Math.round(age / 60)} dk önce`); }
-    else { if (!S.local) live("bad", last ? `Motor şu an kapalı · son bildirim ${Math.round(age / 60)} dk önce` : "Veri alınamadı, yeniden deneniyor"); offer(); }
+    const age = last && now() - last.now, ago = age < 7200 ? `${Math.round(age / 60)} dk` : `${Math.round(age / 3600)} saat`, on = last && age < 720 && last.status.live_age < 300;                             // motor en geç 5 dakikada bir bildirir
+    if (on) { stop(); live("on", `Motor çalışıyor · son bildirim ${ago} önce`); }
+    else { if (!S.local) live("bad", last ? `Motor şu an kapalı · son bildirim ${ago} önce` : "Veri alınamadı, yeniden deneniyor"); offer(); }
     setTimeout(poll, last ? 60000 : 5000);
   }
   poll();

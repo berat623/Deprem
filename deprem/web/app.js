@@ -35,7 +35,7 @@ function row(e) {
     h("td", {}, e.nsta), h("td", {}, e.grade, h("span", {}, ` ${GRADE[e.grade]}`)));
 }
 function count() {
-  $("#count").textContent = `Türkiye ve yakın çevresindeki son ${S.events.size || ""} deprem`;
+  $("#count").textContent = `Türkiye ve yakın çevresindeki son ${S.events.size ? `${S.events.size} deprem` : "depremler"}`;
   if (!S.events.size) body.replaceChildren(h("tr", {}, h("td", { colspan: 9 }, "Son 7 günde çözülmüş deprem yok. İstasyonlar dinleniyor, yeni deprem kendiliğinden görünür.")));
 }
 function put(e) {
@@ -71,7 +71,7 @@ export const ON = {
   status(m) {
     beat = Date.now(); S.offset = m.now - beat / 1000;
     const late = !(m.live_age < 30);
-    live(late ? "" : "on", m.live_age == null ? "Bağlandı, veri bekleniyor" : `${late ? "Veri gecikiyor" : "Canlı"} · ${m.online} istasyon anlık, ${m.delayed - m.online} istasyon 5 dakika geriden · son veri ${Math.round(m.live_age)} sn önce`);
+    live(late ? "" : "on", m.live_age == null ? "Bağlandı, veri bekleniyor" : `${late ? "Veri gecikiyor" : "Canlı"} · ${m.online} istasyon anlık, ${m.delayed - m.online} istasyon 5 dakika geriden · son veri ${Math.max(0, Math.round(m.live_age))} sn önce`);
     for (const tr of body.querySelectorAll(".new")) if (!fresh(S.events.get(tr.dataset.id))) tr.classList.remove("new");
   },
 };
