@@ -10,7 +10,7 @@ const rest = s => new Promise(r => setTimeout(r, 1000 * s)), number = (q, name, 
 export class Service {
   /* open: SeedLink taşıyıcısı (seedlink.js), get: arşiv isteği (archive.js; yoksa arşiv taranmaz), send(ileti): açık sayfalara duyuru, clients(): açık sayfa sayısı */
   constructor({ store, send = () => {}, clients = () => 0, open, get = null, servers = SERVERS, clock = () => Date.now() / 1000, warn = console.warn, info = () => {}, ...parts }) {
-    Object.assign(this, { store, send, clients, open, servers, clock, warn, status: {}, stop: { on: false }, saving: null });
+    Object.assign(this, { store, send, clients, open, servers, clock, warn, status: {}, stop: { on: false }, saving: null, born: clock(), past: clock() - 365 * 86400 });
     this.engine = new Engine({ ...parts, clock, warn, info, notify: (kind, data) => this.publish(kind, data), known: (...a) => store.known(...a) });
     this.archives = get ? Object.entries(ARCHIVES).map(([name, cfg]) => new Archive(name, cfg, this.engine, { get, clock, warn })) : [];
   }
@@ -22,6 +22,15 @@ export class Service {
     this.send({ type: "event", event: brief(data) });
   }
   async settle() { await this.saving; }
+
+  /* Kayıtlı depremlerden öğrenir, her çağrıda birkaçından: açılışta motor beklemesin. Son yarım saattekiler henüz kapanmadı. → sürüyor mu */
+  recall() {
+    if (this.past === this.born) return false;
+    const past = this.store.between(this.past, this.born - 1800, 10);
+    for (const e of past) this.engine.learned.add(e);
+    this.past = past.at(-1)?.t0 ?? this.born;
+    return past.length > 0;
+  }
 
   hello() { return { type: "hello", now: this.clock(), events: this.store.recent(this.clock() - 7 * 86400).slice(0, 500), status: this.status, tiles: TILES }; }
 
@@ -56,7 +65,7 @@ export class Service {
     (async () => {
       while (!stop.on) {
         let busy = false;
-        try { busy = this.engine.step(); } catch (e) { warn(`motor adımı: ${e.stack}`); await rest(1); }        // tek bozuk veri bütün hizmeti durdurmasın
+        try { busy = this.engine.step(); this.recall(); } catch (e) { warn(`motor adımı: ${e.stack}`); await rest(1); }        // tek bozuk veri bütün hizmeti durdurmasın
         await rest(busy ? 0 : 0.2);
       }
     })();

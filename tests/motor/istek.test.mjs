@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeEvent } from "../../deprem/web/motor/engine.js";
 import { dist } from "../../deprem/web/motor/geo.js";
+import { SG, lookup } from "../../deprem/web/motor/ttimes.js";
 import { Memory } from "../../deprem/web/motor/store.js";
-import { INV, Sim, live, load, motor, near, record, subset, vertical } from "./ortak.mjs";
+import { INV, Sim, TABLE, live, load, motor, near, record, subset, vertical } from "./ortak.mjs";
 
 const T0 = 1797417938.7, LAT = 38.2825, LON = 38.797, FEED = load("elazig"), HERE = subset(FEED);
 const copy = ev => ({ ...ev, sta: new Map(ev.sta), sol: { ...ev.sol }, members: [...ev.members] });
@@ -24,6 +25,32 @@ test("ilk konum yanlışsa da depremi ilk gören istasyonlar istenir", () => {
   const ev = s.eng.events[0], first = ev.members.filter(p => !p.ph).sort((a, b) => a.t - b.t).slice(0, 4).map(p => p.key);
   ev.sol = { ...ev.sol, lat: ev.sol.lat + 3.5, near: null };
   assert.deepEqual(new Set(s.eng.wanted("koeri", T0 + 700)[0]), new Set(first));
+});
+
+test("belirgin, sahipsiz bir P'nin çevresindeki arşiv istasyonları dalga arşive düşer düşmez istenir, yakından uzağa", () => {
+  const eng = motor(INV, { clock: () => T0 + 320 }), p = eng.pickAt("KO.MLTY", 0, T0, 0.9, 12), far = k => dist(INV["KO.MLTY"].lat, INV["KO.MLTY"].lon, INV[k].lat, INV[k].lon);
+  eng.picksOf(p.key).push(p);
+  assert.deepEqual(eng.nearby("koeri", T0 + 3), []);
+  const keys = eng.nearby("koeri", T0 + 20), d = keys.map(far);
+  assert.ok(keys.length >= 3 && keys.length <= 6 && !keys.includes(p.key)); assert.ok(d.every((v, i) => v < 90 && v >= (d[i - 1] ?? 0)));
+  assert.ok(keys.every(k => INV[k].src === "koeri" && !("live" in INV[k])));
+  eng.end = k => k === keys[0] ? T0 + 40 : 0;                                   // kaydı alınmış
+  assert.ok(!eng.nearby("koeri", T0 + 20).includes(keys[0]));
+  for (const weak of [{ prob: 0.3 }, { snr: 2 }, { ev: eng.farEvent }, { t: T0 - 300 }]) { const old = { ...p }; Object.assign(p, weak); assert.deepEqual(eng.nearby("koeri", T0 + 20), [], JSON.stringify(Object.keys(weak))); Object.assign(p, old); }
+});
+test("canlı bulunan depremin çevresindeki arşiv istasyonları da sırayı beklemez", () => {
+  const eng = motor(INV, { clock: () => T0 + 320 });
+  eng.events.push(makeEvent({ lat: LAT, lon: LON, depth: 10, t0: T0 }, [], 2, T0 + 50));
+  const keys = eng.nearby("koeri", T0 + 16);
+  assert.ok(keys.length >= 3 && keys.length <= 8 && keys.every(k => dist(LAT, LON, INV[k].lat, INV[k].lon) < 75));             // P + 5 s
+  assert.deepEqual(eng.nearby("koeri", T0 + 900), []);
+});
+
+test("küçük depremin üç bileşeni, S dalgasının ölçüm penceresi arşive düşer düşmez istenir", () => {
+  const eng = motor(INV), ev = Object.assign(makeEvent({ lat: LAT, lon: LON, depth: 10, t0: T0 }, [], 2, T0), { ml: [2, 0.2, 5] }), at = dt => { ev.asked.clear(); return eng.wanted("koeri", T0 + 300 + dt); };
+  eng.events.push(ev);
+  const [keys] = at(200), far = Math.max(...keys.map(k => dist(LAT, LON, INV[k].lat, INV[k].lon))), full = lookup(TABLE, far, 10, SG) + 8 + 0.1 * far;
+  assert.ok(keys.length === 4 && far < 90, `${far}`); assert.equal(at(full), null); assert.ok(at(full + 5));
 });
 
 test("yataylar düşeyin gerisindeyken büyüklük P'den hesaplanır", () => {

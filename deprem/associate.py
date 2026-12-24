@@ -7,6 +7,7 @@ import numpy as np
 from numba import njit, prange
 
 from . import config, geo
+from .learn import Learner
 from .locate import _branch, locate
 from .ttimes import P, SG, XMAX, lookup
 
@@ -123,8 +124,8 @@ def _plane(x, y, t):
 
 
 class Associator:
-    def __init__(self, inv, tab, corr=None):
-        self.inv, self.tab, self.corr = inv, tab, corr or {}
+    def __init__(self, inv, tab, learned=None):
+        self.inv, self.tab, self.learned = inv, tab, learned or Learner(tab)
         self.keys = list(inv)
         self.idx = {k: i for i, k in enumerate(self.keys)}
         self.slat, self.slon = (np.array([inv[k][c] for k in self.keys], float) for c in ("lat", "lon"))
@@ -140,11 +141,15 @@ class Associator:
         self.near = np.argsort(self.dist, 1).astype(np.int16)
         self.doubts = []                                                         # kanıtı yetmeyen adaylar: [(çözüm, pikler, kalite)]; okuyan boşaltır
 
+    def _time(self, p, lat=None, lon=None):
+        """İstasyonun gecikmesi düşülmüş varış anı; yer verilirse oradaki bir deprem için."""
+        return p.t - self.learned.delay(p.key, p.ph, lat, lon)
+
     def residual(self, s, p):
         """(artık, uzaklık) – çözüm s'e göre pik p."""
         i = self.idx[p.key]
         d = geo.dist_az(s.lat, s.lon, self.slat[i], self.slon[i])[0]
-        return _branch(self.tab, d, s.depth, p.ph, p.t - self.corr.get((p.key, p.ph), 0.0) - s.t0)[0], d
+        return _branch(self.tab, d, s.depth, p.ph, self._time(p, s.lat, s.lon) - s.t0)[0], d
 
     def match(self, s, pool, base=1.0):
         """Çözüme uyan pikler: istasyon-faz başına en uygun olan."""
@@ -164,9 +169,14 @@ class Associator:
 
     def solve(self, members, start=None, depth=None):
         i = [self.idx[p.key] for p in members]
-        t = [p.t - self.corr.get((p.key, p.ph), 0.0) for p in members]
-        zmax = 200.0 if start is None or deep_zone(*start) else SHALLOW
-        return locate(self.slat[i], self.slon[i], [p.ph for p in members], t, self.tab, [0.3 + 0.7 * p.prob for p in members], start, depth, zmax)
+        t = [self._time(p, *start or ()) for p in members]
+        for _ in range(3):
+            zmax = 200.0 if start is None or deep_zone(*start) else SHALLOW
+            s = locate(self.slat[i], self.slon[i], [p.ph for p in members], t, self.tab, [0.3 + 0.7 * p.prob for p in members], start, depth, zmax, self.learned.pull)
+            start, old, t = (s.lat, s.lon), t, [self._time(p, s.lat, s.lon) for p in members]
+            if max(abs(a - b) for a, b in zip(t, old)) < 0.1:                    # yeni yerde gecikmeler başkaysa onlarla yinelenir
+                break
+        return s
 
     def _near(self, s, members, alive):
         """Depremi gören ya da o an çalışan istasyonlar, yakından uzağa: (sıra numaraları, uzaklıklar, yakınlık ölçeği)"""
@@ -262,7 +272,7 @@ class Associator:
 
     def _scan(self, picks, ref, up, new=None):
         si, ph = np.array([self.idx[p.key] for p in picks]), np.array([p.ph for p in picks])
-        t = np.array([p.t - self.corr.get((p.key, p.ph), 0.0) for p in picks]) - ref
+        t = np.array([self._time(p) for p in picks]) - ref
         return _search(self.dist, self.near, self.row, self.z, si, ph, t, np.array([p.prob * (1.0 if p.ph == 0 else 0.6) for p in picks]), np.array([new is None or id(p) in new for p in picks]), up, self.tab)
 
     def run(self, picks, alive, limit=8, fresh=None, tried=None):

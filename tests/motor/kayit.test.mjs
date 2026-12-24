@@ -21,6 +21,7 @@ for (const [name, make] of [["bellek", () => new Memory()], ["SQLite", () => new
   await s.saveWaves("b", [{ key: "KO.A", x: [[1, 2]] }]);
   const w = s.waves("b");
   assert.deepEqual(w instanceof Uint8Array ? JSON.parse(await inflate(w)) : w, [{ key: "KO.A", x: [[1, 2]] }]); assert.equal(s.waves("c"), null);
+  assert.deepEqual([s.between(0, NOW - 50, 5).map(e => [e.id, e.stations.length]), s.between(NOW - 9e5, NOW, 1).map(e => e.id)], [[["a", 3], ["b", 3]], ["b"]]);               // eskiden yeniye, uçlar dışarıda
   s.cancel("b");
   assert.equal(s.get("b"), null); assert.equal(s.waves("b"), null); assert.deepEqual(s.recent(0).map(e => e.id), ["c", "a"]);
 });

@@ -16,6 +16,8 @@ export class Memory {
   cancel(id) { for (const m of [this.full, this.plots, this.list]) m.delete(id); }
   recent(since, minmag = -9) { return [...this.list.values()].filter(e => e.t0 >= since && e.mag >= minmag).sort((a, b) => b.t0 - a.t0).slice(0, 5000); }
   get(id) { return this.full.get(id) ?? null; }
+  /* a–b arasındaki depremler, eskiden yeniye en çok n tane, bütün ayrıntılarıyla */
+  between(a, b, n) { return [...this.full.values()].filter(e => e.t0 > a && e.t0 < b).sort((x, y) => x.t0 - y.t0).slice(0, n); }
   saveWaves(id, data) { this.plots.set(id, data); }
   waves(id) { return this.plots.get(id) ?? null; }
   /* Aynı deprem daha önce kaydedilmiş mi: [kimlik, pik sayısı]. Yeniden başlatınca ikinci kez yayımlanmasın. skip: bakılmayacak kimlikler */

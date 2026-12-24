@@ -22,6 +22,7 @@ export class Store {
   cancel(id) { this.run("DELETE FROM event WHERE id = ?", id); this.run("DELETE FROM wave WHERE id = ?", id); }
   recent(since, minmag = -9) { return this.run("SELECT brief FROM event WHERE t0 >= ? AND mag >= ? ORDER BY t0 DESC LIMIT 5000", since, minmag).map(r => JSON.parse(r.brief)); }
   get(id) { const [r] = this.run("SELECT full FROM event WHERE id = ?", id); return r ? JSON.parse(r.full) : null; }
+  between(a, b, n) { return this.run("SELECT full FROM event WHERE t0 > ? AND t0 < ? ORDER BY t0 LIMIT ?", a, b, n).map(r => JSON.parse(r.full)); }
   async saveWaves(id, data) { this.run("INSERT OR REPLACE INTO wave VALUES(?,?)", id, new Uint8Array(await pipe(JSON.stringify(data), new CompressionStream("gzip")).arrayBuffer())); }
   waves(id) { const [r] = this.run("SELECT data FROM wave WHERE id = ?", id); return r ? new Uint8Array(r.data) : null; }
   known(t0, lat, lon, skip) { const r = this.run("SELECT id, lat, lon, npick FROM event WHERE t0 BETWEEN ? AND ? ORDER BY abs(t0 - ?)", t0 - 12, t0 + 12, t0).find(r => !skip?.has(r.id) && dist(lat, lon, r.lat, r.lon) < 100); return r ? [r.id, r.npick] : null; }

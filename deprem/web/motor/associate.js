@@ -1,6 +1,7 @@
 /* Pikleri depremlere bağlar: tüm bölgede geriye izdüşüm araması, konumlama ve inandırıcılık sınaması. Python sürümü: deprem/associate.py */
 import { RAD, azimuth, dist } from "./geo.js";
 import { fit, quantile, std } from "./dsp.js";
+import { Learner } from "./learn.js";
 import { branch, locate } from "./locate.js";
 import { P, SG, XMAX, at, lookup, row } from "./ttimes.js";
 
@@ -16,8 +17,8 @@ const unit = (lat, lon) => [Math.cos(lat * RAD) * Math.cos(lon * RAD), Math.cos(
 const ends = a => { let lo = Infinity, hi = -Infinity; for (const v of a) { if (v < lo) lo = v; if (v > hi) hi = v; } return [lo, hi]; }, range = a => { const [lo, hi] = ends(a); return hi - lo; };
 
 export class Associator {
-  constructor(inv, tab, corr = new Map()) {
-    this.inv = inv; this.tab = tab; this.corr = corr; this.keys = Object.keys(inv); this.idx = new Map(this.keys.map((k, i) => [k, i]));
+  constructor(inv, tab, learned = new Learner(tab)) {
+    this.inv = inv; this.tab = tab; this.learned = learned; this.keys = Object.keys(inv); this.idx = new Map(this.keys.map((k, i) => [k, i]));
     this.slat = this.keys.map(k => inv[k].lat); this.slon = this.keys.map(k => inv[k].lon); this.sensitive = this.keys.map(k => inv[k].vel?.codes.length > 1);        // ivmeölçerin ve okuldaki tek düşeyin susması kanıt değildir
     const polar = this.keys.map((_, i) => [dist(39, 32, this.slat[i], this.slon[i]), azimuth(39, 32, this.slat[i], this.slon[i]) * RAD]);
     this.x = polar.map(([d, a]) => d * Math.sin(a)); this.y = polar.map(([d, a]) => d * Math.cos(a));       // km, ağın ortasına göre
@@ -37,11 +38,12 @@ export class Associator {
     const [a, b, c] = this.units.subarray(3 * g, 3 * g + 3), v = this.sta;
     for (let s = 0, i = 0; s < out.length; s++, i += 3) { const x = v[i] - a, y = v[i + 1] - b, z = v[i + 2] - c, h = (x * x + y * y + z * z) / 4; out[s] = 2 * R * Math.sqrt(h) * (1 + h * (1 / 6 + h * (3 / 40 + h * 5 / 112))); }
   }
-  time(p) { return p.t - (this.corr.get(`${p.key}|${p.ph}`) ?? 0); }
+  /* İstasyonun gecikmesi düşülmüş varış anı; yer verilirse oradaki bir deprem için */
+  time(p, lat = null, lon = null) { return p.t - this.learned.delay(p.key, p.ph, lat, lon); }
   gap(s, i) { return dist(s.lat, s.lon, this.slat[i], this.slon[i]); }
 
   /* [artık, uzaklık]: çözüm s'e göre pik p */
-  residual(s, p) { const d = this.gap(s, this.idx.get(p.key)); return [branch(this.tab, d, s.depth, p.ph, this.time(p) - s.t0)[0], d]; }
+  residual(s, p) { const d = this.gap(s, this.idx.get(p.key)); return [branch(this.tab, d, s.depth, p.ph, this.time(p, s.lat, s.lon) - s.t0)[0], d]; }
 
   /* Çözüme uyan pikler: istasyon-faz başına en uygun olan */
   match(s, pool, base = 1) {
@@ -57,8 +59,12 @@ export class Associator {
   }
 
   solve(members, start = null, depth = null) {
-    const picks = members.map(p => { const i = this.idx.get(p.key); return { la: this.slat[i], lo: this.slon[i], ph: p.ph, t: this.time(p), w: 0.3 + 0.7 * p.prob }; });
-    return locate(picks, this.tab, start, depth, !start || deepZone(...start) ? 200 : SHALLOW);
+    for (let k = 1; ; k++) {
+      const at = start ?? [], picks = members.map(p => { const i = this.idx.get(p.key); return { la: this.slat[i], lo: this.slon[i], ph: p.ph, t: this.time(p, ...at), w: 0.3 + 0.7 * p.prob }; });
+      const s = locate(picks, this.tab, start, depth, !start || deepZone(...start) ? 200 : SHALLOW, this.learned.pull);
+      if (k === 3 || members.every(p => Math.abs(this.time(p, s.lat, s.lon) - this.time(p, ...at)) < 0.1)) return s;          // yeni yerde gecikmeler başkaysa onlarla yinelenir
+      start = [s.lat, s.lon];
+    }
   }
 
   /* Depremi gören ya da o an çalışan istasyonlar, yakından uzağa: [sıra numaraları, uzaklıklar, yakınlık ölçeği] */

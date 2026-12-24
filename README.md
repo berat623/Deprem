@@ -9,11 +9,11 @@ Türkiye ve yakın çevresi için bağımsız deprem çözümleme sistemi. Yaln�
 ## Nasıl çalışır?
 
 1. **Canlı katman.** 97 istasyon SeedLink ile saniyeler içinde gelir. Üç PhaseNet modeli P ve S dalgalarını okur, okumalar bölge genelinde aranan bir depremle eşleşince ilk çözüm ekrana düşer. Çözüm her saniye yeni verilerle iyileşir.
-2. **Arşiv katmanı.** KOERI, Atina ve Bulgaristan'ın istasyonları ile AFAD'ın arşivi açık üç istasyonu (Andırın, Aydın, Eskişehir), toplam 340 kadar istasyon sürekli taranır; bu veriler 5–6 dakika geriden gelir, bir tur Atina'da 1, KOERI'de 2–4 dakika sürer. Küçük depremleri bu katman yakalar, büyüklerin konumunu ve fay düzlemini yakın istasyonlarla kesinleştirir. Tarama yalnızca düşey kayıtları alır. Bunlar bir depremden kuşkulandırır ama kanıt yetmezse, yakın istasyonların yatay kayıtları ayrıca istenir: S dalgası varsa deprem yayımlanır, yoksa kuşku düşer.
+2. **Arşiv katmanı.** KOERI, Atina ve Bulgaristan'ın istasyonları ile AFAD'ın arşivi açık üç istasyonu (Andırın, Aydın, Eskişehir), toplam 340 kadar istasyon sürekli taranır; bu veriler 5–6 dakika geriden gelir, bir tur Atina'da 1, KOERI'de 1–2 dakika sürer. Küçük depremleri bu katman yakalar, büyüklerin konumunu ve fay düzlemini yakın istasyonlarla kesinleştirir. Tarama yalnızca düşey kayıtları alır. Bunlar bir depremden kuşkulandırır ama kanıt yetmezse, yakın istasyonların yatay kayıtları ayrıca istenir: S dalgası varsa deprem yayımlanır, yoksa kuşku düşer.
 
 | Hesap | Yöntem |
 |---|---|
-| Konum ve derinlik | Katmanlı yer modeliyle seyahat süreleri, aykırı okumaya dayanıklı ızgara araması, hata elipsi |
+| Konum ve derinlik | Katmanlı yer modeliyle seyahat süreleri, aykırı okumaya dayanıklı ızgara araması, hata elipsi. Motor, istasyonların bölgeye göre gecikmesini ve depremlerin yoğunlaştığı yerleri kendi çözümlerinden öğrenir; bu, az istasyonlu ilk konumu düzeltir |
 | Büyüklük | İlk saniyelerde P dalgasından ML, S gelince Wood-Anderson ML, 3,4 ve üzerinde Mw |
 | Fay düzlemi | İlk hareket yönü ve S/P oranı; 3,4 ve üzerinde dalga biçimi uydurmasıyla moment tensörü |
 | Şiddet | İstasyonlarda ölçülen ivme ve hız, yerleşimler için uzaklık azalım bağıntısı |

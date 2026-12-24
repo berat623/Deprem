@@ -5,24 +5,22 @@ import { header } from "./mseed.js";
 
 /* batch: istek başına istasyon; lines: aynı anda açık istek; first: motor açılırken arşivin güncel ucundan ne kadar geriye bakılacağı (s; bir tur ve bir depremin çözümü kadar).
    lag: verinin arşive düşme gecikmesi (s; yazılmamışsa config.lag); pause: istekler arası (s; yazılmamışsa 1).
-   KOERI her kanalı, istenen süreden bağımsız, 1–4 s bekletir: iki bağlantı turu yarıya indirir, altısını birden reddeder.
+   KOERI her isteği 2 s, içindeki her kanalı 0,5–1 s bekletir (istenen süreden bağımsız) ve sırayla verir: üç bağlantı turu kısaltır, altısını birden reddeder.
    shortcut: orfeus'a (AFAD'ın açık istasyonları) veri 335 s'de bir topluca düşer, 28–363 s geridendir; en geç hâli beklenir. Canlı erişim alınınca SERVERS'a geçilir */
 export const ARCHIVES = {
-  koeri: { url: "http://eida.koeri.boun.edu.tr/fdsnws", batch: 12, lines: 2, first: 600 }, noa: { url: "http://eida.gein.noa.gr/fdsnws", batch: 45, lines: 1, first: 420 },
+  koeri: { url: "http://eida.koeri.boun.edu.tr/fdsnws", batch: 10, lines: 3, first: 600 }, noa: { url: "http://eida.gein.noa.gr/fdsnws", batch: 45, lines: 1, first: 420 },
   orfeus: { url: "https://www.orfeus-eu.org/fdsnws", batch: 45, lines: 1, first: 420, lag: 365, pause: 10 }, niep: { url: "https://eida-sc3.infp.ro/fdsnws", batch: 45, lines: 1, first: 420, lag: 280, pause: 10 },
 };
-const LONGEST = 1200, stamp = t => new Date(1000 * t).toISOString().slice(0, 19);                                                                   // s; kesintiden sonra en çok bu kadar geriye gidilir
+const LONGEST = 1200, CLOSED = 1200, stamp = t => new Date(1000 * t).toISOString().slice(0, 19);                                                    // s; kesintiden sonra en çok bu kadar geriye gidilir; veri vermeyen istasyonun yoklanma aralığı
 /* Baştaki tam kayıtların toplam boyu */
 const whole = b => { let i = 0; for (let r; (r = header(b, i)) && i + r.size <= b.length;) i += r.size; return i; };
 
-/* Batıdan doğuya, komşu istasyonları bir arada tutan istek grupları: deprem tek grupla yakalanabilsin */
-export function neighbours(inv, keys, size) {
-  let left = [...keys].sort((a, b) => inv[a].lon - inv[b].lon);
-  const out = [];
-  while (left.length) {
-    const s = inv[left[0]], near = left.map(k => [dist(s.lat, s.lon, inv[k].lat, inv[k].lon), k]).sort((a, b) => a[0] - b[0]).slice(0, size).map(v => v[1]);
-    out.push(near);
-    left = left.filter(k => !near.includes(k));
+/* Tarama sırası: her istasyon öncekilerin hepsine en uzak olandır. Böylece tur boyunca her bölgeye eşit aralıklarla uğranır; depremi ilk duyan istasyon komşularını öne aldırır (engine.nearby) */
+function spread(inv, keys) {
+  const far = new Map(keys.map(k => [k, Infinity])), out = [];
+  for (let next = keys[0]; next; next = [...far].reduce((a, b) => b[1] > a[1] ? b : a, [undefined, -1])[0]) {
+    out.push(next); far.delete(next);
+    for (const [k, d] of far) far.set(k, Math.min(d, dist(inv[k].lat, inv[k].lon, inv[next].lat, inv[next].lon)));
   }
   return out;
 }
@@ -32,18 +30,22 @@ export class Archive {
   constructor(name, cfg, engine, { get, clock = () => Date.now() / 1000, warn = () => {}, pause = cfg.pause ?? 1, rest = s => new Promise(r => setTimeout(r, 1000 * s)) } = {}) {
     Object.assign(this, { name, cfg, engine, get, clock, warn, pause, rest, lag: cfg.lag ?? config.lag });
     const { inv } = engine;
-    this.groups = neighbours(inv, Object.keys(inv).filter(k => inv[k].src === name && "vel" in inv[k]), cfg.batch);           // canlı istasyona ancak akışı susunca sıra gelir
-    this.empty = new Map(); this.turn = 0; this.ok = 0;                         // art arda veri vermeyen istasyonlar; son başarılı isteğin anı
+    this.asked = new Map(spread(inv, Object.keys(inv).filter(k => inv[k].src === name && "vel" in inv[k])).map(k => [k, 0]));                       // istasyon → son istendiği an; canlı istasyona ancak akışı susunca sıra gelir
+    this.empty = new Map(); this.ok = 0;                                        // art arda veri vermeyen istasyonlar; son başarılı isteğin anı
   }
 
-  /* Sıradaki grubun, son alınan veriden arşivin güncel ucuna kadarki istek satırları */
+  /* Son alınan veriden arşivin güncel ucuna kadarki istek satırları: önce dalganın beklendiği istasyonlar, sonra en uzun süredir istenmeyenler */
   scan(now) {
-    const group = this.groups[this.turn++ % this.groups.length] ?? [], end = now - this.lag, n = this.groups.length, rows = [];
+    const { asked } = this, end = now - this.lag, rows = [], due = k => asked.get(k) + ((this.empty.get(k) ?? 0) >= 3 ? CLOSED : 0);
     this.begin ??= end - this.cfg.first;                                                 // ilk turda sırası geç gelen istasyon da motorun açılışından öncesine bakar
-    for (const key of group) {
-      if ((this.empty.get(key) ?? 0) >= 3 && this.turn % (8 * n) >= n) continue;                                // kapalı istasyon seyrek yoklanır
+    const hot = this.engine.nearby(this.name, end).filter(k => asked.has(k) && now - asked.get(k) >= 12), left = [...asked.keys()].filter(k => due(k) <= now && !hot.includes(k)).sort((a, b) => due(a) - due(b));       // 12 s: isteği yolda olabilir
+    let n = 0;
+    for (const key of [...hot, ...left]) {
+      if (n === this.cfg.batch) break;
       const a = Math.max(this.engine.waves.ends(key)[0] || this.begin, end - LONGEST), g = this.engine.inv[key].vel;
-      if (end - a > 15) for (const cha of g.codes.slice(0, this.engine.blind.has(key) ? 3 : 1)) rows.push({ key, cha, loc: g.loc, a, b: end });
+      if (end - a <= (hot.includes(key) ? 0 : 15)) continue;
+      for (const cha of g.codes.slice(0, this.engine.blind.has(key) ? 3 : 1)) rows.push({ key, cha, loc: g.loc, a, b: end });
+      asked.set(key, now); n++;
     }
     return rows;
   }

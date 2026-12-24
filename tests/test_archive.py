@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from aiohttp import web
 from conftest import record
-from deprem import archive, config
+from deprem import archive, config, geo
 from deprem.seedlink import Packet
 from deprem.waves import Waves
 
@@ -21,7 +21,7 @@ INV = {f"KO.S{i:02d}": station(39 + (i % 4) * 0.4, 28 + (i // 4) * 0.5) for i in
 
 class FakeEngine:
     def __init__(self):
-        self.inv, self.waves, self.got, self.jobs, self.blind = INV, Waves(INV), [], [], set()
+        self.inv, self.waves, self.got, self.jobs, self.blind, self.hot = INV, Waves(INV), [], [], set(), []
         self.waves.add(Packet("KO", "LIVE", "", "HHZ", NOW - 5, 100.0, np.ones(500, "f4")))
 
     def add(self, p):
@@ -30,6 +30,9 @@ class FakeEngine:
 
     def wanted(self, src, now):
         return self.jobs.pop(0) if self.jobs else None
+
+    def nearby(self, src, end):
+        return self.hot
 
 
 @pytest.fixture
@@ -103,10 +106,32 @@ def test_live_station_that_fell_silent_is_read_from_the_archive():
     assert [r[0] for r in a._scan(NOW)] == ["KO.LIVE"]
 
 
-async def test_neighbours_are_requested_together(server):
+async def test_every_request_is_spread_over_the_country(server):
     await drive(server, 1)
     s = [INV[f"KO.{r[1]}"] for r in server["bodies"][0]]
-    assert max(x["lon"] for x in s) - min(x["lon"] for x in s) <= 1.0
+    assert len(s) == 6 and min(geo.dist_az(a["lat"], a["lon"], b["lat"], b["lon"])[0] for i, a in enumerate(s) for b in s[:i]) > 60      # komşular 43 km arayla
+
+
+def test_stations_around_an_unexplained_pick_go_first_and_are_not_asked_twice():
+    eng = FakeEngine()
+    a, eng.hot = archive.Archive("koeri", eng), ["KO.S07", "KO.S06"]
+    assert [r[0] for r in a._scan(NOW)[:2]] == eng.hot
+    assert not set(eng.hot) & {r[0] for r in a._scan(NOW + 3)}                       # istek yolda
+    eng.waves.ends = lambda k: [NOW - 292 if k in eng.hot else 0, 0, 0]
+    assert [r[0] for r in a._scan(NOW + 15)[:2]] == eng.hot                          # yeni verisi olağan taramaya yetmese de (7 s)
+
+
+def test_station_that_stays_silent_is_asked_rarely():
+    eng = FakeEngine()
+    eng.inv = {k: s for k, s in INV.items() if k.startswith("KO.S")}
+    a = archive.Archive("koeri", eng)
+    a.empty.update(dict.fromkeys(eng.inv, 3))
+    for _ in range(4):
+        a._scan(NOW)
+    assert a._scan(NOW + 1000) == []
+    a.empty["KO.S03"] = 0                                                           # yeniden veri veren hemen sıraya girer
+    assert [r[0] for r in a._scan(NOW + 1000)] == ["KO.S03"]
+    assert len(a._scan(NOW + 1300)) == config.ARCHIVES["koeri"]["batch"]
 
 
 async def test_what_a_broken_answer_brought_is_used_and_only_the_rest_is_asked_again(server):
@@ -127,7 +152,7 @@ async def test_two_connections_read_different_stations(server):
 def test_a_station_whose_turn_comes_late_is_also_asked_from_before_the_start():
     a = archive.Archive("koeri", FakeEngine())
     (_, _, _, start, end), *_ = a._scan(NOW)
-    assert start < NOW - 900 and end > NOW - 310
+    assert start <= NOW - 900 and end > NOW - 310
     assert {r[3:] for r in a._scan(NOW + 400)} == {(start, end + 400)}
     a.engine.waves.ends = lambda k: [NOW - 5000, 0, 0]                               # uzun kesintiden sonra en çok 20 dakika geri gidilir
     assert {r[4] - r[3] for r in a._scan(NOW)} == {1200}
@@ -138,7 +163,7 @@ def test_sources_that_lag_differently_are_asked_and_paced_differently():
     eng.inv = {f"X.{src}": station(39, 30, src=src) for src in config.ARCHIVES}
     eng.waves = Waves(eng.inv)
     made = {src: archive.Archive(src, eng) for src in config.ARCHIVES}
-    assert {src: round(NOW - a._scan(NOW)[0][4]) for src, a in made.items()} == {"koeri": 303, "noa": 303, "orfeus": 365, "niep": 280}
+    assert {src: round(NOW - a._scan(NOW)[0][4]) for src, a in made.items()} == {"koeri": 300, "noa": 300, "orfeus": 365, "niep": 280}
     assert {src: a.pause for src, a in made.items()} == {"koeri": 1, "noa": 1, "orfeus": 10, "niep": 10}
 
 

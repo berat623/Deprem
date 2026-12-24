@@ -6,6 +6,7 @@ import { absmax, butter, mean, sosfilt } from "./dsp.js";
 import { Gate } from "./gate.js";
 import { RAD, azimuth, dist } from "./geo.js";
 import * as intensity from "./intensity.js";
+import { Learner } from "./learn.js";
 import * as magnitude from "./magnitude.js";
 import * as mechanism from "./mechanism.js";
 import * as moment from "./moment.js";
@@ -15,7 +16,7 @@ import { P, SG, XMAX, buildTable, lookup } from "./ttimes.js";
 import { Waves } from "./waves.js";
 
 /* region: yayımlanan bölge (enlem, boylam sınırları); lag: arşivlerin olağan gecikmesi (s) */
-export const config = { region: [33.5, 43.5, 23.5, 46.5], lag: 303 };
+export const config = { region: [33.5, 43.5, 23.5, 46.5], lag: 300 };
 const SPAN = 30.01, WORK = 4, QUEUE = 2000;                                     // seçici penceresi (s); bir adımda en çok pencere; bekleyen çağrı sınırı (açılışta arşivin 10 dakikası birden gelir)
 const AHEAD = 60;                                                               // s; bilgisayarın saati de biraz yanlış olabilir
 const POOL = 1800, ACTIVE = 1500, YOUNG = 180;                                  // s; pikler bu kadar saklanır; deprem bu kadar güncellenir; bu yaştan sonra seyrek baştan ilişkilendirilir
@@ -41,7 +42,8 @@ const quarter = (v, marks) => { const k = marks.findIndex(m => v <= m); return k
 export class Engine {
   constructor({ inv, delays = {}, places, picker, table = buildTable(), clock = () => Date.now() / 1000, notify = () => {}, known = () => null, info = () => {}, warn = console.warn }) {
     Object.assign(this, { inv, places, picker, clock, notify, known, info, warn, tab: table });
-    this.assoc = new Associator(inv, table, new Map(Object.entries(delays).flatMap(([k, v]) => v.map((d, ph) => [`${k}|${ph}`, d]))));
+    this.learned = new Learner(table, delays);
+    this.assoc = new Associator(inv, table, this.learned);
     this.kind = Object.fromEntries(Object.entries(inv).map(([k, s]) => [k, "vel" in s ? "vel" : "acc"]));
     this.waves = new Waves(inv, key => "live" in inv[key] ? KEEP.live : KEEP.archive, (...a) => this.listen(...a));
     this.gates = new Map(); this.calls = []; this.unseen = new Map(); this.ran = new Map();                    // ön tetikleyiciler; bekleyen seçici çağrıları; henüz bakılmamış tetikler; bakılmış pencereler
@@ -50,6 +52,7 @@ export class Engine {
     this.events = []; this.polar = new Map(); this.swept = this.tied = this.tidied = 0; this.task = null; this.serial = 0; this.windows = 0;
     this.farEvent = makeEvent(null, [], 0, 0);                                  // uzak depremlerin dalgasına ait piklerin sahibi
     this.named = new Set();                                                     // bu çalıştırmada verilen kimlikler
+    this.at = {};                                                               // istasyon → komşularının uzaklıkları (nearby)
     this.doubts = []; this.asked = {};                                          // şüpheliler: { sol, keys: sorulacak istasyonlar, q, born }; arşiv → son soru anı
   }
 
@@ -358,7 +361,10 @@ export class Engine {
       ev.dirty = false;
       this.publish(ev, now);
     }
-    if (now - ev.sol.t0 > ACTIVE && age > 300) { this.drop(ev); if (ev.shown) this.notify("final", this.view(ev, "kesin")); }
+    if (now - ev.sol.t0 > ACTIVE && age > 300) {
+      this.drop(ev);
+      if (ev.shown) { const e = this.view(ev, "kesin"); this.learned.add(e); this.notify("final", e); }
+    }
   }
 
   /* Yatay kaydı da gelmiş, S penceresi tamamlanan yakın istasyonların en az üçte biri gürültü üstünde sinyal görmüş olmalı.
@@ -508,6 +514,24 @@ export class Engine {
 
   /* ---- arşiv istekleri ---- */
 
+  /* Sırayı beklemeden taranacak arşiv istasyonları, yakından uzağa: yeni bir depremin ya da sahipsiz, belirgin bir P'nin çevresinde olup dalganın varmış olması gerektiği hâlde kaydı alınmamış olanlar.
+     end: arşivin güncel ucu */
+  nearby(src, end) {
+    const out = new Map(), seek = (s, most, reach, arrival) => {
+      const [d, order] = this.around(s);
+      for (const i of order) {
+        const key = this.assoc.keys[i], sta = this.inv[key], t = arrival(d[i]);
+        if (d[i] > reach || !most || t > end) break;
+        if (sta.src !== src || "live" in sta || !this.assoc.sensitive[i] || d[i] < 1) continue;
+        most--;
+        if (this.end(key) < t && !(out.get(key) < d[i])) out.set(key, d[i]);
+      }
+    };
+    for (const { sol: s } of this.events) if (end - s.t0 < 200) seek(s, 8, 150, d => s.t0 + lookup(this.tab, d, s.depth, P) + 5);
+    for (const p of this.pool()) if (!p.ev && !p.ph && p.prob >= 0.5 && p.snr >= SNR3 && end - p.t < 120 && !this.busy(p)) seek(this.at[p.key] ??= { lat: this.inv[p.key].lat, lon: this.inv[p.key].lon }, 6, 120, d => p.t + d / 5.5 + 4);
+    return [...out].sort((a, b) => a[1] - b[1]).map(v => v[0]);
+  }
+
   /* Etkin depremler, sonra şüpheliler için arşivden istenecek istasyonlar: [anahtarlar, başlangıç, bitiş] ya da null */
   wanted(src, now, lag = config.lag, n = 4) {
     for (const ev of [...this.events].sort((a, b) => (magOf(b)[0] ?? 0) - (magOf(a)[0] ?? 0))) {
@@ -516,11 +540,11 @@ export class Engine {
       const keys = [...new Set([...first, ...order.filter(i => d[i] < radius).map(i => this.assoc.keys[i])])].filter(k => this.inv[k].src === src && !("live" in this.inv[k])).slice(0, most).filter(k => !ev.asked.has(k)).slice(0, n);
       if (!keys.length) continue;
       const far = Math.max(...keys.map(k => d[this.assoc.idx.get(k)]));
-      if (now > s.t0 + (mag >= MT_MIN ? far / 2.3 + 45 : 25 + far / 2.4) + lag) { keys.forEach(k => ev.asked.add(k)); return [keys, s.t0 - moment.PRE, now - lag]; }
+      if (now > s.t0 + (mag >= MT_MIN ? far / 2.3 + 45 : lookup(this.tab, far, s.depth, SG) + 12 + 0.1 * far) + lag) { keys.forEach(k => ev.asked.add(k)); return [keys, s.t0 - moment.PRE, now - lag]; }        // küçükte `measure`ın S penceresi yeter
     }
     if (now - (this.asked[src] ?? 0) > 20) for (const { sol, keys } of [...this.doubts].sort((a, b) => b.q - a.q)) {                    // şüpheliler taramayı aç bırakmasın
       const ask = [...keys].filter(k => this.inv[k].src === src).sort();
-      if (ask.length && now > sol.t0 + 50 + lag) { ask.forEach(k => keys.delete(k)); this.asked[src] = now; return [ask, sol.t0 - 15, Math.min(now - lag, sol.t0 + 60)]; }
+      if (ask.length && now > sol.t0 + 40 + lag) { ask.forEach(k => keys.delete(k)); this.asked[src] = now; return [ask, sol.t0 - 15, Math.min(now - lag, sol.t0 + 60)]; }
     }
     return null;
   }

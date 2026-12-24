@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from deprem import geo, stations, ttimes
 from deprem.associate import Associator, Pick
+from deprem.learn import Learner
 
 INV = stations.load()
 TAB = ttimes.build_table()
@@ -210,7 +211,7 @@ def network(net=NET):
 
 def test_noise_across_the_whole_network_does_not_hide_a_small_earthquake():
     """Canlıda kaçan deprem: yalnız en yeni 150 pike ve en kalabalık 6 adaya bakılıyordu, gerçek deprem 273. sıradaydı."""
-    a = Associator(INV, TAB, stations.delays())
+    a = Associator(INV, TAB, Learner(TAB, stations.delays()))
     a.run(*network())
     assert [s for s, *_ in a.doubts if abs(s.t0 - NET["t0"]) < 3 and geo.dist_az(s.lat, s.lon, 38.981, 43.724)[0] < 15]      # üç P: yataylar istenince kesinleşir
 

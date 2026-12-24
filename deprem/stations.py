@@ -97,7 +97,7 @@ def parse(text, src, allow=None, now=None):
 def delays():
     """Yerel yapı yüzünden sürekli erken ya da geç gelen varışlar: {(istasyon, 0 = P | 1 = S): saniye}.
     Motorun kendi çözümlerinin artıklarından öğrenildi (20–22 Aralık 2026, 95 deprem, istasyon başına en az 3 okuma, 150 km'den yakın).
-    shortcut: elle üretilmiş dosya, veri tabanında birkaç yüz deprem birikince yeniden hesaplanmalı"""
+    Yalnız başlangıç değerleridir: motor çalıştıkça kapanan her depremle bunları düzeltir (learn.py)"""
     return {(k, ph): dt for k, v in json.loads((config.ASSETS / "delays.json").read_text()).items() for ph, dt in enumerate(v)}
 
 

@@ -146,6 +146,14 @@ def make(hub):
     return a
 
 
+def recall(store, learned, past, until):
+    """Kayıtlı depremlerden öğrenir, her çağrıda birkaçından: açılışta motor beklemesin. → kalınan yer"""
+    events = store.between(past, until, 10)
+    for e in events:
+        learned.add(e)
+    return events[-1]["t0"] if events else until
+
+
 def selection(inv, server):
     """Sunucudan istenecek kanallar: {(ağ, istasyon): [(loc, bant)]}"""
     return {tuple(k.split(".")): [(s[g]["loc"], s[g]["band"]) for g in ("vel", "acc") if g in s] for k, s in inv.items() if s.get("live") == server}
@@ -171,12 +179,15 @@ async def run():
     hub.trace = engine.trace
     archives = [Archive(name, engine) for name in config.ARCHIVES]
     stepped = time.time()
+    past, until = stepped - 365 * 86400, stepped - 1800                          # son yarım saattekiler henüz kapanmadı
 
     async def steps():
-        nonlocal stepped
+        nonlocal stepped, past
         while True:
             try:
                 await loop.run_in_executor(worker, engine.step)
+                if past < until:
+                    past = await loop.run_in_executor(worker, recall, store, engine.learned, past, until)
             except Exception:                                    # tek bozuk veri bütün hizmeti durdurmasın
                 log.exception("motor adımı başarısız")
                 await asyncio.sleep(1)

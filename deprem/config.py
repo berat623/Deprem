@@ -28,11 +28,11 @@ SERVERS = [
 # Açık dalga formu arşivleri (yaklaşık 5 dk geriden gelir); networks: taranan ağlar, lag: verinin arşive düşme gecikmesi (s), batch: istek başına istasyon,
 # lines: aynı anda açık istek, first: motor açılırken arşivin güncel ucundan ne kadar geriye bakılacağı (s; bir tur ve bir depremin çözümü kadar).
 # pause: istekler arası (s; yazılmamışsa 1), birkaç istasyonluk sunucu sık yoklanmasın.
-# KOERI her kanalı, istenen süreden bağımsız, 1–4 s bekletir: iki bağlantı turu yarıya indirir, altısını birden reddeder.
+# KOERI her isteği 2 s, içindeki her kanalı 0,5–1 s bekletir (istenen süreden bağımsız) ve sırayla verir: üç bağlantı turu kısaltır, altısını birden reddeder.
 # shortcut: orfeus'a (AFAD'ın açık istasyonları) veri 335 s'de bir topluca düşer, 28–363 s geridendir; en geç hâli beklenir. Canlı erişim alınınca SERVERS'a geçilir
 ARCHIVES = {
-    "koeri": {"url": "http://eida.koeri.boun.edu.tr/fdsnws", "networks": ["KO"], "lag": 303, "batch": 12, "lines": 2, "first": 600},
-    "noa": {"url": "http://eida.gein.noa.gr/fdsnws", "networks": ["HL", "HT", "HA", "HP", "HI"], "lag": 303, "batch": 45, "lines": 1, "first": 420},
+    "koeri": {"url": "http://eida.koeri.boun.edu.tr/fdsnws", "networks": ["KO"], "lag": 300, "batch": 10, "lines": 3, "first": 600},
+    "noa": {"url": "http://eida.gein.noa.gr/fdsnws", "networks": ["HL", "HT", "HA", "HP", "HI"], "lag": 300, "batch": 45, "lines": 1, "first": 420},
     "orfeus": {"url": "https://www.orfeus-eu.org/fdsnws", "networks": ["TU"], "lag": 365, "batch": 45, "lines": 1, "first": 420, "pause": 10},
     "niep": {"url": "https://eida-sc3.infp.ro/fdsnws", "networks": ["BS"], "lag": 280, "batch": 45, "lines": 1, "first": 420, "pause": 10},
 }

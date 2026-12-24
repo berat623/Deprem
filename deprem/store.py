@@ -47,6 +47,10 @@ class Store:
         r = self._run("SELECT full FROM event WHERE id=?", id)
         return json.loads(r[0][0]) if r else None
 
+    def between(self, a, b, n):
+        """a–b arasındaki depremler, eskiden yeniye en çok n tane, bütün ayrıntılarıyla."""
+        return [json.loads(r[0]) for r in self._run("SELECT full FROM event WHERE t0>? AND t0<? ORDER BY t0 LIMIT ?", a, b, n)]
+
     def save_waves(self, id, data):
         self._run("INSERT OR REPLACE INTO wave VALUES(?,?)", id, data)
 

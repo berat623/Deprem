@@ -2,6 +2,7 @@
 import asyncio
 import collections
 import logging
+import math
 import time
 
 import aiohttp
@@ -10,7 +11,7 @@ import pymseed
 from . import config, geo, seedlink
 
 log = logging.getLogger(__name__)
-LONGEST = 1200                   # s; kesintiden sonra en çok bu kadar geriye gidilir
+LONGEST, CLOSED = 1200, 1200     # s; kesintiden sonra en çok bu kadar geriye gidilir; veri vermeyen istasyonun yoklanma aralığı
 AGENT = {"User-Agent": "seismic-monitor/1.0"}
 
 
@@ -18,14 +19,15 @@ def _stamp(t):
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t))
 
 
-def neighbours(inv, keys, size):
-    """Batıdan doğuya, komşu istasyonları bir arada tutan istek grupları: deprem tek grupla yakalanabilsin."""
-    left, out = sorted(keys, key=lambda k: inv[k]["lon"]), []
-    while left:
-        seed = left[0]
-        near = sorted(left, key=lambda k: geo.dist_az(inv[seed]["lat"], inv[seed]["lon"], inv[k]["lat"], inv[k]["lon"])[0])[:size]
-        out.append(near)
-        left = [k for k in left if k not in near]
+def spread(inv, keys):
+    """Tarama sırası: her istasyon öncekilerin hepsine en uzak olandır. Böylece tur boyunca her bölgeye eşit aralıklarla uğranır;
+    depremi ilk duyan istasyon komşularını öne aldırır (Engine.nearby)."""
+    far, out = dict.fromkeys(keys, math.inf), []
+    while far:
+        out.append(k := max(far, key=far.get))
+        del far[k]
+        for o in far:
+            far[o] = min(far[o], geo.dist_az(inv[k]["lat"], inv[k]["lon"], inv[o]["lat"], inv[o]["lon"])[0])
     return out
 
 
@@ -36,25 +38,24 @@ class Archive:
         self.name, self.engine, self.clock = name, engine, clock
         self.cfg, inv = config.ARCHIVES[name], engine.inv
         self.pause = self.cfg.get("pause", pause)
-        keys = [k for k, s in inv.items() if s["src"] == name and "vel" in s]       # canlı istasyona ancak akışı susunca sıra gelir
-        self.groups = collections.deque(neighbours(inv, keys, self.cfg["batch"]))
+        self.asked = dict.fromkeys(spread(inv, [k for k, s in inv.items() if s["src"] == name and "vel" in s]), 0.0)       # istasyon → son istendiği an; canlı istasyona ancak akışı susunca sıra gelir
         self.empty = collections.Counter()                      # art arda veri vermeyen istasyonlar
-        self.turn, self.ok = 0, 0.0                             # ok: son başarılı isteğin anı
+        self.ok = 0.0                                           # son başarılı isteğin anı
         self.begin = None                                       # ilk turda sırası geç gelen istasyon da motorun açılışından öncesine bakar
 
     def _scan(self, now):
-        """Sıradaki grubun, son alınan veriden arşivin güncel ucuna kadarki istek satırları."""
-        group, end, rows = self.groups[0], now - self.cfg["lag"], []
-        self.groups.rotate(-1)
-        self.turn += 1
+        """Son alınan veriden arşivin güncel ucuna kadarki istek satırları: önce dalganın beklendiği istasyonlar, sonra en uzun süredir istenmeyenler."""
+        end, rows, n, due = now - self.cfg["lag"], [], 0, {k: t + (CLOSED if self.empty[k] >= 3 else 0) for k, t in self.asked.items()}
         self.begin = self.begin or end - self.cfg["first"]
-        for k in group:
-            if self.empty[k] >= 3 and self.turn % (8 * len(self.groups)) >= len(self.groups):       # kapalı istasyon seyrek yoklanır
-                continue
+        hot = [k for k in self.engine.nearby(self.name, end) if k in due and now - self.asked[k] >= 12]          # 12 s: isteği yolda olabilir
+        for k in dict.fromkeys(hot + sorted((k for k in due if due[k] <= now), key=due.get)):
+            if n == self.cfg["batch"]:
+                break
             start = max(self.engine.waves.ends(k)[0] or self.begin, end - LONGEST)
-            if end - start > 15:
+            if end - start > (0 if k in hot else 15):
                 g = self.engine.inv[k]["vel"]
                 rows += [(k, c, g["loc"], start, end) for c in g["codes"][:3 if k in self.engine.blind else 1]]
+                self.asked[k], n = now, n + 1
         return rows
 
     def _event(self, now):

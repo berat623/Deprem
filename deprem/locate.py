@@ -105,8 +105,8 @@ def _dists(lat, lon, sla, slo):
     return np.array([dist_az(lat, lon, a, b) for a, b in zip(sla, slo)]).reshape(-1, 2).T
 
 
-def locate(sla, slo, ph, t, tab, w=None, start=None, depth=None, zmax=200.0):
-    """sla/slo: pik istasyon konumları; ph: 0 = P, 1 = S; t: varış zamanları (istasyon düzeltmesi uygulanmış)."""
+def locate(sla, slo, ph, t, tab, w=None, start=None, depth=None, zmax=200.0, pull=None):
+    """sla/slo: pik istasyon konumları; ph: 0 = P, 1 = S; t: varış zamanları (istasyon düzeltmesi uygulanmış). pull(enlem, boylam): yerin ön bilgisi (−log olasılık)."""
     sla, slo, ph, t = np.asarray(sla, float), np.asarray(slo, float), np.asarray(ph, np.int64), np.asarray(t, float)
     w = np.ones(len(t)) if w is None else np.asarray(w, float)
     ref = t.min()
@@ -114,12 +114,15 @@ def locate(sla, slo, ph, t, tab, w=None, start=None, depth=None, zmax=200.0):
     first = np.argmin(np.where(ph == 0, tr, np.inf))
     lat, lon = (start[0], start[1]) if start else (sla[first], slo[first])
 
+    def lean(cost, la, lo):
+        return cost + pull(la, lo)[:, None] if pull else cost
+
     def descend(lat, lon, half, depth):
         zs = np.array([depth]) if depth is not None else Z0[Z0 <= zmax]
         sig, k = sigma(_dists(lat, lon, sla, slo)[0], ph) * 1.5, 0
         while half > 0.6:
             la, lo, _, _ = _mesh(lat, lon, half, 15)
-            cost, _ = _grid(la, lo, zs, sla, slo, ph, tr, sig, w, tab)
+            cost = lean(_grid(la, lo, zs, sla, slo, ph, tr, sig, w, tab)[0], la, lo)
             h, d = np.unravel_index(cost.argmin(), cost.shape)
             edge = abs(la[h] - lat) * 111.2 > 0.95 * half or abs(lo[h] - lon) * 111.32 * math.cos(math.radians(lat)) > 0.95 * half
             lat, lon, z = float(la[h]), float(lo[h]), float(zs[d])
@@ -133,7 +136,7 @@ def locate(sla, slo, ph, t, tab, w=None, start=None, depth=None, zmax=200.0):
         return cost.min() + w @ np.log(sig), lat, lon, z, sig       # log σ: uzak kaynak, belirsizliği büyük diye daha iyi görünmesin
     # Kaba ızgara yakındaki dar çukuru atlayıp uzaktaki geniş çukura düşebilir: başlangıcın çevresi ayrıca ince aranır
     score, lat, lon, z, sig = min((descend(lat, lon, half, depth) for half in ((120.0, 40.0) if start else (300.0,))), key=lambda r: r[0])
-    # Belirsizlik: çözüm çevresinde, olasılığın sığdığı genişlikte sonsal dağılım
+    # Belirsizlik: çözüm çevresinde, olasılığın sığdığı genişlikte, yalnız okumalardan
     half = 6.0
     for _ in range(7):
         la, lo, x, y = _mesh(lat, lon, half, 17)
@@ -156,8 +159,8 @@ def locate(sla, slo, ph, t, tab, w=None, start=None, depth=None, zmax=200.0):
     ev, vec = np.linalg.eigh(cov)
     zerr = float(np.sqrt((pz * (zz - (pz * zz).sum()) ** 2).sum()))
     if depth is None and zerr > 9 and z < 45 and descend(lat, lon, 120.0, DEFAULT_DEPTH)[0] < score + 3:       # derinliği veri belirlemiyor
-        return locate(sla, slo, ph, t, tab, w, (lat, lon), DEFAULT_DEPTH)
-    h, d = np.unravel_index(cost.argmin(), cost.shape)
+        return locate(sla, slo, ph, t, tab, w, (lat, lon), DEFAULT_DEPTH, zmax, pull)
+    h, d = np.unravel_index(lean(cost, la, lo).argmin(), cost.shape)
     lat, lon, z, o = float(la[h]), float(lo[h]), float(zz[d]), float(t0[h, d])
     dist, az = _dists(lat, lon, sla, slo)
     res, col = np.array([_branch(tab, x_, z, p_, t_ - o) for x_, p_, t_ in zip(dist, ph, tr)]).T

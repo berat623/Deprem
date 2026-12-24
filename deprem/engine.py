@@ -18,6 +18,7 @@ from scipy.signal import butter, sosfilt
 
 from . import config, geo, intensity, magnitude, mechanism, moment, places, stations, ttimes
 from .associate import FAR, QMIN, SNR3, Associator, Pick
+from .learn import Learner
 from .picker import Picker, peaks
 from .ttimes import SG, P, lookup
 from .waves import Waves
@@ -73,7 +74,8 @@ class Engine:
     def __init__(self, inv, clock=time.time, notify=lambda kind, data: None, known=lambda t0, lat, lon, named: None):
         self.inv, self.clock, self.notify, self.known = inv, clock, notify, known
         self.waves, self.picker, self.tab = Waves(inv), Picker(), table()
-        self.assoc = Associator(inv, self.tab, stations.delays())
+        self.learned = Learner(self.tab, stations.delays())
+        self.assoc = Associator(inv, self.tab, self.learned)
         self.queue, self.todo = collections.deque(), set()
         self.first, self.done = {}, {}                  # istasyon → ilk veri anı, seçicinin işlediği son an
         self.blind = set()                              # düşey sensörü ölü istasyonlar: yataylarından okunur
@@ -350,7 +352,9 @@ class Engine:
         if now - ev.sol.t0 > ACTIVE and age > 300:
             self._drop(ev)
             if ev.shown:
-                self.notify("final", self.view(ev, "kesin"))
+                e = self.view(ev, "kesin")
+                self.learned.add(e)
+                self.notify("final", e)
 
     def _felt(self, ev):
         """Yatay kaydı da gelmiş, S penceresi tamamlanan yakın istasyonların en az üçte biri gürültü üstünde sinyal görmüş olmalı.
@@ -500,6 +504,29 @@ class Engine:
 
     # ---- arşiv istekleri -----------------------------------------------------------------------------------------
 
+    def nearby(self, src, end):
+        """Sırayı beklemeden taranacak arşiv istasyonları, yakından uzağa: yeni bir depremin ya da sahipsiz, belirgin bir P'nin çevresinde olup
+        dalganın varmış olması gerektiği hâlde kaydı alınmamış olanlar. end: arşivin güncel ucu."""
+        out = {}
+
+        def seek(s, most, reach, arrival):
+            dist = self._dist(s)
+            for i in np.argsort(dist):
+                k, d = self.assoc.keys[i], float(dist[i])
+                if d > reach or not most or arrival(d) > end:
+                    break
+                if self.inv[k]["src"] != src or "live" in self.inv[k] or not self.assoc.sensitive[i] or d < 1:
+                    continue
+                most -= 1
+                if self.waves.ends(k)[k in self.blind] < arrival(d):
+                    out[k] = min(d, out.get(k, d))
+        for s in (ev.sol for ev in self.events):
+            if end - s.t0 < 200:
+                seek(s, 8, 150, lambda d, s=s: s.t0 + lookup(self.tab, d, s.depth, P) + 5)
+        for p in [p for ps in self.picks.values() for p in ps if p.ev is None and not p.ph and p.prob >= 0.5 and p.snr >= SNR3 and end - p.t < 120 and not self._busy(p)]:
+            seek(SimpleNamespace(**{c: self.inv[p.key][c] for c in ("lat", "lon")}), 6, 120, lambda d, p=p: p.t + d / 5.5 + 4)
+        return sorted(out, key=out.get)
+
     def wanted(self, src, now, n=4):
         """Etkin depremler, sonra şüpheliler için arşivden istenecek istasyonlar: (anahtarlar, başlangıç, bitiş) ya da None."""
         lag = config.ARCHIVES[src]["lag"]
@@ -514,13 +541,13 @@ class Engine:
             if not keys:
                 continue
             far = max(float(dist[self.assoc.idx[k]]) for k in keys)
-            if now > s.t0 + (far / 2.3 + 45 if mag >= MT_MIN else 25 + far / 2.4) + lag:
+            if now > s.t0 + (far / 2.3 + 45 if mag >= MT_MIN else lookup(self.tab, far, s.depth, SG) + 12 + 0.1 * far) + lag:        # küçükte `_measure`ın S penceresi yeter
                 ev.asked.update(keys)
                 return keys, s.t0 - moment.PRE, now - lag
         if now - self.asked.get(src, 0) > 20:                                    # şüpheliler taramayı aç bırakmasın
             for t0, _, _, keys, _ in sorted(self.doubts, key=lambda d: -d[4]):
                 ask = sorted(k for k in keys if self.inv[k]["src"] == src)
-                if ask and now > t0 + 50 + lag:
+                if ask and now > t0 + 40 + lag:
                     keys.difference_update(ask)
                     self.asked[src] = now
                     return ask, t0 - 15, min(now - lag, t0 + 60)

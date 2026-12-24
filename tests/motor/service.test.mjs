@@ -1,7 +1,7 @@
 /* Canlı veri bağlantıları ve site iletileri: SeedLink v3/v4, arşiv taraması, kayıt, hizmet yolları. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ARCHIVES, Archive, neighbours } from "../../deprem/web/motor/archive.js";
+import { ARCHIVES, Archive } from "../../deprem/web/motor/archive.js";
 import { header, records } from "../../deprem/web/motor/mseed.js";
 import { SERVERS, selection, stream } from "../../deprem/web/motor/seedlink.js";
 import { Service } from "../../deprem/web/motor/service.js";
@@ -67,20 +67,20 @@ test("yalnız canlı istasyonların kanalları seçilir", () => {
 
 const sta = (lat, lon, more = {}) => ({ lat, lon, src: "koeri", vel: { band: "HH", loc: "", codes: ["HHZ", "HHN", "HHE"], sens: [1, 1, 1], az: [0, 0, 90], sps: 100, T0: 120 }, ...more });
 const FAKE = { ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`KO.S${i}`, sta(39 + (i % 4) * 0.4, 28 + Math.floor(i / 4) * 0.5)])), "KO.LIVE": sta(39, 28, { live: "earthscope" }), "HL.X": sta(38, 24, { src: "noa" }) };
-const NOW = 1.797e9, engine = () => ({ inv: FAKE, blind: new Set(), jobs: [], have: { "KO.LIVE": NOW - 5 }, add: () => new Set(), wanted() { return this.jobs.shift() ?? null; }, waves: { ends(k) { return [k === "KO.LIVE" ? NOW - 5 : 0, 0, 0]; }, missing: () => true } });
+const NOW = 1.797e9, engine = () => ({ inv: FAKE, blind: new Set(), jobs: [], have: { "KO.LIVE": NOW - 5 }, add: () => new Set(), wanted() { return this.jobs.shift() ?? null; }, nearby: () => [], waves: { ends(k) { return [k === "KO.LIVE" ? NOW - 5 : 0, 0, 0]; }, missing: () => true } });
 
 const cfg = batch => ({ url: "http://x", batch, lines: 1, first: 600 });
 test("arşiv: canlı akışı susan istasyon arşivden okunur", () => {
   const e = { ...engine(), inv: { "KO.LIVE": sta(39, 28, { live: "niggg" }) } }, a = new Archive("koeri", cfg(6), e);
   assert.equal(a.scan(NOW).length, 0);
   e.waves.ends = () => [NOW - 900, 0, 0];
-  assert.deepEqual(a.scan(NOW).map(r => [r.key, r.a, r.b]), [["KO.LIVE", NOW - 900, NOW - 303]]);
+  assert.deepEqual(a.scan(NOW).map(r => [r.key, r.a, r.b]), [["KO.LIVE", NOW - 900, NOW - 300]]);
 });
-test("arşiv: komşu istasyonlar aynı istekte, canlı olanlar ve başka arşivler hariç", () => {
-  const g = neighbours(FAKE, Object.keys(FAKE).filter(k => k.startsWith("KO.S")), 6);
-  assert.deepEqual(g.map(x => x.length), [6, 6, 6, 2]);
-  const a = new Archive("koeri", cfg(6), engine()), rows = Array.from({ length: 4 }, () => a.scan(NOW)).flat();
-  assert.equal(rows.length, 20); assert.ok(rows.every(r => r.cha === "HHZ" && r.key !== "KO.LIVE"));
+test("arşiv: her istek ülkeye yayılmış istasyonlardan, dolu gider; turda herkese bir kez uğranır, canlı olanlar ve başka arşivler hariç", () => {
+  const a = new Archive("koeri", cfg(5), engine()), tour = Array.from({ length: 4 }, () => a.scan(NOW)), rows = tour.flat(), wide = r => Math.min(...r.flatMap((x, i) => r.slice(i + 1).map(y => km(FAKE[x.key], FAKE[y.key].lat, FAKE[y.key].lon))));
+  assert.deepEqual(tour.map(r => r.length), [5, 5, 5, 5]); assert.equal(new Set(rows.map(r => r.key)).size, 20);
+  assert.ok(wide(tour[0]) > 85, `${wide(tour[0])} km`);                         // komşu istasyonlar 43 km arayla
+  assert.ok(rows.every(r => r.cha === "HHZ" && r.key !== "KO.LIVE"));
   assert.match(a.body(rows.slice(0, 1)), /^KO S\d+ -- HHZ \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n$/);
 });
 test("arşiv: deprem isteği taramadan önce gelir, hata bir kez yinelenir", async () => {
@@ -114,13 +114,21 @@ test("arşiv: yanıt geldikçe motora verilir; yarıda kesilirse yalnız gelmeye
   assert.equal(sent.length, 3); assert.deepEqual(added.slice(0, 2), sent[0].slice(0, 2).map(k => "KO." + k));
   assert.deepEqual(sent[1], sent[0].slice(2)); assert.ok(!sent[2].some(k => sent[0].includes(k)), "aynı gruba üçüncü kez gidildi");
 });
-test("arşiv: Kandilli iki bağlantıyla, her biri ayrı istasyonlardan okunur (sunucu her kanalı saniyelerce bekletiyor)", async () => {
+test("arşiv: sahipsiz bir pikin çevresindeki istasyonlar sırayı beklemez, isteğin başında gider; yoldaki istek yinelenmez", () => {
+  const e = engine(), a = new Archive("koeri", cfg(6), e), hot = ["KO.S7", "KO.S6"], ends = [];
+  e.nearby = (src, end) => { ends.push([src, end]); return hot; };
+  assert.deepEqual(a.scan(NOW).slice(0, 2).map(r => r.key), hot); assert.deepEqual(ends[0], ["koeri", NOW - 300]);
+  assert.ok(!a.scan(NOW + 3).some(r => hot.includes(r.key)));
+  e.waves.ends = k => [hot.includes(k) ? NOW - 292 : 0, 0, 0];
+  assert.deepEqual(a.scan(NOW + 15).slice(0, 2).map(r => r.key), hot);          // yeni verisi olağan taramaya yetmese de (7 s)
+});
+test("arşiv: Kandilli üç bağlantıyla, her biri ayrı istasyonlardan okunur (sunucu her kanalı saniyelerce bekletiyor)", async () => {
   const open = [], a = new Archive("koeri", ARCHIVES.koeri, engine(), { clock: () => NOW, get: (_, body) => { open.push(body.trim().split("\n")); return new Promise(() => {}); } });
   a.run(); await null;
-  assert.equal(open.length, 2); assert.ok(open.every(b => b.length <= 12)); assert.equal(new Set(open.flat()).size, 20);
+  assert.equal(open.length, 3); assert.ok(open.every(b => b.length <= 10)); assert.equal(new Set(open.flat()).size, 20);
 });
 test("arşiv: AFAD ve Bulgaristan kayıtları kendi gecikmeleriyle istenir, deprem isteği de o gecikmeyi bekler, sunucu sık yoklanmaz", () => {
-  for (const [name, lag] of [["orfeus", 365], ["niep", 280], ["noa", 303]]) {
+  for (const [name, lag] of [["orfeus", 365], ["niep", 280], ["noa", 300]]) {
     const asked = [], e = { ...engine(), inv: { "X.A": sta(39, 30, { src: name }) }, wanted: (...a) => { asked.push(a); return null; } }, a = new Archive(name, ARCHIVES[name], e);
     assert.equal(a.scan(NOW)[0].b, NOW - lag); a.event(NOW); assert.deepEqual(asked, [[name, NOW, lag]]);
     assert.equal(a.pause, name === "noa" ? 1 : 10);
@@ -133,7 +141,7 @@ test("istasyon listesinde açık AFAD, Bulgaristan ve Yunan ivme istasyonları v
 });
 test("arşiv: sırası geç gelen istasyondan da motor açılmadan öncesi istenir; uzun kesintiden sonra en çok 20 dakika geri gidilir", () => {
   const e = engine(), a = new Archive("koeri", cfg(6), e), first = a.scan(NOW), late = a.scan(NOW + 400);
-  assert.ok(first[0].a < NOW - 900 && first[0].b > NOW - 310); assert.ok(late.every(r => r.a === first[0].a && r.b === first[0].b + 400));
+  assert.ok(first[0].a <= NOW - 900 && first[0].b > NOW - 310); assert.ok(late.every(r => r.a === first[0].a && r.b === first[0].b + 400));
   e.waves.ends = () => [NOW - 5000, 0, 0];
   assert.ok(a.scan(NOW).every(r => r.b - r.a === 1200));
 });
@@ -153,10 +161,12 @@ test("arşiv: yeniden açılan motor, sırası altı dakika sonra gelen istasyon
   assert.ok(e, "yayımlanmadı"); assert.ok(km(e, 37.86, 27.60) < 12, `${km(e, 37.86, 27.60)} km`); near(e.mag, 1.6, 0.4);
 });
 test("arşiv: sürekli boş dönen istasyon seyrek yoklanır", () => {
-  const a = new Archive("koeri", cfg(21), engine());
-  for (let k = 0; k < 3; k++) a.take(a.scan(NOW), new Set());
-  const n = Array.from({ length: 16 }, () => a.scan(NOW).length);
-  assert.ok(n.filter(v => v).length <= 3, n.join());
+  const { "KO.LIVE": _, ...inv } = FAKE, a = new Archive("koeri", cfg(20), { ...engine(), inv });
+  for (let k = 0; k < 3; k++) a.take(a.scan(NOW + 60 * k), new Set());
+  assert.equal(a.scan(NOW + 200).length, 0); assert.equal(a.scan(NOW + 1000).length, 0);
+  assert.equal(a.scan(NOW + 1400).length, 20);
+  a.take([{ key: "KO.S3" }], new Set(["KO.S3"]));                               // yeniden veri veren hemen sıraya girer
+  assert.deepEqual(a.scan(NOW + 1420).map(r => r.key), ["KO.S3"]);
 });
 
 test("hizmet: sayfa açılışta yalnız listenin kullandıklarını alır, en çok 500 deprem", () => {

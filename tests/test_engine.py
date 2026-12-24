@@ -246,6 +246,25 @@ def test_archive_requests_ask_for_nearest_stations_first():
     assert not set(keys) & set(s.eng.wanted("koeri", T0 + 420)[0])             # aynı istasyon iki kez istenmez
 
 
+def test_archive_stations_around_a_clear_unexplained_pick_or_a_new_earthquake_do_not_wait_their_turn():
+    inv, src = stations.load(), "koeri"
+    s = Sim(inv)
+    s.t, far = T0 + 320, lambda k, la, lo: geo.dist_az(la, lo, inv[k]["lat"], inv[k]["lon"])[0]
+    p = Pick("KO.MLTY", 0, T0, 0.9, 12.0)
+    s.eng.picks[p.key].append(p)
+    assert s.eng.nearby(src, T0 + 3) == []                                     # dalga daha en yakın istasyona varmadı
+    keys = s.eng.nearby(src, T0 + 20)
+    d = [far(k, inv[p.key]["lat"], inv[p.key]["lon"]) for k in keys]
+    assert 3 <= len(keys) <= 6 and p.key not in keys and d == sorted(d) and d[-1] < 90 and all(inv[k]["src"] == src and "live" not in inv[k] for k in keys)
+    for weak in ({"prob": 0.3}, {"snr": 2.0}, {"ev": s.eng.far}, {"t": T0 - 300}):
+        s.eng.picks[p.key] = [replace(p, **weak)]
+        assert s.eng.nearby(src, T0 + 20) == [], weak
+    s.eng.picks.clear()
+    s.eng.events.append(SimpleNamespace(sol=SimpleNamespace(lat=LAT, lon=LON, depth=10.0, t0=T0)))
+    keys = s.eng.nearby(src, T0 + 16)
+    assert 3 <= len(keys) <= 8 and max(far(k, LAT, LON) for k in keys) < 75 and s.eng.nearby(src, T0 + 900) == []
+
+
 def test_stations_that_saw_the_earthquake_are_asked_even_when_the_first_location_is_wrong():
     """Yalnız P ile konum yüzlerce km şaşabilir; onu düzeltecek S, depremi ilk gören istasyonların yatay kayıtlarındadır."""
     s = Sim(stations.load())
@@ -427,7 +446,7 @@ def test_two_s_minus_p_times_outweigh_more_stations_with_p_waves_alone():
     """21 Aralık 2026 13:33:08 Van M2,5 (38,98 K 43,72 D): üç rastlantısal okumayla kurulan 7 istasyonlu çözüm 150 km doğudaydı; iki S gelince 3 istasyonlu doğrusu yerini almalı."""
     t0, seen = 1797859988.0, {"KO." + k for k in "CLDR VANB AGRB AKDM MLAZ TASB GURO KARS CUKT KOPR".split()}
     eng = Engine(stations.load())
-    eng.alive, eng.assoc.corr = lambda key, t: key in seen, {}
+    eng.alive, eng.learned.known = lambda key, t: key in seen, {}
     wrong = readings(eng, t0, ("CLDR", 0, 4.6, .96, 200), ("TASB", 0, 11.6, .55, 4.2), ("CUKT", 0, 14.7, .41, 3.8), ("AGRB", 0, 16.1, .77, 93), ("AKDM", 0, 16.4, .79, 42),
                      ("GURO", 0, 26.0, .46, 6.7), ("KOPR", 0, 36.0, .45, 5.8), ("GURO", 1, 57.3, .61, 0))
     ev = Event("", None, [], 2.15, t0 + 335)
