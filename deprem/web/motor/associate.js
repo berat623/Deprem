@@ -132,11 +132,12 @@ export class Associator {
     return near.length > picks.length / 3 && near.filter(([r, d]) => Math.abs(r) < 4 + 0.006 * d).length > near.length / 2;
   }
 
-  /* Konumdan bağımsız koşullar: istasyon ve P sayısı; az pikte sinyalin belirginliği ya da P ile S'nin üç istasyonda birden uyuşması */
+  /* Konumdan bağımsız koşullar: istasyon ve P sayısı; az pikte sinyalin belirginliği ya da P ile S'nin üç istasyonda (ikisi de açıksa iki istasyonda) birden uyuşması */
   enough(members) {
     const nsta = keysOf(members).size, n = members.length, snr = members.filter(p => !p.ph).map(p => p.snr).sort((a, b) => b - a);
+    const [p, s] = [0, 1].map(ph => keysOf(members.filter(p => p.ph === ph && p.prob >= 0.6))), clear = [...p].filter(k => s.has(k)).length;
     const sure = n > 4 || members.every(p => p.prob >= 0.6 || p.snr >= 20);     // dört okuma dört bilinmeyene hep uyar: biri gürültüyse konum yüzlerce km kayar
-    return (nsta >= 4 || nsta === 3 && n >= 5) && snr.length >= 3 && (n >= 8 || n - nsta >= 3 || snr[2] >= SNR3) && sure;
+    return (nsta >= 4 || nsta === 3 && n >= 5) && snr.length >= 3 && (n >= 8 || n - nsta >= 3 || snr[2] >= SNR3 || clear > 1) && sure;
   }
 
   /* Çözüm yayımlanabilecek kadar inandırıcı mı? → kalite puanı ya da 0 */

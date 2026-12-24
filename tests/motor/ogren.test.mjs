@@ -8,7 +8,7 @@ import { Learner } from "../../deprem/web/motor/learn.js";
 import { Service } from "../../deprem/web/motor/service.js";
 import { Memory } from "../../deprem/web/motor/store.js";
 import { P, SG, lookup } from "../../deprem/web/motor/ttimes.js";
-import { INV, PICKER, PLACES, TABLE, km, motor, near } from "./ortak.mjs";
+import { DELAYS, INV, PICKER, PLACES, TABLE, km, motor, near } from "./ortak.mjs";
 
 const T0 = 1797859988, VAN = { lat: 38.9, lon: 43.5 }, AROUND = Object.keys(INV).filter(k => INV[k].vel?.codes.length === 3 && dist(VAN.lat, VAN.lon, INV[k].lat, INV[k].lon) < 260);
 /* İstasyonların modele göre gecikmesi (s). late: tek istasyon; crust: doğuda yavaş, batıda hızlı kabuk */
@@ -91,4 +91,15 @@ test("kapanan deprem motora öğretilir; yeniden açılışta kayıtlı depremle
   near(s.engine.learned.delay("KO.AKDM", 0, VAN.lat, VAN.lon), 0.8, 0.1);
   store.between = () => assert.fail("geçmiş bitince veri tabanı boşuna okunmaz");
   assert.equal(s.recall(), false);
+});
+
+test("iki istasyonun P ve S'si açıksa zayıf bir üçüncüyle deprem sayılır (24.12.2026 Muradiye M1,7 ve M1,8)", () => {
+  for (const seen of [[["CLDR", 0, 5.4, 0.92, 67], ["CLDR", 1, 9.7, 0.85, 0], ["VANB", 0, 11.3, 0.41, 3], ["AGRB", 0, 16.4, 0.85, 22], ["AGRB", 1, 28.9, 0.75, 0]],
+    [["CLDR", 0, 3, 0.98, 43], ["CLDR", 1, 7.4, 0.87, 0], ["AKDM", 0, 14.7, 0.38, 5], ["AGRB", 0, 14.7, 0.96, 22], ["AGRB", 1, 26.6, 0.73, 0]]]) {
+    const picks = seen.map(([k, ph, t, prob, snr], id) => ({ id, key: `KO.${k}`, ph, t: T0 + t, prob, snr, ev: null })), keys = new Set(picks.map(p => p.key)), a = new Associator(INV, TABLE, new Learner(TABLE, DELAYS)), run = () => a.run(picks, k => keys.has(k));
+    const [[s]] = run();
+    assert.ok(dist(s.lat, s.lon, 38.97, 43.69) < 25);
+    for (const p of picks) p.prob = Math.min(p.prob, 0.55);                     // açık değilse rastlantı olabilir
+    assert.equal(run().length, 0);
+  }
 });

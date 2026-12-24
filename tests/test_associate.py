@@ -178,6 +178,19 @@ def test_three_stations_with_both_p_and_s_are_enough_even_if_the_signal_is_weak(
     assert len(found) == 1 and geo.dist_az(found[0][0].lat, found[0][0].lon, 40.8317, 31.6935)[0] < 10
 
 
+def test_two_stations_with_clear_p_and_s_and_a_weak_third_are_enough():
+    """24.12.2026 Muradiye M1,7 (17:13:13) ve M1,8 (06:12:39): iki istasyonun P ve S'si açık; üçüncünün P'si zayıf (gürültünün 3–5 katı) diye kaçıyordu."""
+    for near, seen in (("VANB", [("CLDR", 0, 5.4, .92, 67), ("CLDR", 1, 9.7, .85, 0), ("VANB", 0, 11.3, .41, 3), ("AGRB", 0, 16.4, .85, 22), ("AGRB", 1, 28.9, .75, 0)]),
+                       ("AKDM", [("CLDR", 0, 3.0, .98, 43), ("CLDR", 1, 7.4, .87, 0), ("AKDM", 0, 14.7, .38, 5), ("AGRB", 0, 14.7, .96, 22), ("AGRB", 1, 26.6, .73, 0)])):
+        picks, working = [Pick("KO." + k, ph, T0 + t, prob, snr) for k, ph, t, prob, snr in seen], {"KO." + k for k, *_ in seen}
+        a = Associator(INV, TAB, Learner(TAB, stations.delays()))
+        found = a.run(picks, lambda key, t: key in working)
+        assert len(found) == 1 and geo.dist_az(found[0][0].lat, found[0][0].lon, 38.97, 43.69)[0] < 25, near
+        for p in picks:
+            p.prob = min(p.prob, .55)                                            # açık değilse rastlantı olabilir
+        assert a.run(picks, lambda key, t: key in working) == []
+
+
 def test_the_coarse_search_grid_does_not_decide_the_fate_of_a_small_aftershock():
     """21.12.2026 12:46:22 Van M2,4: 4 P + 3 S uyuşuyor ama kaba düğümde VANB'nin S'si 3,7 s saptığından konum hiç hesaplanmadan eleniyordu."""
     seen = [("CLDR", 0, 4.5, .96, 43.6), ("CLDR", 1, 9.0, .88, 0), ("VANB", 0, 9.9, .76, 3.2), ("AKDM", 0, 15.6, .59, 3.8), ("AGRB", 0, 16.0, .78, 4.2), ("VANB", 1, 19.2, .58, 0), ("AGRB", 1, 29.4, .71, 0)]

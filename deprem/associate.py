@@ -256,12 +256,13 @@ class Associator:
 
     @staticmethod
     def enough(members):
-        """Konumdan bağımsız koşullar: istasyon ve P sayısı; az pikte sinyalin belirginliği ya da P ile S'nin üç istasyonda birden uyuşması."""
+        """Konumdan bağımsız koşullar: istasyon ve P sayısı; az pikte sinyalin belirginliği ya da P ile S'nin üç istasyonda (ikisi de açıksa iki istasyonda) birden uyuşması."""
         nsta, n = len({p.key for p in members}), len(members)
         snr = sorted((p.snr for p in members if p.ph == 0), reverse=True)
         both = n - nsta                                                          # istasyon-faz başına tek pik olduğundan: hem P'si hem S'si olanlar
+        clear = [{p.key for p in members if p.ph == ph and p.prob >= 0.6} for ph in (0, 1)]
         sure = n > 4 or all(p.prob >= 0.6 or p.snr >= 20 for p in members)       # dört okuma dört bilinmeyene hep uyar: biri gürültüyse konum yüzlerce km kayar
-        return (nsta >= 4 or nsta == 3 and n >= 5) and len(snr) >= 3 and (n >= 8 or both >= 3 or snr[2] >= SNR3) and sure
+        return (nsta >= 4 or nsta == 3 and n >= 5) and len(snr) >= 3 and (n >= 8 or both >= 3 or snr[2] >= SNR3 or len(clear[0] & clear[1]) >= 2) and sure
 
     def check(self, s, members, alive):
         """Çözüm yayımlanabilecek kadar inandırıcı mı? → kalite puanı ya da 0."""
