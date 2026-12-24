@@ -72,13 +72,14 @@ async def _session(server, stations, on_packet, last, backlog):
                 cmds += [f"STATION {sta} {net}", *(f"SELECT {loc}{band}?.D" for loc, band in sels), f"TIME {stamp(since, 3)}"]
             else:
                 cmds += [f"STATION {net}_{sta}", *(f"SELECT {loc}_{band[0]}_{band[1]}_*" for loc, band in sels), f"DATA ALL {stamp(since, 4)}"]
-        wr.write("".join(c + "\r\n" for c in cmds).encode())
-        for c in cmds:
-            r = await asyncio.wait_for(rd.readline(), 30)
-            if not r:
-                raise ConnectionError("el sıkışmada koptu")
-            if not r.startswith(b"OK"):
-                log.warning("%s: %s → %s", server["host"], c, r.decode("latin1").strip())
+        for part in [[c] for c in cmds] if server.get("single") else [cmds]:
+            wr.write("".join(c + "\r\n" for c in part).encode())
+            for c in part:
+                r = await asyncio.wait_for(rd.readline(), 30)
+                if not r:
+                    raise ConnectionError("el sıkışmada koptu")
+                if not r.startswith(b"OK"):
+                    log.warning("%s: %s → %s", server["host"], c, r.decode("latin1").strip())
         wr.write(b"END\r\n")
         while True:
             head, _, body = await asyncio.wait_for(_packet(rd, proto), STALL)

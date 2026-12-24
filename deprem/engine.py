@@ -384,7 +384,7 @@ class Engine:
             d, key = float(dist[i]), self.assoc.keys[i]
             if d > magnitude.reach(m):
                 break
-            if key in config.TIMING_ONLY:
+            if self.inv[key].get("timing"):                     # genliğine güvenilmeyen istasyon
                 continue
             old, kind = ev.sta.get(key), "vel" if "vel" in self.inv[key] else "acc"
             ends = self.waves.ends(key, kind)
@@ -397,7 +397,7 @@ class Engine:
             secs = min(ends[0], ts - 0.5) - tp
             if end < ts + 3 and (secs < 2 or (key, 0) not in picked):
                 continue
-            rec = dict(d=d, final=end >= stop, hp=hp, stage="S", ml=None, stop=stop, n=sum(e >= stop for e in ends), town="vel" not in self.inv[key])
+            rec = dict(d=d, final=end >= stop, hp=hp, stage="S", ml=None, stop=stop, n=sum(e >= stop for e in ends), town=not self.assoc.sensitive[i])
             if self.waves.peak(key, tp, max(min(end, stop), tp + 2), kind) > CLIP and not key.startswith("IU."):
                 if kind == "vel" and "acc" in self.inv[key] and min(self.waves.ends(key, "acc")) >= ts + 3:
                     kind, end = "acc", min(self.waves.ends(key, "acc"))
@@ -474,7 +474,7 @@ class Engine:
             return
         reach = next(b[4] for b in moment.BANDS if mag < b[0])
         recs, dist = [], self._dist(s)
-        ready = [(float(dist[i]), k, sum(x - s.t0 > dist[i] / 2.6 + 15 for x in e)) for i, k in enumerate(self.assoc.keys) if dist[i] < reach and k not in config.TIMING_ONLY and self.inv[k].get("vel", {}).get("T0", 0) >= 10
+        ready = [(float(dist[i]), k, sum(x - s.t0 > dist[i] / 2.6 + 15 for x in e)) for i, k in enumerate(self.assoc.keys) if dist[i] < reach and not self.inv[k].get("timing") and k not in self.blind and self.inv[k].get("vel", {}).get("T0", 0) >= 10
                  and (e := self.waves.ends(k)) and e[0] - s.t0 > dist[i] / 2.6 + 15 and self.waves.rings[(k, "vel", 0)].i1]
         age, size = max((self.waves.ends(k)[0] for _, k, _ in ready), default=s.t0) - s.t0, sum(n for *_, n in ready)
         if len(ready) < 3 or not (size >= ev.mt_n * 1.25 + 1 or age > ev.mt_at * 1.4) or (ev.mt_n and ev.mt_at > 330 and size < ev.mt_n + 5):

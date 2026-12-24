@@ -1,7 +1,6 @@
 /* JavaScript motoru: canlıymış gibi oynatılan Elazığ M4,7 depremi. Karşılıkları ve açıklamaları: tests/test_engine.py. Çalıştırma: node --test tests/motor */
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { config } from "../../deprem/web/motor/engine.js";
 import { dist } from "../../deprem/web/motor/geo.js";
 import { P, SG, lookup } from "../../deprem/web/motor/ttimes.js";
 import { Sim, km, live, load, motor, near, record, subset, vertical } from "./ortak.mjs";
@@ -81,13 +80,13 @@ describe("Elazığ M4,7 canlı akış gibi", () => {
     small.measure(ev); const [first] = ev.ml;
     small.measure(ev); near(first, ev.ml[0], 0.05, "yinelenince değişti"); near(first, 1.5, 0.5);
   });
-  test("kazancı yanlış yayımlanmış istasyonun yalnız zamanı kullanılır", () => {
-    const bad = s.eng.events[0].mt.fits[0].key, old = config.timingOnly;
-    config.timingOnly = new Set([bad]);
+  test("kazancı yanlış yayımlanmış istasyonun yalnız zamanı kullanılır, düşeyi ölü istasyon moment tensörüne girmez", () => {
+    const [bad, deaf] = s.eng.events[0].mt.fits.map(f => f.key);
+    HERE[bad].timing = 1;
     const [eng, ev] = unmeasured();
-    eng.measure(ev); finish(eng, ev);
-    config.timingOnly = old;
-    assert.ok(!ev.sta.has(bad) && ev.sta.size > 5); assert.ok(ev.mt && !ev.mt.fits.some(f => f.key === bad));
+    eng.blind.add(deaf); eng.measure(ev); finish(eng, ev);
+    delete HERE[bad].timing;
+    assert.ok(!ev.sta.has(bad) && ev.sta.has(deaf) && ev.sta.size > 5); assert.ok(ev.mt && !ev.mt.fits.some(f => [bad, deaf].includes(f.key)));
   });
   test("önceki depremden kalan yataylar moment tensörünü bozmaz", () => {
     const [eng, ev] = unmeasured(FEED.filter(r => vertical(r) || r.end < T0 - 5));

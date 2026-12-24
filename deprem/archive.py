@@ -36,7 +36,7 @@ class Archive:
         self.name, self.engine, self.clock = name, engine, clock
         self.cfg, inv = config.ARCHIVES[name], engine.inv
         self.pause = self.cfg.get("pause", pause)
-        keys = [k for k, s in inv.items() if s["src"] == name and "live" not in s and "vel" in s]
+        keys = [k for k, s in inv.items() if s["src"] == name and "vel" in s]       # canlı istasyona ancak akışı susunca sıra gelir
         self.groups = collections.deque(neighbours(inv, keys, self.cfg["batch"]))
         self.empty = collections.Counter()                      # art arda veri vermeyen istasyonlar
         self.turn, self.ok = 0, 0.0                             # ok: son başarılı isteğin anı

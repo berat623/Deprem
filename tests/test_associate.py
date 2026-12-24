@@ -8,7 +8,7 @@ from deprem.associate import Associator, Pick
 
 INV = stations.load()
 TAB = ttimes.build_table()
-LIVE = {k: v for k, v in INV.items() if "live" in v}
+LIVE = {k: v for k, v in INV.items() if "live" in v and len(v.get("vel", {}).get("codes", ())) == 3}
 REAL, NET, VAN = (json.loads((Path(__file__).parent / f"data/{name}.json").read_text()) for name in ("picks", "network", "van"))
 T0 = 1_797_000_000.0
 
@@ -20,6 +20,12 @@ def live():
 
 def alive(*_):
     return True
+
+
+def test_silence_of_accelerometers_and_single_verticals_in_schools_is_no_evidence():
+    s = {"lat": 39, "lon": 27}
+    inv = {"A.A": s | {"vel": {"codes": ["HHZ", "HHN", "HHE"]}}, "B.B": s | {"vel": {"codes": ["EHZ"]}}, "C.C": s | {"acc": {"codes": ["HNZ", "HNN", "HNE"]}}}
+    assert list(Associator(inv, TAB).sensitive) == [True, False, False]
 
 
 def event(src, t0, inv=LIVE, rmax=350, seed=0, p_miss=0.1, s_prob=0.4):
@@ -199,7 +205,7 @@ def test_a_location_uncertain_by_hundreds_of_kilometres_is_not_an_earthquake_yet
 def network(net=NET):
     """NET: 22.12.2026 17:47–17:53, bütün ağın 630 P piki (hemen hepsi gürültü) ve istasyonların çalıştığı aralıklar; içindeki katalog depremi 17:49:37 Muradiye M1,9.
     VAN: 21.12.2026 12:40:36 Van M5,4'ün 1500 km uzağa kadar bütün pikleri."""
-    return [Pick(k, ph, net["t0"] + t, prob, snr) for k, ph, t, prob, snr in net["picks"]], lambda key, t: any(a <= t - net["t0"] <= b for a, b in net["working"].get(key, ()))
+    return [Pick(k, ph, net["t0"] + t, prob, snr) for k, ph, t, prob, snr in net["picks"] if k in INV], lambda key, t: any(a <= t - net["t0"] <= b for a, b in net["working"].get(key, ()))
 
 
 def test_noise_across_the_whole_network_does_not_hide_a_small_earthquake():

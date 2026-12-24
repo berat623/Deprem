@@ -18,7 +18,7 @@ const ends = a => { let lo = Infinity, hi = -Infinity; for (const v of a) { if (
 export class Associator {
   constructor(inv, tab, corr = new Map()) {
     this.inv = inv; this.tab = tab; this.corr = corr; this.keys = Object.keys(inv); this.idx = new Map(this.keys.map((k, i) => [k, i]));
-    this.slat = this.keys.map(k => inv[k].lat); this.slon = this.keys.map(k => inv[k].lon); this.sensitive = this.keys.map(k => "vel" in inv[k]);
+    this.slat = this.keys.map(k => inv[k].lat); this.slon = this.keys.map(k => inv[k].lon); this.sensitive = this.keys.map(k => inv[k].vel?.codes.length > 1);        // ivmeölçerin ve okuldaki tek düşeyin susması kanıt değildir
     const polar = this.keys.map((_, i) => [dist(39, 32, this.slat[i], this.slon[i]), azimuth(39, 32, this.slat[i], this.slon[i]) * RAD]);
     this.x = polar.map(([d, a]) => d * Math.sin(a)); this.y = polar.map(([d, a]) => d * Math.cos(a));       // km, ağın ortasına göre
     this.sta = Float64Array.from(this.keys.flatMap((_, i) => unit(this.slat[i], this.slon[i])));

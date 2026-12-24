@@ -14,8 +14,8 @@ import { peaks } from "./picker.js";
 import { P, SG, XMAX, buildTable, lookup } from "./ttimes.js";
 import { Waves } from "./waves.js";
 
-/* region: yayımlanan bölge (enlem, boylam sınırları); timingOnly: duyarlılığı yanlış yayımlanmış ya da bir yatayı ölü istasyonlar; lag: arşivlerin olağan gecikmesi (s) */
-export const config = { region: [33.5, 43.5, 23.5, 46.5], timingOnly: new Set(["A0.BVR3", "A0.EGV3", "BS.RAZG", "BS.TRAN"]), lag: 303 };
+/* region: yayımlanan bölge (enlem, boylam sınırları); lag: arşivlerin olağan gecikmesi (s) */
+export const config = { region: [33.5, 43.5, 23.5, 46.5], lag: 303 };
 const SPAN = 30.01, WORK = 4, QUEUE = 2000;                                     // seçici penceresi (s); bir adımda en çok pencere; bekleyen çağrı sınırı (açılışta arşivin 10 dakikası birden gelir)
 const AHEAD = 60;                                                               // s; bilgisayarın saati de biraz yanlış olabilir
 const POOL = 1800, ACTIVE = 1500, YOUNG = 180;                                  // s; pikler bu kadar saklanır; deprem bu kadar güncellenir; bu yaştan sonra seyrek baştan ilişkilendirilir
@@ -391,13 +391,13 @@ export class Engine {
       if (d > magnitude.reach(m)) break;
       let kind = this.kind[key];
       const old = ev.sta.get(key), ends = this.waves.ends(key, kind);
-      if (config.timingOnly.has(key) || !ends.some(e => e)) continue;
+      if (this.inv[key].timing || !ends.some(e => e)) continue;                 // genliğine güvenilmeyen istasyon
       if (old?.final && Math.abs(old.d - d) < 3 + 0.05 * d && old.hp === hp && ends.filter(e => e >= old.stop).length <= old.n) continue;       // arşivde yataylar düşeyden sonra gelebilir: o zaman yeniden ölçülür
       const tp = picked.get(`${key}|0`) ?? s.t0 + lookup(this.tab, d, s.depth, P), ts = picked.get(`${key}|1`) ?? s.t0 + lookup(this.tab, d, s.depth, SG), stop = ts + 8 + 0.1 * d;
       const flat = ends.slice(1).filter(e => e > tp - 10), secs = Math.min(ends[0], ts - 0.5) - tp;
       let end = flat.length ? Math.min(...flat) : ends[0];
       if (end < ts + 3 && (secs < 2 || !picked.has(`${key}|0`))) continue;
-      const rec = { d, final: end >= stop, hp, stage: "S", ml: null, stop, n: ends.filter(e => e >= stop).length, town: !("vel" in this.inv[key]) };
+      const rec = { d, final: end >= stop, hp, stage: "S", ml: null, stop, n: ends.filter(e => e >= stop).length, town: !this.assoc.sensitive[i] };
       if (this.waves.peak(key, tp, Math.max(Math.min(end, stop), tp + 2), kind) > CLIP && !key.startsWith("IU.")) {
         const strong = kind === "vel" && "acc" in this.inv[key] ? Math.min(...this.waves.ends(key, "acc")) : 0;
         if (strong < ts + 3) { ev.sta.set(key, { ...rec, stage: "clip" }); continue; }
@@ -470,7 +470,7 @@ export class Engine {
     for (const i of order) {
       if (d[i] >= far) break;
       const key = this.assoc.keys[i], ends = this.waves.ends(key), done = e => e - s.t0 > d[i] / 2.6 + 15;
-      if (config.timingOnly.has(key) || !((this.inv[key].vel?.T0 ?? 0) >= 10) || !ends[0] || !done(ends[0])) continue;
+      if (this.inv[key].timing || this.blind.has(key) || !((this.inv[key].vel?.T0 ?? 0) >= 10) || !ends[0] || !done(ends[0])) continue;
       ready.push([d[i], key]); size += ends.filter(done).length; age = Math.max(age, ends[0] - s.t0);
     }
     if (ready.length < 3 || !(size >= ev.mtN * 1.25 + 1 || age > ev.mtAt * 1.4) || ev.mtN && ev.mtAt > 330 && size < ev.mtN + 5) return;

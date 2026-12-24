@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from deprem import associate, config, geo, mechanism, seedlink, stations
+from deprem import associate, geo, mechanism, seedlink, stations
 from deprem.associate import Pick
 from deprem.engine import Engine, Event
 from deprem.ttimes import SG, P, lookup
@@ -17,7 +17,8 @@ from deprem.ttimes import SG, P, lookup
 T0, LAT, LON = 1797417938.7, 38.2825, 38.797
 PACKETS = list(seedlink.decode((Path(__file__).parent / "data/elazig.mseed").read_bytes()))
 KEYS = {f"{p.net}.{p.sta}" for p in PACKETS}
-INV = {k: v for k, v in stations.load().items() if k in KEYS}
+ALL = stations.load()
+INV = {k: v for k, v in ALL.items() if k in KEYS}
 
 
 class Sim:
@@ -185,14 +186,15 @@ def test_a_small_earthquake_is_measured_above_the_sea_noise_from_the_start(strea
     assert first == pytest.approx(ev.ml[0], abs=.05) and first == pytest.approx(1.5, abs=.5)          # yinelenince değişmez
 
 
-def test_stations_with_a_wrong_published_gain_serve_for_timing_only(streamed, monkeypatch):
-    bad = streamed.eng.events[0].mt.fits[0][0]
-    monkeypatch.setattr(config, "TIMING_ONLY", {bad})
+def test_stations_with_a_wrong_published_gain_serve_for_timing_only_and_dead_verticals_stay_out_of_the_moment_tensor(streamed, monkeypatch):
+    bad, deaf = (f[0] for f in streamed.eng.events[0].mt.fits[:2])
+    monkeypatch.setitem(INV[bad], "timing", 1)
     eng, ev = unmeasured(streamed)
+    monkeypatch.setattr(eng, "blind", {deaf})
     eng._measure(ev)
     eng._moment(ev)
     assert bad not in ev.sta and len(ev.sta) > 5 and not any(r["town"] for r in ev.sta.values())
-    assert ev.mt and bad not in {f[0] for f in ev.mt.fits}
+    assert ev.mt and deaf in ev.sta and not {bad, deaf} & {f[0] for f in ev.mt.fits}
 
 
 def test_horizontals_left_from_an_earlier_earthquake_do_not_break_the_moment_tensor(streamed):
@@ -504,8 +506,8 @@ def test_known_station_delays_sharpen_the_location():
 
 def network(name):
     net = json.loads((Path(__file__).parent / f"data/{name}.json").read_text())
-    t0, picks = net["t0"], [Pick(k, ph, net["t0"] + t, prob, snr) for k, ph, t, prob, snr in net["picks"]]
-    eng, log = Engine(stations.load(), clock=lambda: t0 + 400, notify=lambda *x: log.append(x)), []
+    t0, picks = net["t0"], [Pick(k, ph, net["t0"] + t, prob, snr) for k, ph, t, prob, snr in net["picks"] if k in ALL]
+    eng, log = Engine(ALL, clock=lambda: t0 + 400, notify=lambda *x: log.append(x)), []
     eng.alive = lambda key, t: any(a <= t - t0 <= b for a, b in net["working"].get(key, ()))
     for p in picks:
         eng.picks[p.key].append(p)

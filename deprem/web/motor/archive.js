@@ -32,7 +32,7 @@ export class Archive {
   constructor(name, cfg, engine, { get, clock = () => Date.now() / 1000, warn = () => {}, pause = cfg.pause ?? 1, rest = s => new Promise(r => setTimeout(r, 1000 * s)) } = {}) {
     Object.assign(this, { name, cfg, engine, get, clock, warn, pause, rest, lag: cfg.lag ?? config.lag });
     const { inv } = engine;
-    this.groups = neighbours(inv, Object.keys(inv).filter(k => inv[k].src === name && !("live" in inv[k]) && "vel" in inv[k]), cfg.batch);
+    this.groups = neighbours(inv, Object.keys(inv).filter(k => inv[k].src === name && "vel" in inv[k]), cfg.batch);           // canlı istasyona ancak akışı susunca sıra gelir
     this.empty = new Map(); this.turn = 0; this.ok = 0;                         // art arda veri vermeyen istasyonlar; son başarılı isteğin anı
   }
 

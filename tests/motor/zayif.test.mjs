@@ -1,9 +1,10 @@
 /* JavaScript motoru: zayıf görülen, eksik ya da yanlış okunan depremler. Karşılıkları ve açıklamaları: tests/test_engine.py. Çalıştırma: node --test tests/motor */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Associator } from "../../deprem/web/motor/associate.js";
 import { magOf, makeEvent } from "../../deprem/web/motor/engine.js";
 import { SNR, chosen, network, waAmplitude } from "../../deprem/web/motor/magnitude.js";
-import { INV, Sim, km, live, load, motor, near, record, subset, vertical } from "./ortak.mjs";
+import { INV, Sim, TABLE, km, live, load, motor, near, record, subset, vertical } from "./ortak.mjs";
 
 const readings = (eng, t0, rows) => rows.map(([k, ph, t, prob, snr]) => { const p = eng.pickAt(k.includes(".") ? k : "KO." + k, ph, t0 + t, prob, snr); eng.picksOf(p.key).push(p); return p; });
 
@@ -185,4 +186,9 @@ test("kasaba zeminindeki ivmeölçerler büyüklüğü şişirmez: üç hızöl�
   assert.equal(chosen([...town, ...[210, 230, 260].map(d => row(d, 2.8))]).length, 7); assert.deepEqual(chosen([{ ...row(50, 3), stage: "P" }, row(60, null), { ...row(70, 3), stray: true }]), []);
   const feed = load("elazig"), all = subset(feed), run = inv => { const s = new Sim(inv); s.play(feed.map(r => live(r)), 1797417938.7 + 60); return s.eng.events[0].sta; }, before = run(all), key = [...before.keys()][0], { vel, ...rest } = all[key];
   assert.equal(before.get(key).town, false); assert.equal(run({ ...all, [key]: { ...rest, acc: { ...vel, T0: 0 } } }).get(key).town, true);                    // aynı kayıt, yalnız ivmeölçeri olan istasyondan
+  assert.equal(run({ ...all, [key]: { ...rest, vel: { ...vel, codes: vel.codes.slice(0, 1), sens: vel.sens.slice(0, 1), az: [0] } } }).get(key).town, true);        // okuldaki tek düşeyli istasyon
+});
+test("ivmeölçerin ve okuldaki tek düşeyli istasyonun susması depreme karşı kanıt sayılmaz", () => {
+  const vel = codes => ({ lat: 39, lon: 27, vel: { codes } });
+  assert.deepEqual(new Associator({ "A.A": vel(["HHZ", "HHN", "HHE"]), "B.B": vel(["EHZ"]), "C.C": { lat: 39, lon: 27, acc: { codes: ["HNZ", "HNN", "HNE"] } } }, TABLE).sensitive, [true, false, false]);
 });

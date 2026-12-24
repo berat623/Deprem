@@ -65,7 +65,7 @@ def stray(r, rows):
 
 
 def chosen(rows):
-    """Büyüklüğe giren S ölçümleri: (uzaklık, büyüklük). Yalnız ivmeölçeri olan istasyon (`town`) kasabanın yumuşak zeminindedir, 0,3 birim yüksek ölçer (Aralık 2026, 38 ölçüm):
+    """Büyüklüğe giren S ölçümleri: (uzaklık, büyüklük). Yalnız ivmeölçeri ya da tek düşeyi olan istasyon (`town`) kasabanın yumuşak zeminindedir, 0,3 birim yüksek ölçer (Aralık 2026, 38 ölçüm):
     200 km içinde üç hızölçer varsa alınmaz."""
     s = [r for r in rows if r["stage"] == "S" and r["ml"] is not None and not r["stray"]]
     rock = [r for r in s if not r.get("town")]

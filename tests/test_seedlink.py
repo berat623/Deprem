@@ -13,9 +13,9 @@ DATA = np.arange(100) * 3 - 50
 
 
 class FakeServer:
-    """Gerçek sunucularda gözlenen el sıkışmayı taklit eder; ilk bağlantıyı bir paketten sonra koparır."""
-    def __init__(self, proto):
-        self.proto, self.cmds, self.conns = proto, [], 0
+    """Gerçek sunucularda gözlenen el sıkışmayı taklit eder; ilk bağlantıyı bir paketten sonra koparır. single: toptan gelen komutların yalnız ilkini yanıtlar."""
+    def __init__(self, proto, single=False):
+        self.proto, self.single, self.cmds, self.conns = proto, single, [], 0
 
     async def __aenter__(self):
         self.srv = await asyncio.start_server(self.client, "127.0.0.1", 0)
@@ -31,10 +31,11 @@ class FakeServer:
 
     async def client(self, rd, wr):
         self.conns += 1
-        k, cmds = self.conns, []
+        k, cmds, more = self.conns, [], False
         self.cmds.append(cmds)
         while line := (await rd.readline()).decode().strip():
             cmds.append(line)
+            silent, more = self.single and more, bool(rd._buffer)
             if line == "HELLO":
                 wr.write(f"SeedLink v{self.proto}.1 (test) :: SLPROTO:{self.proto}.{'0' if self.proto == 4 else '1'}\r\nTEST\r\n".encode())
             elif line == "END":
@@ -49,7 +50,7 @@ class FakeServer:
                     xml = b'<?xml version="1.0"?><seedlink><station name="BALB" network="KO"><stream location="" seedname="EHZ" type="D" end_time="2026/12/22 12:39:07.5"/></station></seedlink>'
                     head = bytearray(64); head[30:32] = struct.pack(">H", len(xml)); head[44:46] = struct.pack(">H", 64)
                     wr.write(b"SLINFO  " + bytes(head) + xml.ljust(448, b"\0"))
-            else:
+            elif not silent:
                 wr.write(b"OK\r\n")
 
 
@@ -70,6 +71,15 @@ async def test_streams_decodes_and_resumes_after_disconnect(proto):
     resume = next(c for c in s.cmds[1] if c.startswith("TIME" if proto == 3 else "DATA ALL"))
     want = seedlink.stamp(T0 + 2, proto)                      # son paketin bitişinden devam
     assert want in resume
+
+
+async def test_old_server_is_asked_one_command_at_a_time():
+    got = asyncio.Event()
+    async with FakeServer(3, single=True) as s:
+        srv = {"host": "127.0.0.1", "port": s.port, "proto": 3, "single": True}
+        task = asyncio.create_task(seedlink.stream(srv, {("KO", "BALB"): [("", "EH")], ("KO", "GELI"): [("", "HH")]}, lambda p: got.set(), retry=0.01))
+        await asyncio.wait_for(got.wait(), 5); task.cancel()
+    assert [c.split()[0] for c in s.cmds[0]] == ["HELLO", "STATION", "SELECT", "TIME", "STATION", "SELECT", "TIME", "END"]
 
 
 @pytest.mark.parametrize("proto", [3, 4])

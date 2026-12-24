@@ -64,6 +64,6 @@ export const near = (a, b, tol, what = "") => assert.ok(Math.abs(a - b) <= tol, 
 export function network(name) {
   const net = json(name), t0 = net.t0, log = [], eng = motor(INV, { clock: () => t0 + 400, notify: (...x) => log.push(x) });
   eng.alive = (key, t) => (net.working[key] ?? []).some(([a, b]) => a <= t - t0 && t - t0 <= b);
-  const picks = net.picks.map(([key, ph, t, prob, snr]) => { const p = eng.pickAt(key, ph, t0 + t, prob, snr); eng.picksOf(key).push(p); return p; });
+  const picks = net.picks.filter(([key]) => key in INV).map(([key, ph, t, prob, snr]) => { const p = eng.pickAt(key, ph, t0 + t, prob, snr); eng.picksOf(key).push(p); return p; });
   return { eng, t0, log, picks };
 }

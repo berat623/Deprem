@@ -128,7 +128,7 @@ class Associator:
         self.keys = list(inv)
         self.idx = {k: i for i, k in enumerate(self.keys)}
         self.slat, self.slon = (np.array([inv[k][c] for k in self.keys], float) for c in ("lat", "lon"))
-        self.sensitive = np.array(["vel" in inv[k] for k in self.keys])
+        self.sensitive = np.array([len(inv[k].get("vel", {}).get("codes", ())) > 1 for k in self.keys])        # ivmeölçerin ve okuldaki tek düşeyin susması kanıt değildir
         d, az = np.array([geo.dist_az(39.0, 32.0, a, b) for a, b in zip(self.slat, self.slon)]).T
         self.x, self.y = d * np.sin(np.radians(az)), d * np.cos(np.radians(az))                     # km, ağın ortasına göre
         a, b, c, d = config.GRID

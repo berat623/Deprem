@@ -22,6 +22,7 @@ INV = {f"KO.S{i:02d}": station(39 + (i % 4) * 0.4, 28 + (i // 4) * 0.5) for i in
 class FakeEngine:
     def __init__(self):
         self.inv, self.waves, self.got, self.jobs, self.blind = INV, Waves(INV), [], [], set()
+        self.waves.add(Packet("KO", "LIVE", "", "HHZ", NOW - 5, 100.0, np.ones(500, "f4")))
 
     def add(self, p):
         self.got.append(p)
@@ -90,6 +91,16 @@ async def test_every_delayed_station_is_scanned_with_its_vertical_channel(server
     assert {r[1] for r in rows} == {f"S{i:02d}" for i in range(20)}                  # canlı istasyon ve başka arşiv yok
     assert {r[3] for r in rows} == {"HHZ"} and max(map(len, server["bodies"])) <= 6
     assert {p.sta for p in eng.got} >= {r[1] for r in rows}
+
+
+def test_live_station_that_fell_silent_is_read_from_the_archive():
+    eng = FakeEngine()
+    eng.inv = {"KO.LIVE": INV["KO.LIVE"]}
+    a = archive.Archive("koeri", eng)
+    eng.waves.ends = lambda k: [NOW - 5, 0, 0]
+    assert a._scan(NOW) == []
+    eng.waves.ends = lambda k: [NOW - 900, 0, 0]
+    assert [r[0] for r in a._scan(NOW)] == ["KO.LIVE"]
 
 
 async def test_neighbours_are_requested_together(server):

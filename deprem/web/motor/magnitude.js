@@ -38,7 +38,7 @@ export function stray(r, all) {
   return against >= 2 && against > 1.5 * all.filter(o => o.stage === "S" && o.ml !== null && o.ml > r.ml - 1).length;
 }
 
-/* Büyüklüğe giren S ölçümleri: [uzaklık, büyüklük]. Yalnız ivmeölçeri olan istasyon (`town`) kasabanın yumuşak zeminindedir, 0,3 birim yüksek ölçer (Aralık 2026, 38 ölçüm):
+/* Büyüklüğe giren S ölçümleri: [uzaklık, büyüklük]. Yalnız ivmeölçeri ya da tek düşeyi olan istasyon (`town`) kasabanın yumuşak zeminindedir, 0,3 birim yüksek ölçer (Aralık 2026, 38 ölçüm):
    200 km içinde üç hızölçer varsa alınmaz */
 export function chosen(all) {
   const s = all.filter(r => r.stage === "S" && r.ml !== null && !r.stray), rock = s.filter(r => !r.town);

@@ -2,7 +2,11 @@
    Taşıyıcıdan bağımsızdır: open(server) → { read(): Promise<Uint8Array | null>, write(metin), close() } */
 import { header } from "./mseed.js";
 
-export const SERVERS = [{ name: "earthscope", host: "rtserve.earthscope.org", port: 18000, proto: 3 }, { name: "geofon", host: "geofon.gfz.de", port: 18000, proto: 4 }];
+/* Açıklamaları: deprem/config.py */
+export const SERVERS = [
+  { name: "earthscope", host: "rtserve.earthscope.org", port: 18000, proto: 3 }, { name: "geofon", host: "geofon.gfz.de", port: 18000, proto: 4 },
+  { name: "niggg", host: "195.96.231.100", port: 18000, proto: 3, single: true }, { name: "snac", host: "snac.gein.noa.gr", port: 18000, proto: 3, single: true },
+];
 const STALL = 60, BACKLOG = 900;                                                // s; bu kadar süre paket gelmezse bağlantı yenilenir; kopmadan sonra en çok bu kadar geriye gidilir
 const latin = b => String.fromCharCode(...b), sleep = s => new Promise(r => setTimeout(r, 1000 * s));
 
@@ -40,8 +44,11 @@ async function session({ open, server, stations, onData, clock, backlog, stop },
       if (v4) cmds.push(`STATION ${net}_${sta}`, ...sels.map(([loc, b]) => `SELECT ${loc}_${b[0]}_${b[1]}_*`), `DATA ALL ${t}Z`);
       else cmds.push(`STATION ${sta} ${net}`, ...sels.map(([loc, b]) => `SELECT ${loc}${b}?.D`), `TIME ${t.replace(/[-T:]/g, ",")}`);
     }
-    link.write(cmds.map(c => c + "\r\n").join(""));
-    for (let k = 0; k < cmds.length; k++) await rd.line();                      // reddedilen istasyon ötekileri engellemez
+    /* Komutlar birlikte gönderilir; single: bir kerede gelen komutların yalnız ilkini yanıtlayan eski sunucuya tek tek. Reddedilen istasyon ötekileri engellemez */
+    for (const part of server.single ? cmds.map(c => [c]) : [cmds]) {
+      link.write(part.map(c => c + "\r\n").join(""));
+      for (const _ of part) await rd.line();
+    }
     link.write("END\r\n");
     while (!stop.on) {
       await rd.need(v4 ? 17 : 520);
