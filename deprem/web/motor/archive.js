@@ -4,8 +4,13 @@ import { dist } from "./geo.js";
 import { header } from "./mseed.js";
 
 /* batch: istek başına istasyon; lines: aynı anda açık istek; first: motor açılırken arşivin güncel ucundan ne kadar geriye bakılacağı (s; bir tur ve bir depremin çözümü kadar).
-   KOERI her kanalı, istenen süreden bağımsız, 1–4 s bekletir: iki bağlantı turu yarıya indirir, altısını birden reddeder */
-export const ARCHIVES = { koeri: { url: "http://eida.koeri.boun.edu.tr/fdsnws", batch: 12, lines: 2, first: 600 }, noa: { url: "http://eida.gein.noa.gr/fdsnws", batch: 45, lines: 1, first: 420 } };
+   lag: verinin arşive düşme gecikmesi (s; yazılmamışsa config.lag); pause: istekler arası (s; yazılmamışsa 1).
+   KOERI her kanalı, istenen süreden bağımsız, 1–4 s bekletir: iki bağlantı turu yarıya indirir, altısını birden reddeder.
+   shortcut: orfeus'a (AFAD'ın açık istasyonları) veri 335 s'de bir topluca düşer, 28–363 s geridendir; en geç hâli beklenir. Canlı erişim alınınca SERVERS'a geçilir */
+export const ARCHIVES = {
+  koeri: { url: "http://eida.koeri.boun.edu.tr/fdsnws", batch: 12, lines: 2, first: 600 }, noa: { url: "http://eida.gein.noa.gr/fdsnws", batch: 45, lines: 1, first: 420 },
+  orfeus: { url: "https://www.orfeus-eu.org/fdsnws", batch: 45, lines: 1, first: 420, lag: 365, pause: 10 }, niep: { url: "https://eida-sc3.infp.ro/fdsnws", batch: 45, lines: 1, first: 420, lag: 280, pause: 10 },
+};
 const LONGEST = 1200, stamp = t => new Date(1000 * t).toISOString().slice(0, 19);                                                                   // s; kesintiden sonra en çok bu kadar geriye gidilir
 /* Baştaki tam kayıtların toplam boyu */
 const whole = b => { let i = 0; for (let r; (r = header(b, i)) && i + r.size <= b.length;) i += r.size; return i; };
@@ -24,8 +29,8 @@ export function neighbours(inv, keys, size) {
 
 /* Arşivi sürekli dolaşır. get(url, gövde) → yanıtın parçaları (Uint8Array), geldikçe */
 export class Archive {
-  constructor(name, cfg, engine, { get, clock = () => Date.now() / 1000, warn = () => {}, pause = 1, rest = s => new Promise(r => setTimeout(r, 1000 * s)) } = {}) {
-    Object.assign(this, { name, cfg, engine, get, clock, warn, pause, rest });
+  constructor(name, cfg, engine, { get, clock = () => Date.now() / 1000, warn = () => {}, pause = cfg.pause ?? 1, rest = s => new Promise(r => setTimeout(r, 1000 * s)) } = {}) {
+    Object.assign(this, { name, cfg, engine, get, clock, warn, pause, rest, lag: cfg.lag ?? config.lag });
     const { inv } = engine;
     this.groups = neighbours(inv, Object.keys(inv).filter(k => inv[k].src === name && !("live" in inv[k]) && "vel" in inv[k]), cfg.batch);
     this.empty = new Map(); this.turn = 0; this.ok = 0;                         // art arda veri vermeyen istasyonlar; son başarılı isteğin anı
@@ -33,7 +38,7 @@ export class Archive {
 
   /* Sıradaki grubun, son alınan veriden arşivin güncel ucuna kadarki istek satırları */
   scan(now) {
-    const group = this.groups[this.turn++ % this.groups.length] ?? [], end = now - config.lag, n = this.groups.length, rows = [];
+    const group = this.groups[this.turn++ % this.groups.length] ?? [], end = now - this.lag, n = this.groups.length, rows = [];
     this.begin ??= end - this.cfg.first;                                                 // ilk turda sırası geç gelen istasyon da motorun açılışından öncesine bakar
     for (const key of group) {
       if ((this.empty.get(key) ?? 0) >= 3 && this.turn % (8 * n) >= n) continue;                                // kapalı istasyon seyrek yoklanır
@@ -43,7 +48,7 @@ export class Archive {
     return rows;
   }
   event(now) {
-    const job = this.engine.wanted(this.name, now);
+    const job = this.engine.wanted(this.name, now, this.lag);
     if (!job) return null;
     const [keys, a, b] = job, { inv, waves } = this.engine;
     return keys.flatMap(key => ["vel", "acc"].filter(kind => kind in inv[key] && (kind === "vel" || !("vel" in inv[key]))).flatMap(kind => inv[key][kind].codes.filter((_, i) => waves.missing(key, kind, i, a, b)).map(cha => ({ key, cha, loc: inv[key][kind].loc, a, b }))));

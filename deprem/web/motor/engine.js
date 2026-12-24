@@ -14,8 +14,8 @@ import { peaks } from "./picker.js";
 import { P, SG, XMAX, buildTable, lookup } from "./ttimes.js";
 import { Waves } from "./waves.js";
 
-/* region: yayımlanan bölge (enlem, boylam sınırları); timingOnly: duyarlılığı yanlış yayımlanmış istasyonlar; lag: arşivlerin gecikmesi (s) */
-export const config = { region: [33.5, 43.5, 23.5, 46.5], timingOnly: new Set(["A0.BVR3", "A0.EGV3"]), lag: 303 };
+/* region: yayımlanan bölge (enlem, boylam sınırları); timingOnly: duyarlılığı yanlış yayımlanmış ya da bir yatayı ölü istasyonlar; lag: arşivlerin olağan gecikmesi (s) */
+export const config = { region: [33.5, 43.5, 23.5, 46.5], timingOnly: new Set(["A0.BVR3", "A0.EGV3", "BS.RAZG", "BS.TRAN"]), lag: 303 };
 const SPAN = 30.01, WORK = 4, QUEUE = 2000;                                     // seçici penceresi (s); bir adımda en çok pencere; bekleyen çağrı sınırı (açılışta arşivin 10 dakikası birden gelir)
 const AHEAD = 60;                                                               // s; bilgisayarın saati de biraz yanlış olabilir
 const POOL = 1800, ACTIVE = 1500, YOUNG = 180;                                  // s; pikler bu kadar saklanır; deprem bu kadar güncellenir; bu yaştan sonra seyrek baştan ilişkilendirilir
@@ -508,8 +508,7 @@ export class Engine {
   /* ---- arşiv istekleri ---- */
 
   /* Etkin depremler, sonra şüpheliler için arşivden istenecek istasyonlar: [anahtarlar, başlangıç, bitiş] ya da null */
-  wanted(src, now, n = 4) {
-    const { lag } = config;
+  wanted(src, now, lag = config.lag, n = 4) {
     for (const ev of [...this.events].sort((a, b) => (magOf(b)[0] ?? 0) - (magOf(a)[0] ?? 0))) {
       const mag = magOf(ev)[0] ?? 3, s = ev.sol, [, radius, most] = [[3, 120, 12], [4, 200, 20], [5, 300, 32], [11, 500, 48]].find(v => mag < v[0]), [d, order] = this.around(s);
       const first = ev.members.filter(p => !p.ph).sort((a, b) => a.t - b.t).slice(0, n).map(p => p.key);       // konum yanlışsa bunların S'si düzeltir

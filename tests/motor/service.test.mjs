@@ -105,6 +105,18 @@ test("arşiv: Kandilli iki bağlantıyla, her biri ayrı istasyonlardan okunur (
   a.run(); await null;
   assert.deepEqual(open.map(b => b.length).sort(), [12, 8]); assert.equal(new Set(open.flat()).size, 20);
 });
+test("arşiv: AFAD ve Bulgaristan kayıtları kendi gecikmeleriyle istenir, deprem isteği de o gecikmeyi bekler, sunucu sık yoklanmaz", () => {
+  for (const [name, lag] of [["orfeus", 365], ["niep", 280], ["noa", 303]]) {
+    const asked = [], e = { ...engine(), inv: { "X.A": sta(39, 30, { src: name }) }, wanted: (...a) => { asked.push(a); return null; } }, a = new Archive(name, ARCHIVES[name], e);
+    assert.equal(a.scan(NOW)[0].b, NOW - lag); a.event(NOW); assert.deepEqual(asked, [[name, NOW, lag]]);
+    assert.equal(a.pause, name === "noa" ? 1 : 10);
+  }
+});
+test("istasyon listesinde açık AFAD, Bulgaristan ve Yunan ivme istasyonları var; hepsi kendi arşivinden", () => {
+  const from = (net, src) => Object.keys(INV).filter(k => k.startsWith(net + ".") && INV[k].src === src);
+  for (const k of ["TU.ANDN", "TU.AYDN", "TU.BORA"]) assert.ok(from("TU", "orfeus").includes(k) && INV[k].vel, k);
+  assert.ok(from("BS", "niep").filter(k => INV[k].vel).length >= 13); assert.ok(["HI.RDI1", "HI.MYT1", "HI.KOS2", "HI.KRL1"].every(k => from("HI", "noa").includes(k) && INV[k].acc));
+});
 test("arşiv: sırası geç gelen istasyondan da motor açılmadan öncesi istenir; uzun kesintiden sonra en çok 20 dakika geri gidilir", () => {
   const e = engine(), a = new Archive("koeri", cfg(6), e), first = a.scan(NOW), late = a.scan(NOW + 400);
   assert.ok(first[0].a < NOW - 900 && first[0].b > NOW - 310); assert.ok(late.every(r => r.a === first[0].a && r.b === first[0].b + 400));

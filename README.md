@@ -8,8 +8,8 @@ Türkiye ve yakın çevresi için bağımsız deprem çözümleme sistemi. Yaln�
 
 ## Nasıl çalışır?
 
-1. **Canlı katman.** 73 istasyon SeedLink ile saniyeler içinde gelir. Üç PhaseNet modeli P ve S dalgalarını okur, okumalar bölge genelinde aranan bir depremle eşleşince ilk çözüm ekrana düşer. Çözüm her saniye yeni verilerle iyileşir.
-2. **Arşiv katmanı.** KOERI ve Atina'nın yaklaşık 320 istasyonu sürekli taranır; bu veriler 5 dakika geriden gelir, bir tur Atina'da 1, KOERI'de 2–4 dakika sürer. Küçük depremleri bu katman yakalar, büyüklerin konumunu ve fay düzlemini yakın istasyonlarla kesinleştirir. Tarama yalnızca düşey kayıtları alır. Bunlar bir depremden kuşkulandırır ama kanıt yetmezse, yakın istasyonların yatay kayıtları ayrıca istenir: S dalgası varsa deprem yayımlanır, yoksa kuşku düşer.
+1. **Canlı katman.** 76 istasyon SeedLink ile saniyeler içinde gelir. Üç PhaseNet modeli P ve S dalgalarını okur, okumalar bölge genelinde aranan bir depremle eşleşince ilk çözüm ekrana düşer. Çözüm her saniye yeni verilerle iyileşir.
+2. **Arşiv katmanı.** KOERI, Atina ve Bulgaristan'ın istasyonları ile AFAD'ın dışarıya açık üç istasyonu (Andırın, Aydın, Eskişehir), toplam 355 kadar istasyon sürekli taranır; bu veriler 5–6 dakika geriden gelir, bir tur Atina'da 1, KOERI'de 2–4 dakika sürer. Küçük depremleri bu katman yakalar, büyüklerin konumunu ve fay düzlemini yakın istasyonlarla kesinleştirir. Tarama yalnızca düşey kayıtları alır. Bunlar bir depremden kuşkulandırır ama kanıt yetmezse, yakın istasyonların yatay kayıtları ayrıca istenir: S dalgası varsa deprem yayımlanır, yoksa kuşku düşer.
 
 | Hesap | Yöntem |
 |---|---|
@@ -28,7 +28,7 @@ Site GitHub Pages'te durur ve hep açıktır; GitHub yalnızca sayfayı barınd�
 | Siteyi açanın tarayıcısında | Buluttaki motora ulaşılamazsa önerilir; sayfa açık kaldıkça | Gerekmez |
 | Kendi bilgisayarınızda ya da sunucunuzda (Python) | Bilgisayar açık kaldıkça | [Aşağıda](#python-motoru) |
 
-İlk ikisi aynı JavaScript motorudur ([deprem/web/motor/](deprem/web/motor)); Python motorunun hesaplarını kullanır. Yapay zekâ seçiciyi her saniye değil, ön tetikleyicinin sinyal gördüğü ve dalganın beklendiği yerlerde çalıştırır; ücretsiz planın işlemci ve bellek sınırına böyle sığar. Tarayıcıdaki motor yalnız 58 canlı istasyonu dinler: tarayıcılar KOERI ve Atina arşivlerine erişemez.
+İlk ikisi aynı JavaScript motorudur ([deprem/web/motor/](deprem/web/motor)); Python motorunun hesaplarını kullanır. Yapay zekâ seçiciyi her saniye değil, ön tetikleyicinin sinyal gördüğü ve dalganın beklendiği yerlerde çalıştırır; ücretsiz planın işlemci ve bellek sınırına böyle sığar. Tarayıcıdaki motor yalnız 61 canlı istasyonu dinler: tarayıcılar KOERI ve Atina arşivlerine erişemez.
 
 Cloudflare'deki motora ulaşılamazsa sayfa bunu yazar ve tarayıcıdakini önerir; bağlantı gelince kendiliğinden ona döner.
 
@@ -148,7 +148,7 @@ OpenStreetMap'in kendi döşeme sunucusu yalnızca hafif kullanım içindir. Ziy
 
 ## Daha hızlı ve daha duyarlı yapmak
 
-Hızı belirleyen, canlı veri veren istasyon sayısıdır: 73 canlı istasyonun yalnızca 12 kadarı Türkiye'dedir. KOERI ya da AFAD'dan canlı SeedLink erişimi alınırsa:
+Hızı belirleyen, canlı veri veren istasyon sayısıdır: 76 canlı istasyonun yalnızca 11'i Türkiye'dedir. KOERI ya da AFAD'dan canlı SeedLink erişimi alınırsa:
 
 1. [deprem/config.py](deprem/config.py) içindeki `SERVERS` listesine sunucuyu ekleyin: `{"name": "koeri", "host": "...", "proto": 3}`
 2. İstasyon listesini yenileyin: `python -m deprem.stations`
@@ -172,7 +172,7 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 - Canlı istasyonların uzak olduğu yerlerde (Van gibi) ilk konum 20–30 km kayabilir; 6–8 dakika sonra gelen yakın istasyonlarla düzelir.
 - Canlı ağın seçemediği küçük depremler 6–8 dakika sonra görünür.
 - Bulut motoru, Python motorunun bulduğu 29 küçük depremin (M1,0–3,0) 26'sını aynı kayıtlardan buldu; konum farkının ortancası 0,6 km. Kaçırdığı üçünde dalga gürültü düzeyindeydi ya da konum çok belirsizdi.
-- Her deprem yakalanamaz. AFAD'ın yaklaşık 1000 istasyonluk ağı dışarıya kapalıdır; çok küçük depremler ve büyük bir depremin hemen ardındaki artçılar kaçabilir.
+- Her deprem yakalanamaz. AFAD'ın 1.100'ü aşkın istasyonundan yalnız üçünün verisi dışarıya açıktır; çok küçük depremler ve büyük bir depremin hemen ardındaki artçılar kaçabilir.
 - Yanlış bir çözüm yayımlanırsa motor sonraki verilerle onu geri çeker. "Kalite D" zayıf çözüm demektir.
 - Şiddet değerleri bir zemin haritası içermez; yumuşak zeminde bir derece yüksek olabilir.
 
@@ -186,4 +186,4 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 
 ## Kaynaklar
 
-Dalga biçimleri: Boğaziçi Üniversitesi Kandilli Rasathanesi (KOERI), Atina Ulusal Gözlemevi (NOA), GEOFON/GFZ, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet (Zhu ve Beroza), SeisBench ağırlıkları (INSTANCE, GEOFON, STEAD). Yazı tipi: Poppins (SIL OFL 1.1). Harita: © OpenStreetMap katkıcıları (ODbL). Yer adları: GeoNames (CC BY 4.0).
+Dalga biçimleri: Boğaziçi Üniversitesi Kandilli Rasathanesi (KOERI), Atina Ulusal Gözlemevi (NOA), Selanik'teki ITSAK ([HI](https://doi.org/10.7914/SN/HI)), AFAD ([TU](https://doi.org/10.7914/SN/TU), ORFEUS üzerinden), Bulgaristan ulusal ağı ([BS](https://doi.org/10.7914/SN/BS), NIEP üzerinden), GEOFON/GFZ, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet (Zhu ve Beroza), SeisBench ağırlıkları (INSTANCE, GEOFON, STEAD). Yazı tipi: Poppins (SIL OFL 1.1). Harita: © OpenStreetMap katkıcıları (ODbL). Yer adları: GeoNames (CC BY 4.0).

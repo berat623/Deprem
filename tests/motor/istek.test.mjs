@@ -10,7 +10,7 @@ const copy = ev => ({ ...ev, sta: new Map(ev.sta), sol: { ...ev.sol }, members: 
 test("arşivden önce en yakın istasyonlar istenir", () => {
   const s = new Sim(INV);
   s.play(FEED.map(r => live(r)), T0 + 60);
-  assert.equal(s.eng.wanted("koeri", T0 + 200), null);
+  assert.equal(s.eng.wanted("koeri", T0 + 200), null); assert.equal(s.eng.wanted("koeri", T0 + 420, 500), null);                // daha geç düşen arşiv daha geç sorulur
   const [keys, a, b] = s.eng.wanted("koeri", T0 + 420);
   assert.ok(keys.length && keys.every(k => dist(LAT, LON, INV[k].lat, INV[k].lon) < 150)); assert.ok(a < T0 - 60 && b > T0 + 60);
   assert.ok(!s.eng.wanted("koeri", T0 + 420)[0].some(k => keys.includes(k)));

@@ -122,6 +122,15 @@ def test_a_station_whose_turn_comes_late_is_also_asked_from_before_the_start():
     assert {r[4] - r[3] for r in a._scan(NOW)} == {1200}
 
 
+def test_sources_that_lag_differently_are_asked_and_paced_differently():
+    eng = FakeEngine()
+    eng.inv = {f"X.{src}": station(39, 30, src=src) for src in config.ARCHIVES}
+    eng.waves = Waves(eng.inv)
+    made = {src: archive.Archive(src, eng) for src in config.ARCHIVES}
+    assert {src: round(NOW - a._scan(NOW)[0][4]) for src, a in made.items()} == {"koeri": 303, "noa": 303, "orfeus": 365, "niep": 280}
+    assert {src: a.pause for src, a in made.items()} == {"koeri": 1, "noa": 1, "orfeus": 10, "niep": 10}
+
+
 async def test_next_round_continues_where_data_ended(server):
     await drive(server, 5)
     first = {r[1]: r for r in server["bodies"][0]}

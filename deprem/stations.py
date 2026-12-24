@@ -17,9 +17,9 @@ VEL, ACC = ("HH", "BH", "SH", "EH"), ("HN", "EN", "BN", "HL")          # tercih 
 def corner_period(text, band):
     """Sensör açıklamasından köşe periyodu (s)."""
     t = text.replace(",", " ")
-    if re.search(r"L-?4|GS-13|LE-3D|SP UL", t):
+    if re.search(r"L-?4|G?S-?13\b|LE-3D|SP UL", t):
         return 1
-    for pat in (r"(\d+(?:\.\d+)?)\s*s\b", r"\bT(\d+)SPH", r"(?:rillium|RILLIUM)\D{0,12}?[- .](\d+)", r"/(\d+)\s*seismometer", r"/(\d+)$", r"PH (\d+)"):
+    for pat in (r"(\d+(?:\.\d+)?)\s*s\b", r"\bT(\d+)SPH", r"(?:rillium|RILLIUM)\D{0,12}?[- .](\d+)", r"/(\d+)(?:BS)?\s*seismometer", r"151B (\d+)", r"/(\d+)$", r"PH (\d+)"):
         if m := re.search(pat, t):
             if 0.5 <= float(m[1]) <= 400:
                 return float(m[1])
@@ -37,10 +37,10 @@ def parse(text, src, allow=None, now=None):
         net, sta, loc, cha = (x.strip() for x in f[:4])
         key, band = f"{net}.{sta}", cha[:2]
         try:
-            sens, sps = float(f[11]), float(f[14])
+            sens, sps = float(f[11]) * config.GAIN.get(key, 1), float(f[14])
         except ValueError:
             continue
-        if sens <= 0 or sps < 20 or cha[2] not in "ZNE12" or (allow is not None and band not in allow.get(key, ())):
+        if sens <= 0 or sps < 20 or cha[2] not in "ZNE12" or key in config.BROKEN or (allow is not None and band not in allow.get(key, ())):
             continue
         s = raw.setdefault(key, {"lat": float(f[4]), "lon": float(f[5]), "elev": float(f[6] or 0), "src": src, "g": {}})
         s["g"].setdefault((band, loc), {})[cha[2]] = dict(sens=sens, sps=sps, az=float(f[8] or 0), acc="**2" in f[13], T0=corner_period(f[10], band))

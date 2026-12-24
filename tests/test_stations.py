@@ -16,7 +16,8 @@ BALB = HDR + "".join(row("KO", "BALB", "", "EH" + c, a, d, G40, 620475319.1, "m/
     ("Nanometrics T120SPH", "HH", 120), ("TrilliumCompact.120.749", "SH", 120), ("GFZ:GE1993:Trillium-240/g=1200", "BH", 240),
     ("GFZ:GE1993:STS-2/N/g=1500", "SH", 120), ("Guralp CMG-3ESP/30 seismometer", "SH", 30), ("TRILLIUM-40", "BH", 40),
     ("L4-3D/g=170", "EH", 1), ("Trillium Compact PH 20", "HH", 20), ("LE-3Dlite MkII, 1 s, 400 V/m/s-RT130", "HH", 1),
-    ("120s", "HH", 120), ("", "HH", 60), ("", "EH", 1), ("GEObit GEOtiny, 10 s, 195 V/M/S", "HH", 10)])
+    ("120s", "HH", 120), ("", "HH", 60), ("", "EH", 1), ("GEObit GEOtiny, 10 s, 195 V/M/S", "HH", 10),
+    ("S13 seismometer", "HH", 1), ("Guralp 3ESP/120BS seismometer", "HH", 120), ("Guralp CMG40T/30BS seismometer", "HH", 30), ("REFTEK 151B 30 seismometer", "HH", 30)])
 def test_corner_period_parsed_from_sensor_text(text, band, expect):
     assert stations.corner_period(text, band) == expect
 
@@ -27,6 +28,14 @@ def test_station_groups_velocity_and_acceleration():
     assert st["acc"]["codes"] == ["HNZ", "HNN", "HNE"]
     assert st["vel"]["sens"][0] == pytest.approx(620475319.1)
     assert (st["lat"], st["lon"]) == (39.65, 27.86)
+
+
+def test_known_metadata_faults_are_corrected_and_broken_sensors_left_out():
+    def of(net, sta, src):
+        return stations.parse(HDR + "".join(row(net, sta, "", "HH" + c, a, d, "T", 9e8, "M/S", 100) for c, a, d in (("Z", 0, -90), ("N", 0, 0), ("E", 90, 0))), src)
+    assert of("TU", "ANDN", "orfeus")["TU.ANDN"]["vel"]["sens"] == pytest.approx([1.8e9] * 3)
+    assert of("TU", "BORA", "orfeus")["TU.BORA"]["vel"]["sens"] == [9e8] * 3
+    assert of("BS", "LOZB", "niep") == {}
 
 
 def test_expired_epoch_and_zero_scale_are_ignored():

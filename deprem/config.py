@@ -21,15 +21,22 @@ SERVERS = [
 ]
 # Açık dalga formu arşivleri (yaklaşık 5 dk geriden gelir); networks: taranan ağlar, lag: verinin arşive düşme gecikmesi (s), batch: istek başına istasyon,
 # lines: aynı anda açık istek, first: motor açılırken arşivin güncel ucundan ne kadar geriye bakılacağı (s; bir tur ve bir depremin çözümü kadar).
-# KOERI her kanalı, istenen süreden bağımsız, 1–4 s bekletir: iki bağlantı turu yarıya indirir, altısını birden reddeder
+# pause: istekler arası (s; yazılmamışsa 1), birkaç istasyonluk sunucu sık yoklanmasın.
+# KOERI her kanalı, istenen süreden bağımsız, 1–4 s bekletir: iki bağlantı turu yarıya indirir, altısını birden reddeder.
+# shortcut: orfeus'a (AFAD'ın açık istasyonları) veri 335 s'de bir topluca düşer, 28–363 s geridendir; en geç hâli beklenir. Canlı erişim alınınca SERVERS'a geçilir
 ARCHIVES = {
     "koeri": {"url": "http://eida.koeri.boun.edu.tr/fdsnws", "networks": ["KO"], "lag": 303, "batch": 12, "lines": 2, "first": 600},
-    "noa": {"url": "http://eida.gein.noa.gr/fdsnws", "networks": ["HL", "HT", "HA", "HP"], "lag": 303, "batch": 45, "lines": 1, "first": 420},
+    "noa": {"url": "http://eida.gein.noa.gr/fdsnws", "networks": ["HL", "HT", "HA", "HP", "HI"], "lag": 303, "batch": 45, "lines": 1, "first": 420},
+    "orfeus": {"url": "https://www.orfeus-eu.org/fdsnws", "networks": ["TU"], "lag": 365, "batch": 45, "lines": 1, "first": 420, "pause": 10},
+    "niep": {"url": "https://eida-sc3.infp.ro/fdsnws", "networks": ["BS"], "lag": 280, "batch": 45, "lines": 1, "first": 420, "pause": 10},
 }
-# Yayımlanan duyarlılığı yaklaşık 200 kat yanlış istasyonlar (Aralık 2026 Van depremleriyle ölçüldü): varış zamanı kullanılır, genliği kullanılmaz
-TIMING_ONLY = {"A0.BVR3", "A0.EGV3"}
+# Yayımlanan duyarlılığı yaklaşık 200 kat yanlış (A0; Aralık 2026 Van depremleriyle ölçüldü) ya da bir yatayı ölü (BS) istasyonlar: varış zamanı kullanılır, genliği kullanılmaz
+TIMING_ONLY = {"A0.BVR3", "A0.EGV3", "BS.RAZG", "BS.TRAN"}
+# 18 Aralık 2026 Hokkaido M7,1'in 10–30 s'lik P dalgası bölgenin her yerinde 10 µm/s iken: yayımlanan duyarlılığı bu kat düşük istasyonlar (S dalgası da aynı katı verir) ve sinyal vermeyen algılayıcılar
+GAIN = {"TU.ANDN": 2, "TU.AYDN": 2.5}
+BROKEN = {"BS.JMB", "BS.LOZB", "BS.PLVB", "BS.YUND"}
 # Yalnızca istasyon bilgisi alınan merkezler
 METADATA = {
     "earthscope": "https://service.earthscope.org/fdsnws", "geofon": "https://geofon.gfz.de/fdsnws",
-    "ingv": "http://webservices.ingv.it/fdsnws", "resif": "https://ws.resif.fr/fdsnws", "niep": "https://eida-sc3.infp.ro/fdsnws",
+    "ingv": "http://webservices.ingv.it/fdsnws", "resif": "https://ws.resif.fr/fdsnws",
 }

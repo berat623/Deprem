@@ -33,8 +33,9 @@ class Archive:
     """Arşivi sürekli dolaşır; sunucuya en çok cfg["lines"] bağlantı açar."""
 
     def __init__(self, name, engine, clock=time.time, pause=1.0):
-        self.name, self.engine, self.clock, self.pause = name, engine, clock, pause
+        self.name, self.engine, self.clock = name, engine, clock
         self.cfg, inv = config.ARCHIVES[name], engine.inv
+        self.pause = self.cfg.get("pause", pause)
         keys = [k for k, s in inv.items() if s["src"] == name and "live" not in s and "vel" in s]
         self.groups = collections.deque(neighbours(inv, keys, self.cfg["batch"]))
         self.empty = collections.Counter()                      # art arda veri vermeyen istasyonlar
