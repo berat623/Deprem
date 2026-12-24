@@ -34,7 +34,7 @@ const around = (v, r) => [-1, 1].map(k => [v.lat + k * r / 111.2, v.lon + k * r 
 function summary(v) {
   const near = v.place, mw = v.magtype === "Mw" && v.ml;
   return facts([
-    ["Büyüklük", h("b", {}, `${kind(v.magtype)} ${num(v.mag)}`), ` ± ${num(v.magerr)} (${v.nmag} istasyon)`, mw && `, ML ${num(v.ml.value)}`],
+    ["Büyüklük", h("b", {}, `${kind(v.magtype)} ${num(v.mag)}`), `${v.nmag > 1 ? ` ± ${num(v.magerr)}` : ""} (${v.nmag} istasyon)`, mw && `, ML ${num(v.ml.value)}`],
     ["Derinlik", h("b", {}, `${num(v.depth)} km`), v.fixed ? " (veri yetersiz, sabit alındı)" : ` ± ${num(v.zerr)}`],
     ["Konum", `${num(v.lat, 4)} K, ${num(v.lon, 4)} D ± ${num(v.smaj)} km`],
     near.near && ["En yakın yerleşim", `${near.near}, ${num(near.km)} km ${near.dir}${near.dir.endsWith("i") ? "nde" : "nda"}`],

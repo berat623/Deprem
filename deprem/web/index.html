@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="tr">
-<!-- Kayıtlar: Kandilli (KOERI), Atina (NOA), GEOFON, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet, SeisBench. Yer adları: GeoNames (CC BY 4.0). Kaynak kod: https://github.com/berat623/Deprem -->
+<!-- Kayıtlar: Kandilli (KOERI), Atina (NOA), GEOFON, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet, SeisBench. Yer adları: GeoNames (CC BY 4.0). Yazı tipi: Poppins (SIL OFL 1.1). Kaynak kod: https://github.com/berat623/Deprem -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,113 +9,126 @@
 <meta name="theme-color" content="#fffff2">
 <title>Canlı Deprem</title>
 <link rel="icon" href="static/icon.svg" type="image/svg+xml">
+<link rel="preload" href="static/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="static/poppins-400-ext.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="static/poppins-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="static/poppins-600-ext.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-:root { --paper: #fffff2; --ink: #17170f; --dim: #5f5d4c; --rule: #cdc9b1; --hover: #f5f2d8; --red: #b3201a; --blue: #1d4f91; font: 15px/1.55 ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; -webkit-text-size-adjust: 100%; }
+@font-face { font-family: Poppins; font-weight: 400; font-display: swap; src: url("static/poppins-400-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
+@font-face { font-family: Poppins; font-weight: 400; font-display: swap; src: url("static/poppins-400.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2212; }
+@font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url("static/poppins-600-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
+@font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url("static/poppins-600.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2212; }
+/* yazı ve boşluklar ekranın genişliğiyle kendiliğinden büyüyüp küçülür */
+:root { --paper: #fffff2; --ink: #17170f; --dim: #5f5d4c; --rule: #e3dfc9; --hover: #f5f2d8; --red: #b3201a; --blue: #1d4f91; font: clamp(14px, 13px + .13vw, 16px)/1.5 Poppins, "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
-body { max-width: 1140px; margin: 0 auto; padding: 14px 16px 32px; background: var(--paper); color: var(--ink); }
+body { max-width: 1200px; margin: 0 auto; padding: clamp(12px, 2vw, 24px) clamp(12px, 2.6vw, 30px) 36px; background: var(--paper); color: var(--ink); }
 a { color: var(--blue); }
+b { font-weight: 600; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* başlık: noktalar boş kalan yeri doldurur, başlığa yaklaşınca sismograf çizgisine döner */
-.dots { display: flex; gap: 1ch; font-size: 1rem; }
-.dots::before, .dots::after { content: "........................................................................................................................................"; flex: 1 1 0; display: flex; overflow: hidden; white-space: nowrap; color: var(--dim); }
-.dots::before { justify-content: flex-end; }
-h1.dots::before { content: "...................................................................................................:.:|:.||:|.:.:"; }
-h1.dots::after { content: ":.:.|:||.:|:.:..................................................................................................."; }
+/* başlık: iki yanında sismograf çizgisi */
+header { text-align: center; color: var(--dim); font-size: .93rem; }
+h1 { display: flex; align-items: center; gap: clamp(10px, 2vw, 22px); margin-bottom: 2px; color: var(--ink); font-size: clamp(1.35rem, 1rem + 1.5vw, 1.95rem); font-weight: 600; line-height: 1.3; white-space: nowrap; }
+h1::before, h1::after { content: ""; flex: 1; height: 1.3em; background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 74 36"><path d="M0 18l4-3 4 6 4-8 4 12 4-20 4 27 4-29 4 24 4-16 4 11 4-7 4 5 4-3 4 1H74" fill="none" stroke="%235f5d4c" stroke-width="1.7" stroke-linejoin="round"/></svg>') no-repeat right / auto 100%, linear-gradient(var(--dim), var(--dim)) no-repeat left / calc(100% - 2.67em) 1px; }
+h1::after { transform: scaleX(-1); }
 h1 a { color: inherit; text-decoration: none; }
-.top { text-align: right; margin: 12px 0; }
+.top { text-align: right; margin: 6px 0 4px; font-size: 1rem; }
+.top a { display: inline-block; padding: 6px 4px; }
 
 /* liste: büyüklük arttıkça satır koyulaşır */
 table { border-collapse: collapse; }
 #list table { width: 100%; }
-th { text-align: left; font-weight: 700; vertical-align: bottom; white-space: nowrap; }
-th::after { content: ""; display: block; border-bottom: 2px dashed; margin: 2px 0 5px; }
-th, td { padding: 1px 1.1ch; }
+th { text-align: left; font-size: .9em; font-weight: 600; white-space: nowrap; border-bottom: 2px solid var(--ink); }
+th, td { padding: .28em .8em; }
+td { border-bottom: 1px solid var(--rule); }
 #list td { white-space: nowrap; }
 #list td:nth-child(7) { white-space: normal; width: 99%; }
-#list tr > :nth-child(5), #list tr > :nth-child(8) { text-align: right; }
+#list tr > :is(:nth-child(3), :nth-child(4), :nth-child(5), :nth-child(8)) { text-align: right; }
+#list td b { display: inline-block; min-width: 2em; text-align: right; }
 #list td a { color: inherit; text-decoration: none; }
 #list tr[data-id]:hover { background: var(--hover); cursor: pointer; }
 #list tr[data-id]:hover a { text-decoration: underline; }
 .m0 { color: var(--dim); }
-.m3, .m4, .m5 { font-weight: 700; }
+.m3, .m4, .m5 { font-weight: 600; }
 .m4 { color: var(--red); }
 #list tr.m5, #list tr.m5:hover { background: var(--red); color: #fff; }
 abbr { text-decoration: none; }
-.new td:nth-child(7)::after { content: "◄ yeni"; display: inline-block; margin-left: 1ch; color: var(--red); font-weight: 700; }
-#list .m5 td:nth-child(7)::after { color: #fff; }
 
 /* ayrıntı ve harita */
-#more h2 { font-size: 1.25rem; margin: 10px 0 2px; text-wrap: balance; }
+#more h2 { font-size: clamp(1.2rem, 1rem + .8vw, 1.55rem); font-weight: 600; line-height: 1.3; margin: 8px 0 2px; text-wrap: balance; }
 #more h2:focus { outline: none; }
-#more h3 { margin: 26px 0 8px; font-size: 1rem; }
-#more section p, .note { color: var(--dim); font-size: 13px; }
-.two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; margin-top: 14px; align-items: start; }
-.facts div { display: flex; gap: 1ch; }
-.facts dt { flex: 0 0 19ch; overflow: hidden; white-space: nowrap; color: var(--dim); }
-.facts dt::after { content: " .............................."; }
-.facts dd { flex: 1; min-width: 0; }
+#more h3 { margin: 28px 0 10px; font-size: 1.1rem; font-weight: 600; }
+#more section p { color: var(--dim); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 18px 30px; margin-top: 14px; align-items: start; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
+.facts div { display: contents; }
+.facts dt, .facts dd { padding: .36em 0; border-bottom: 1px solid var(--rule); }
+.facts dt { display: flex; justify-content: space-between; gap: .7em; color: var(--dim); }
+.facts dt::after { content: ":"; }
+.facts dd { padding-left: .8em; }
+section .facts, section table { max-width: 640px; }
 .scroll { overflow-x: auto; }
 .scroll table { white-space: nowrap; }
 .fault { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; }
 .fault > div { min-width: 0; }
-.fault canvas { width: 150px; height: 150px; }
+.fault .scroll + .scroll { margin-top: 12px; }
+.fault canvas { width: 160px; height: 160px; }
 canvas { display: block; }
 .plot { position: relative; margin: 8px 0; }
 .plot canvas { width: 100%; }
-.tip { position: absolute; padding: 0 1ch; background: var(--ink); color: var(--paper); font-size: 13px; pointer-events: none; white-space: nowrap; }
-.keys span { margin-right: 3ch; }
-.keys i { display: inline-block; width: 2ch; height: 3px; margin-right: 1ch; vertical-align: middle; background: var(--c); }
+.tip { position: absolute; padding: 0 .6em; background: var(--ink); color: var(--paper); font-size: .87rem; pointer-events: none; white-space: nowrap; }
+.keys span { margin-right: 1.6em; }
+.keys i { display: inline-block; width: 1.1em; height: 3px; margin-right: .5em; vertical-align: middle; background: var(--c); }
 .bar { width: 90px; height: 9px; background: linear-gradient(var(--ink), var(--ink)) no-repeat 0 / var(--w); }
 details { margin-top: 14px; }
-summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
-button { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--ink); padding: 5px 1.4ch; cursor: pointer; }
+summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+button { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--ink); border-radius: 4px; padding: 5px 1em; margin: 0 6px 6px 0; cursor: pointer; }
 button:hover { background: var(--hover); }
 button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
-.map { position: relative; height: 380px; overflow: hidden; border: 1px solid var(--ink); background: #e9e7d5; touch-action: none; user-select: none; cursor: grab; }
-.map.big { height: max(360px, calc(100vh - 230px)); }
-.map img, .map svg { position: absolute; left: 0; top: 0; max-width: none; }
+.map { position: relative; height: clamp(300px, 46vh, 420px); overflow: hidden; border: 1px solid var(--ink); border-radius: 4px; background: #e9e7d5; touch-action: none; user-select: none; cursor: grab; }
+.map.big { height: max(380px, calc(100dvh - 190px)); }
+.map img, .map svg, .sheet { position: absolute; left: 0; top: 0; max-width: none; }
+.sheet { transform-origin: 0 0; }
 .map img { width: 256px; height: 256px; pointer-events: none; filter: saturate(.55); }
-.map svg { z-index: 1; overflow: visible; width: 1px; height: 1px; font-size: 13px; font-weight: 700; }
+.map svg { z-index: 1; overflow: visible; width: 1px; height: 1px; font-size: 13px; font-weight: 600; }
 .map a circle { fill: currentColor; fill-opacity: .4; stroke: currentColor; stroke-width: 1.5; }
 .map a .m2 { color: var(--blue); }
 .map a .m5 { fill: var(--red); stroke: var(--red); }
 .map a:hover circle { fill-opacity: .8; }
 .map .zoom { position: absolute; z-index: 2; right: 8px; top: 8px; display: grid; gap: 6px; }
-.map .zoom button { width: 44px; height: 44px; font-size: 20px; line-height: 1; padding: 0; }
-.map p { position: absolute; z-index: 2; right: 0; bottom: 0; padding: 0 1ch; background: var(--paper); font-size: 12px; }
+.map .zoom button { width: 44px; height: 44px; margin: 0; font-size: 20px; line-height: 1; padding: 0; }
+.map p { position: absolute; z-index: 2; right: 0; bottom: 0; padding: 0 6px; background: var(--paper); font-size: 11px; }
+.map p a { color: var(--dim); text-decoration: none; }
+.map p.small { background: none; }
+.map p.small:not(:hover, :focus-within) span { display: none; }
 
-@media (max-width: 1100px) {
-  :root { font-size: 13px; }
-  th, td { padding: 1px .6ch; }
+@media (max-width: 1000px) {
+  th, td { padding: .28em .5em; }
   #list td span { display: none; }
 }
-@media (max-width: 620px) {
-  :root { font-size: 14px; }
-  body { padding: 10px 12px 28px; }
-  .dots span { text-align: center; }
+@media (max-width: 700px) {
   #list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  #list tr[data-id] { display: grid; grid-template-columns: 6.4ch auto auto auto auto 1fr; gap: 0 1.6ch; padding: 6px 4px; border-bottom: 1px dotted var(--dim); }
-  #list tr[data-id] td { padding: 0; font-size: 12.5px; }
-  #list td:nth-child(6) { grid-area: 1 / 1 / 3 / 2; align-self: center; }
-  #list td:nth-child(6) b { display: block; font-size: 21px; line-height: 1.1; }
-  #list td:nth-child(7) { grid-area: 1 / 2 / 2 / 7; width: auto; font-size: 14px !important; font-weight: 700; }
-  #list td:nth-child(3), #list td:nth-child(4) { display: none; }
+  #list tr[data-id] { display: grid; grid-template-columns: 3.4rem repeat(4, auto) 1fr; gap: 0 .85rem; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--rule); }
+  #list tr[data-id] td { padding: 0; border: 0; font-size: .86rem; text-align: left; }
+  #list tr[data-id] td:nth-child(3), #list tr[data-id] td:nth-child(4) { display: none; }
   #list td:nth-child(5)::after { content: " km"; }
-  #list td:nth-child(8)::after { content: " ist."; }
-  .two { grid-template-columns: minmax(0, 1fr); }
-  .map { height: 300px; }
+  #list tr[data-id] td:nth-child(6) { grid-area: 1 / 1 / 3 / 2; line-height: 1.2; }
+  #list tr[data-id] td b { display: block; font-size: 1.55rem; text-align: left; }
+  #list tr[data-id] td:nth-child(7) { grid-area: 1 / 2 / 2 / 7; width: auto; font-size: 1rem; font-weight: 600; }
+  #list tr[data-id] td:nth-child(8)::after { content: " ist."; }
+  .fault th { white-space: normal; vertical-align: bottom; }
+  .fault :is(th, td) { padding-left: 0; }
 }
 </style>
 <script type="module" src="static/app.js"></script>
 </head>
 <body>
 <header>
-<h1 class="dots"><a href="#">CANLI DEPREM LİSTESİ</a></h1>
-<p class="dots"><span id="count">Türkiye ve yakın çevresindeki son depremler</span></p>
-<p class="dots"><span>Otomatik çözümlerdir, uzman denetiminden geçmemiştir. Patlatmalar da listede olabilir.</span></p>
+<h1><a href="#">Canlı Deprem Listesi</a></h1>
+<p id="count">Türkiye ve yakın çevresindeki son depremler</p>
+<p>Otomatik çözümlerdir, uzman denetiminden geçmemiştir. Patlatmalar da listede olabilir.</p>
 <nav class="top" aria-label="Görünüm"><a href="#">Liste</a> | <a href="#harita">Harita</a></nav>
 </header>
 <main>

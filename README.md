@@ -186,4 +186,4 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 
 ## Kaynaklar
 
-Dalga biçimleri: Boğaziçi Üniversitesi Kandilli Rasathanesi (KOERI), Atina Ulusal Gözlemevi (NOA), GEOFON/GFZ, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet (Zhu ve Beroza), SeisBench ağırlıkları (INSTANCE, GEOFON, STEAD). Harita: © OpenStreetMap katkıcıları (ODbL). Yer adları: GeoNames (CC BY 4.0).
+Dalga biçimleri: Boğaziçi Üniversitesi Kandilli Rasathanesi (KOERI), Atina Ulusal Gözlemevi (NOA), GEOFON/GFZ, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet (Zhu ve Beroza), SeisBench ağırlıkları (INSTANCE, GEOFON, STEAD). Yazı tipi: Poppins (SIL OFL 1.1). Harita: © OpenStreetMap katkıcıları (ODbL). Yer adları: GeoNames (CC BY 4.0).

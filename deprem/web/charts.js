@@ -1,6 +1,6 @@
 /* Çizimler: odak mekanizması topu, derinlik eğrisi, dalga uyumu, kayıt kesiti */
 export const P = "#2a6fc4", SW = "#d9541e";
-const INK = "#17170f", MUTED = "#5f5d4c", GRID = "#dedac3", TRACE = "#45443a", FONT = "ui-monospace, 'Cascadia Mono', Consolas, monospace", RAD = Math.PI / 180;
+const INK = "#17170f", MUTED = "#5f5d4c", GRID = "#dedac3", TRACE = "#45443a", FONT = "Poppins, 'Segoe UI', sans-serif", RAD = Math.PI / 180;
 
 function canvas(w, h, draw) {
   const c = document.createElement("canvas"), k = devicePixelRatio || 1, g = c.getContext("2d");
@@ -51,7 +51,7 @@ export function ball({ m, planes, axes, style }, size) {
     return at(Math.atan2(y, x), Math.asin(Math.min(1, Math.max(0, Math.sin(t) * Math.sin(D)))));
   }));
   g.lineWidth = 3; g.strokeStyle = INK; g.beginPath(); g.arc(o, o, R, 0, 7); g.stroke();
-  g.font = `700 ${size / 10}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = INK;
+  g.font = `600 ${size / 10}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = INK;
   for (const k of "PT") g.fillText(k, ...at(axes[k][0] * RAD, axes[k][1] * RAD));
   return c;
 }

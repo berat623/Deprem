@@ -1,9 +1,9 @@
-/* Bulut motoru tanımlı değilken site, ev motorunun depoya yazdığı çözümleri gösterir (backup.js). Sayfa burada sahte öğelerle çalışır */
+/* Sahte öğelerle çalışan sayfa: bulut motoru tanımlı değilken depodaki çözümler (backup.js), haritanın ilk çizimi */
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
 class El {
-  kids = []; attrs = {}; className = ""; textContent = "";
+  kids = []; attrs = {}; style = {}; className = ""; textContent = "";
   get rows() { return this.kids; }
   append(...kids) { this.kids.push(...kids); }
   replaceChildren(...kids) { this.kids = kids; }
@@ -11,12 +11,12 @@ class El {
   addEventListener() {} contains() { return false; } remove() { this.shown = false; } after(x) { this.next = x; x.shown = true; } querySelector() { return null; } querySelectorAll() { return []; }
 }
 
-test("depodaki bildirim eskiyse motor kapalı görünür, eski deprem yeni sayılmaz; yeni bildirim gelince düzelir", async () => {
+test("depodaki bildirim eskiyse motor kapalı görünür; yeni bildirim gelince düzelir", async () => {
   const start = 1798070400, nodes = {}, node = q => nodes[q] ??= new El();
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: start * 1000 });
   const quake = { id: "a", t0: start - 26 * 3600 - 300, delay: 200, lat: 38.2, lon: 24.3, depth: 9, mag: 1.3, magtype: "ML", grade: "C", nsta: 5, place: "Néa Stíra (Yunanistan)", updated: 1 };
   let file = { now: start - 26 * 3600, tiles: "", bell: "https://zil.invalid/k", events: [quake], status: { online: 60, delayed: 300, live_age: 1 } };
-  const page = { documentElement: { dataset: { depo: "a/b", motor: "" } }, querySelector: node, createElement: () => new El(), addEventListener() {} };
+  const page = { documentElement: { dataset: { depo: "a/b", motor: "" } }, querySelector: node, createElement: () => new El(), createElementNS: () => new El(), addEventListener() {} };
   for (const [k, value] of Object.entries({ document: page, localStorage: {}, history: {}, location: { hash: "" }, scrollY: 0, scrollTo() {}, addEventListener() {}, CSS: { escape: s => s },
     EventSource: class {}, fetch: async () => ({ ok: true, json: async () => file }) })) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
@@ -31,4 +31,12 @@ test("depodaki bildirim eskiyse motor kapalı görünür, eski deprem yeni sayı
   mock.timers.tick(60000);
   await settle();
   assert.equal(box.shown, false);
+});
+
+test("harita ilk çizimden önce yenilenirse (sekme arkada açılınca) başlangıç görünümünü yitirmez", async () => {
+  globalThis.ResizeObserver = class { observe() {} };
+  const { OsmMap } = await import("../../deprem/web/map.js"), map = new OsmMap([[38, 26], [39, 27]], () => []);
+  Object.assign(map.box, { clientWidth: 600, clientHeight: 400 });
+  map.repaint();
+  assert.equal(map.z, 8); assert.ok(map.lat > 38 && map.lat < 39);
 });

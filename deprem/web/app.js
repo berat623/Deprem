@@ -24,11 +24,10 @@ export const json = async (path, how) => { const r = await fetch(path, how).catc
 export const S = { events: new Map(), offset: 0, tiles: "", ask: path => json(HOSTS[0] + path) };                       // ask: depremin ayrıntısını getirir
 export const now = () => Date.now() / 1000 + S.offset;
 const $ = q => PAGE.querySelector(q), body = PAGE && $("#list tbody"), rowOf = id => body.querySelector(`[data-id="${CSS.escape(id)}"]`);
-const fresh = e => now() - e.t0 - e.delay < 600;                                                                       // listeye düşeli 10 dakika olmamış
 
 function row(e) {
   const [date, time] = when(e.t0);
-  return h("tr", { class: size(e.mag) + (fresh(e) ? " new" : ""), "data-id": e.id },
+  return h("tr", { class: size(e.mag), "data-id": e.id },
     h("td", {}, date.slice(0, 5), h("span", {}, date.slice(5))), h("td", {}, time), h("td", {}, num(e.lat, 4)), h("td", {}, num(e.lon, 4)), h("td", {}, num(e.depth)),
     h("td", {}, h("b", {}, (e.magtype === "MLp" ? "~" : "") + num(e.mag)), ` ${kind(e.magtype)}`),
     h("td", {}, h("a", { href: `#${e.id}` }, place(e)), e.fault ? h("abbr", { title: "Fay düzlemi çözüldü" }, " ◑") : ""),
@@ -68,7 +67,6 @@ export const ON = {
   cancel({ id }) { S.events.delete(id); rowOf(id)?.remove(); count(); view?.update(id); },
   status(m) {
     beat = Date.now(); S.offset = m.now - beat / 1000;
-    for (const tr of body.querySelectorAll(".new")) if (!fresh(S.events.get(tr.dataset.id))) tr.classList.remove("new");
   },
 };
 const spare = () => backup ??= import("./backup.js");
