@@ -47,14 +47,12 @@ function put(e) {
 
 /* ---------- canlı bağlantı ---------- */
 let socket, beat = 0, tries = 0, backup;
-export function live(state, text) { const n = $("#live"); n.className = state; n.textContent = text; }
 export const ON = {
   hello(m) {
     S.tiles = m.tiles; S.offset = m.now - Date.now() / 1000;
     S.events = new Map(m.events.map(e => [e.id, e]));
     body.replaceChildren(...m.events.map(row));
     count();
-    if (m.status.online != null) ON.status({ ...m.status, now: m.now }); else live("", "Bağlandı, veri bekleniyor");
     view?.update();
   },
   event({ event: e }) {
@@ -70,8 +68,6 @@ export const ON = {
   cancel({ id }) { S.events.delete(id); rowOf(id)?.remove(); count(); view?.update(id); },
   status(m) {
     beat = Date.now(); S.offset = m.now - beat / 1000;
-    const late = !(m.live_age < 30);
-    live(late ? "" : "on", m.live_age == null ? "Bağlandı, veri bekleniyor" : `${late ? "Veri gecikiyor" : "Canlı"} · ${m.online} istasyon anlık, ${m.delayed - m.online} istasyon 5 dakika geriden · son veri ${Math.max(0, Math.round(m.live_age))} sn önce`);
     for (const tr of body.querySelectorAll(".new")) if (!fresh(S.events.get(tr.dataset.id))) tr.classList.remove("new");
   },
 };
@@ -84,7 +80,6 @@ function connect() {
   ws.onclose = () => {
     clearTimeout(late);
     if (!reached) HOSTS.push(HOSTS.shift());
-    if (!S.local) live("bad", tries ? "Motora ulaşılamıyor, yeniden deneniyor" : "Bağlantı koptu, yeniden deneniyor");
     if (REPO && tries === 3) spare().then(b => b.offer());
     setTimeout(connect, Math.min(15000, 1000 * 2 ** tries++) * (.7 + Math.random() * .6));
   };

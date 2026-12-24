@@ -8,7 +8,7 @@ class El {
   append(...kids) { this.kids.push(...kids); }
   replaceChildren(...kids) { this.kids = kids; }
   setAttribute(k, v) { this.attrs[k] = v; }
-  addEventListener() {} contains() { return false; } remove() {} after() {} querySelector() { return null; } querySelectorAll() { return []; }
+  addEventListener() {} contains() { return false; } remove() { this.shown = false; } after(x) { this.next = x; x.shown = true; } querySelector() { return null; } querySelectorAll() { return []; }
 }
 
 test("depodaki bildirim eskiyse motor kapalı görünür, eski deprem yeni sayılmaz; yeni bildirim gelince düzelir", async () => {
@@ -21,16 +21,14 @@ test("depodaki bildirim eskiyse motor kapalı görünür, eski deprem yeni sayı
     EventSource: class {}, fetch: async () => ({ ok: true, json: async () => file }) })) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
 
-  const { ON } = await import("../../deprem/web/app.js");
+  await import("../../deprem/web/app.js");
   await settle();
-  assert.equal(node("#live").textContent, "Motor şu an kapalı · son bildirim 26 saat önce");
+  const box = node(".top").next;
+  assert.match(box.kids[0], /^Motor şu an kapalı, son bildirim 26 saat önce\. /);
   assert.equal(node("#list tbody").kids[0].attrs.class, "m0");
 
   file = { ...file, now: start + 1 };
   mock.timers.tick(60000);
   await settle();
-  assert.equal(node("#live").textContent, "Motor çalışıyor · son bildirim 1 dk önce");
-
-  ON.status({ now: start + 60, online: 62, delayed: 300, live_age: -.7 });       // paketin sonu sunucu saatinden az ileride olabilir
-  assert.match(node("#live").textContent, /son veri 0 sn önce$/);
+  assert.equal(box.shown, false);
 });

@@ -46,30 +46,25 @@ function summary(v) {
     ["Durum", settled(v) ? "Son otomatik çözüm" : v.status === "ilk" ? "İlk çözüm, düzeliyor" : "Veri geldikçe düzeliyor"],
   ]);
 }
-/* Fay düzlemi çözümleri, güvenilen başta: küçük depremde kaba moment tensörü gürültüden etkilenir, motor onu büyüklükte de kullanmaz */
-export const faults = v => { const rank = m => m.kind === "fm" ? 1 : v.magtype === "Mw" ? 0 : 2; return v.mech.filter(m => m.quality !== "D").sort((a, b) => rank(a) - rank(b)); };
+/* Gösterilen tek fay düzlemi çözümü: küçük depremde kaba moment tensörü gürültüden etkilenir, motor onu büyüklükte de kullanmaz */
+export const mechanism = v => { const rank = m => m.kind === "fm" ? 1 : v.magtype === "Mw" ? 0 : 2; return v.mech.filter(m => m.quality !== "D").sort((a, b) => rank(a) - rank(b))[0]; };
 function fault(v, w, fold) {
-  const [best, other] = faults(v), side = rake => Math.abs(Math.abs(rake) - 90) < 22.5 ? "–" : Math.abs(rake) < 90 ? "sol" : "sağ";
-  if (!best) return part("Fay düzlemi", note(settled(v) ? "Güvenilir bir fay düzlemi için yeterli açık kayıt yok; küçük ya da az istasyonlu depremlerde bu olağandır." : "Yeterli kayıt gelince burada görünür."));
-  const solution = m => [h("div", { class: "fault" }, ball(m, 300), h("div", {},
+  const m = mechanism(v), side = rake => Math.abs(Math.abs(rake) - 90) < 22.5 ? "–" : Math.abs(rake) < 90 ? "sol" : "sağ";
+  return m ? part(`Fay düzlemi: ${m.style}`, h("div", { class: "fault" }, ball(m, 300), h("div", {},
     table(["Düzlem", "Doğrultu (strike)", "Eğim (dip)", "Kayma (rake)", "Yanal yön"], m.planes.map((p, i) => [`${i + 1}`, `${p[0]}°`, `${p[1]}°`, `${p[2]}°`, side(p[2])])),
     table(["Eksen", "Azimut", "Dalım"], [["P", "Basınç (P)"], ["T", "Gerilme (T)"], ["B", "Nötr (B)"]].map(([k, name]) => [name, ...m.axes[k].map(x => `${x}°`)])))),
-    note(`${m.kind === "mt" ? "Moment tensörü: dalga biçimi ters çözümü" : `${m.n} istasyonun ilk hareket yönü ve S/P genlik oranı, uyumsuzluk %${num(m.misfit * 100, 0)}`}. ${m.quality === "C" ? "Kalite C, kaba sonuç: açılar 30° ya da daha çok yanılabilir, fay türü daha güvenilirdir." : `Kalite ${m.quality}, belirsizlik ± ${num(m.spread, 0)}°.`} Koyu alan sıkışma, açık alan genişleme; alt yarımküre.`),
     m.kind === "mt" && [facts([["Moment büyüklüğü", h("b", {}, `Mw ${num(m.mw, 2)}`), `, M₀ ${(10 ** (1.5 * m.mw + 9.1)).toExponential(2).replace("e+", " × 10^")} N·m`], ["Merkez derinliği", `${num(m.depth, 0)} km`], ["Çift kuvvet payı", `%${m.dc}`], ["Dalga uyumu", `%${m.vr}, ${m.fits.length} istasyon, ${m.gap}° açıklık`]]),
-      fold("uyum", "Hesaplanan ve kaydedilen dalgalar", () => [h("p", { class: "keys" }, key("#45443a", "Kayıt"), key(SW, "Hesaplanan")), fits(m.fits, w), note("Derinliğe göre uyum:"), depthCurve(m, w)])]].flat();
-  return part(`Fay düzlemi: ${best.style}`, solution(best), other && fold("oteki", `Öteki yöntemin sonucu: ${other.style} (kalite ${other.quality})`, () => solution(other)));
+      fold("uyum", "Hesaplanan ve kaydedilen dalgalar", () => [h("p", { class: "keys" }, key("#45443a", "Kayıt"), key(SW, "Hesaplanan")), fits(m.fits, w), note("Derinliğe göre uyum:"), depthCurve(m, w)])]) : "";
 }
 function shaking({ intensity: I }) {
   return part("Şiddet (tahmin)", facts([["Merkezde", h("b", {}, I.roman), `, ${FELT[step(I.max)]}`], I.radii[3] && ["Hissedilen alan", `yaklaşık ${I.radii[3]} km yarıçap (III ve üzeri)`]]),
-    I.towns.length ? table(["Yerleşim", "km", "Şiddet", ""], I.towns.map(t => [t.name, num(t.d, 0), `${ROMAN[step(t.i)]} ${FELT[step(t.i)]}`, h("div", { class: "bar", style: `--w: ${t.i * 10}%` })])) : note("Hiçbir yerleşimde hissedilecek düzeyde sarsıntı beklenmiyor."),
-    note("Büyüklük, derinlik ve uzaklıktan hesaplanan ortalama değerlerdir; yumuşak zeminde bir derece yüksek olabilir."));
+    I.towns.length ? table(["Yerleşim", "km", "Şiddet", ""], I.towns.map(t => [t.name, num(t.d, 0), `${ROMAN[step(t.i)]} ${FELT[step(t.i)]}`, h("div", { class: "bar", style: `--w: ${t.i * 10}%` })])) : note("Hiçbir yerleşimde hissedilecek düzeyde sarsıntı beklenmiyor."));
 }
 function stations(v) {
   const at = (t, r) => t ? `${num(t - v.t0)} (${r > 0 ? "+" : ""}${num(r)})` : "–";
-  return [table(["İstasyon", "km", "P (sn)", "S (sn)", "ML", "İvme (cm/s²)", "Şiddet"], v.stations.map(s => [s.key, num(s.d, 0), at(s.p, s.pres), at(s.s, s.sres), num(s.ml), s.pga == null ? "–" : num(s.pga, s.pga < 1 ? 3 : 1), s.mmi == null ? "–" : ROMAN[step(s.mmi)]])),
-    note("P ve S: varış süresi, parantezde hesaplanandan farkı. İvme en büyük yatay ivmedir.")];
+  return table(["İstasyon", "km", "P (sn)", "S (sn)", "ML", "İvme (cm/s²)", "Şiddet"], v.stations.map(s => [s.key, num(s.d, 0), at(s.p, s.pres), at(s.s, s.sres), num(s.ml), s.pga == null ? "–" : num(s.pga, s.pga < 1 ? 3 : 1), s.mmi == null ? "–" : ROMAN[step(s.mmi)]]));
 }
-const past = v => [table(["Süre", "Büyüklük", "Derinlik", "Kayma", "Okuma"], v.history.map(x => [span(x.t - v.t0), `${kind(x.type)} ${num(x.mag)}`, `${num(x.z, 0)} km`, `${num(km(x, v))} km`, x.n])), note("Kayma: o anki konumun şimdiki konuma uzaklığı.")];
+const past = v => table(["Süre", "Büyüklük", "Derinlik", "Kayma", "Okuma"], v.history.map(x => [span(x.t - v.t0), `${kind(x.type)} ${num(x.mag)}`, `${num(x.z, 0)} km`, `${num(km(x, v))} km`, x.n]));
 
 /* ---------- görünüm ---------- */
 export function open(pane, id) {
@@ -86,7 +81,7 @@ export function open(pane, id) {
     if (wavesAt !== v.updated) { wavesAt = v.updated; S.ask(`${path}/waves`).then(x => { waves = x ?? []; if (pane.isConnected) draw(); }); }
     if (!waves?.length) return note(waves ? "Bu deprem için saklanmış kayıt yok." : "Kayıtlar yükleniyor…");
     return [h("p", {}, ["Düşey", "Kuzey–güney", "Doğu–batı"].map((name, i) => h("button", { "aria-pressed": String(comp === i), onclick: () => { comp = i; draw(); } }, name))),
-      h("p", { class: "keys" }, key(P, "P okuması"), key(SW, "S okuması")), section(waves, v, comp, pane.clientWidth), note("Her kayıt kendi en büyük genliğine göre çizilir. Yatay eksen, depremin oluşundan sonra geçen saniyedir.")];
+      h("p", { class: "keys" }, key(P, "P okuması"), key(SW, "S okuması")), section(waves, v, comp, pane.clientWidth)];
   }
   function draw(look = false) {
     const [date, time] = when(v.t0), opened = new Set([...pane.querySelectorAll("details[open]")].map(d => d.id)), w = pane.clientWidth;

@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="tr">
+<!-- Kayıtlar: Kandilli (KOERI), Atina (NOA), GEOFON, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet, SeisBench. Yer adları: GeoNames (CC BY 4.0). Kaynak kod: https://github.com/berat623/Deprem -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,7 +10,7 @@
 <title>Canlı Deprem</title>
 <link rel="icon" href="static/icon.svg" type="image/svg+xml">
 <style>
-:root { --paper: #fffff2; --ink: #17170f; --dim: #5f5d4c; --rule: #cdc9b1; --hover: #f5f2d8; --new: #ffee9c; --red: #b3201a; --blue: #1d4f91; font: 15px/1.55 ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; -webkit-text-size-adjust: 100%; }
+:root { --paper: #fffff2; --ink: #17170f; --dim: #5f5d4c; --rule: #cdc9b1; --hover: #f5f2d8; --red: #b3201a; --blue: #1d4f91; font: 15px/1.55 ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; -webkit-text-size-adjust: 100%; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
 body { max-width: 1140px; margin: 0 auto; padding: 14px 16px 32px; background: var(--paper); color: var(--ink); }
@@ -24,10 +25,7 @@ a { color: var(--blue); }
 h1.dots::before { content: "...................................................................................................:.:|:.||:|.:.:"; }
 h1.dots::after { content: ":.:.|:||.:|:.:..................................................................................................."; }
 h1 a { color: inherit; text-decoration: none; }
-.top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 3ch; margin: 12px 0; }
-#live::before { content: "●"; margin-right: 1ch; color: #a86400; }
-#live.on::before { color: #1a7f37; }
-#live.bad::before { color: var(--red); }
+.top { text-align: right; margin: 12px 0; }
 
 /* liste: büyüklük arttıkça satır koyulaşır */
 table { border-collapse: collapse; }
@@ -44,14 +42,10 @@ th, td { padding: 1px 1.1ch; }
 .m0 { color: var(--dim); }
 .m3, .m4, .m5 { font-weight: 700; }
 .m4 { color: var(--red); }
-.new { background: var(--new); }
-#list .m5, #list .m5:hover { background: var(--red); color: #fff; }
+#list tr.m5, #list tr.m5:hover { background: var(--red); color: #fff; }
 abbr { text-decoration: none; }
 .new td:nth-child(7)::after { content: "◄ yeni"; display: inline-block; margin-left: 1ch; color: var(--red); font-weight: 700; }
 #list .m5 td:nth-child(7)::after { color: #fff; }
-footer { margin-top: 26px; padding-top: 10px; border-top: 2px dashed var(--ink); font-size: 13px; color: var(--dim); }
-footer p { max-width: 104ch; margin-bottom: 8px; }
-footer b { color: var(--ink); }
 
 /* ayrıntı ve harita */
 #more h2 { font-size: 1.25rem; margin: 10px 0 2px; text-wrap: balance; }
@@ -122,7 +116,7 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 <h1 class="dots"><a href="#">CANLI DEPREM LİSTESİ</a></h1>
 <p class="dots"><span id="count">Türkiye ve yakın çevresindeki son depremler</span></p>
 <p class="dots"><span>Otomatik çözümlerdir, uzman denetiminden geçmemiştir. Patlatmalar da listede olabilir.</span></p>
-<div class="top"><p id="live">Bağlanıyor…</p><nav aria-label="Görünüm"><a href="#">Liste</a> | <a href="#harita">Harita</a></nav></div>
+<nav class="top" aria-label="Görünüm"><a href="#">Liste</a> | <a href="#harita">Harita</a></nav>
 </header>
 <main>
 <div id="list">
@@ -135,11 +129,6 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 </div>
 <div id="more" hidden></div>
 </main>
-<footer>
-<p><b>Resmî değildir.</b> Resmî bilgi ve uyarılar için <a href="https://deprem.afad.gov.tr" rel="noopener">AFAD</a>'ı izleyin.</p>
-<p>Depremler ham sismograf kayıtlarından bu sitenin kendi motoruyla çözülür; AFAD, Kandilli ya da EMSC çözümleri kullanılmaz. Canlı istasyonların gördüğü deprem 30–90 saniyede, küçükler 6–8 dakikada listeye düşer ve veri geldikçe düzelir. Saatler Türkiye saatidir. Nitelik A çok iyi, D zayıf çözümdür. ~ işareti ilk saniyelerin kaba büyüklüğünü, ◑ işareti fay düzleminin çözüldüğünü gösterir. Satıra dokununca ayrıntı açılır.</p>
-<p>Kayıtlar: Kandilli (KOERI), Atina (NOA), GEOFON, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet, SeisBench. Harita: © OpenStreetMap katkıcıları. Yer adları: GeoNames (CC BY 4.0). <a href="https://github.com/berat623/Deprem" rel="noopener">Nasıl çalışır, kaynak kod</a></p>
-</footer>
 <p id="say" class="sr" role="status"></p>
 </body>
 </html>
