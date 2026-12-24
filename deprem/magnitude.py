@@ -64,6 +64,14 @@ def stray(r, rows):
     return against >= 2 and against > 1.5 * sum(o["stage"] == "S" and o["ml"] is not None and o["ml"] > r["ml"] - 1 for o in rows)
 
 
+def chosen(rows):
+    """Büyüklüğe giren S ölçümleri: (uzaklık, büyüklük). Yalnız ivmeölçeri olan istasyon (`town`) kasabanın yumuşak zeminindedir, 0,3 birim yüksek ölçer (Aralık 2026, 38 ölçüm):
+    200 km içinde üç hızölçer varsa alınmaz."""
+    s = [r for r in rows if r["stage"] == "S" and r["ml"] is not None and not r["stray"]]
+    rock = [r for r in s if not r.get("town")]
+    return [(r["d"], r["ml"]) for r in (rock if sum(r["d"] < 200 for r in rock) >= 3 else s)]
+
+
 def _settle(sta, estimate):
     """(uzaklık, büyüklük) çiftlerinden (büyüklük, saçılım, sayı): bulunan büyüklükteki depremin görünemeyeceği uzaklıktakiler (başka depremin dalgası, uzaktaki gürültü) atılıp yinelenir."""
     best, far = None, math.inf

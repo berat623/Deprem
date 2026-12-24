@@ -397,7 +397,7 @@ class Engine:
             secs = min(ends[0], ts - 0.5) - tp
             if end < ts + 3 and (secs < 2 or (key, 0) not in picked):
                 continue
-            rec = dict(d=d, final=end >= stop, hp=hp, stage="S", ml=None, stop=stop, n=sum(e >= stop for e in ends))
+            rec = dict(d=d, final=end >= stop, hp=hp, stage="S", ml=None, stop=stop, n=sum(e >= stop for e in ends), town="vel" not in self.inv[key])
             if self.waves.peak(key, tp, max(min(end, stop), tp + 2), kind) > CLIP and not key.startswith("IU."):
                 if kind == "vel" and "acc" in self.inv[key] and min(self.waves.ends(key, "acc")) >= ts + 3:
                     kind, end = "acc", min(self.waves.ends(key, "acc"))
@@ -425,7 +425,7 @@ class Engine:
         rows = list(ev.sta.values())
         for r in rows:
             r["stray"] = r["stage"] == "S" and r["ml"] is not None and magnitude.stray(r, rows)
-        sw, pw = ([(r["d"], r["ml"]) for r in rows if r["stage"] == st and r["ml"] is not None and not r["stray"]] for st in "SP")
+        sw, pw = magnitude.chosen(rows), [(r["d"], r["ml"]) for r in rows if r["stage"] == "P" and r["ml"] is not None and not r["stray"]]
         caps = [(r["d"], r["cap"]) for r in rows if "cap" in r]
         if not sw and len(caps) >= (3 if pw else 2):
             ev.early, ev.ml = False, magnitude.ceiling(caps)

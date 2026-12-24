@@ -397,7 +397,7 @@ export class Engine {
       const flat = ends.slice(1).filter(e => e > tp - 10), secs = Math.min(ends[0], ts - 0.5) - tp;
       let end = flat.length ? Math.min(...flat) : ends[0];
       if (end < ts + 3 && (secs < 2 || !picked.has(`${key}|0`))) continue;
-      const rec = { d, final: end >= stop, hp, stage: "S", ml: null, stop, n: ends.filter(e => e >= stop).length };
+      const rec = { d, final: end >= stop, hp, stage: "S", ml: null, stop, n: ends.filter(e => e >= stop).length, town: !("vel" in this.inv[key]) };
       if (this.waves.peak(key, tp, Math.max(Math.min(end, stop), tp + 2), kind) > CLIP && !key.startsWith("IU.")) {
         const strong = kind === "vel" && "acc" in this.inv[key] ? Math.min(...this.waves.ends(key, "acc")) : 0;
         if (strong < ts + 3) { ev.sta.set(key, { ...rec, stage: "clip" }); continue; }
@@ -416,7 +416,7 @@ export class Engine {
     }
     const all = [...ev.sta.values()];
     for (const r of all) r.stray = r.stage === "S" && r.ml !== null && magnitude.stray(r, all);
-    const [sw, pw] = ["S", "P"].map(st => all.filter(r => r.stage === st && r.ml !== null && !r.stray).map(r => [r.d, r.ml])), caps = all.filter(r => "cap" in r).map(r => [r.d, r.cap]);
+    const sw = magnitude.chosen(all), pw = all.filter(r => r.stage === "P" && r.ml !== null && !r.stray).map(r => [r.d, r.ml]), caps = all.filter(r => "cap" in r).map(r => [r.d, r.cap]);
     if (!sw.length && caps.length >= (pw.length ? 3 : 2)) { ev.early = false; ev.ml = magnitude.ceiling(caps); }
     else if (sw.length || pw.length) { ev.early = sw.length < 3 && pw.length > sw.length; ev.ml = magnitude.network(ev.early ? pw : sw); }
     if (first && ev.ml && magnitude.corner(ev.ml[0]) !== hp) return this.measure(ev) || fresh;                                   // büyüklük bilinmeden seçilen süzgeç yanlış çıktı: yayından önce doğrusuyla ölç

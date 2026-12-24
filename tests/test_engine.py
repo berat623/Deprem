@@ -191,7 +191,7 @@ def test_stations_with_a_wrong_published_gain_serve_for_timing_only(streamed, mo
     eng, ev = unmeasured(streamed)
     eng._measure(ev)
     eng._moment(ev)
-    assert bad not in ev.sta and len(ev.sta) > 5
+    assert bad not in ev.sta and len(ev.sta) > 5 and not any(r["town"] for r in ev.sta.values())
     assert ev.mt and bad not in {f[0] for f in ev.mt.fits}
 
 

@@ -53,6 +53,17 @@ def test_many_distant_stations_do_not_pull_the_magnitude_down():
     assert m == pytest.approx(3.19, abs=0.02) and n == 8
 
 
+def test_accelerometers_on_town_soil_do_not_raise_the_magnitude():
+    """Rodos açığı, 23.12.2026 19:40:38 M3,2: kasabalardaki ivmeölçerler tek başlarına 0,5–0,8 birim yüksek ölçtü."""
+    def row(d, ml, town=False):
+        return dict(d=d, ml=ml, town=town, stage="S", stray=False)
+    town, rock = [row(42, 3.9, True), row(42, 4.0, True), row(52, 3.7, True), row(54, 4.0, True)], [row(60, 3.2), row(80, 3.1), row(120, 3.3)]
+    assert mg.network(mg.chosen(town + rock))[0] == pytest.approx(3.2, abs=0.05)
+    assert len(mg.chosen(town + rock[:2])) == 6                                  # üç hızölçer yoksa eldekilerin hepsi
+    assert len(mg.chosen(town + [row(d, 2.8) for d in (210, 230, 260)])) == 7    # 200 km'den uzaktakiler de eksik ölçer
+    assert mg.chosen([row(50, 3.0) | dict(stage="P"), row(60, None), row(70, 3.0) | dict(stray=True)]) == []
+
+
 def test_intensity_prediction_matches_published_equation():
     assert intensity.predict(6.0, 20.0) == pytest.approx(6.405, abs=0.01)     # Allen vd. 2012, elle hesap
     assert intensity.predict(6.0, 100.0) < intensity.predict(6.0, 50.0) < intensity.predict(7.0, 50.0)

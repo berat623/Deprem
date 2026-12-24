@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { magOf, makeEvent } from "../../deprem/web/motor/engine.js";
-import { SNR, network, waAmplitude } from "../../deprem/web/motor/magnitude.js";
-import { INV, Sim, km, load, motor, near, record, subset, vertical } from "./ortak.mjs";
+import { SNR, chosen, network, waAmplitude } from "../../deprem/web/motor/magnitude.js";
+import { INV, Sim, km, live, load, motor, near, record, subset, vertical } from "./ortak.mjs";
 
 const readings = (eng, t0, rows) => rows.map(([k, ph, t, prob, snr]) => { const p = eng.pickAt(k.includes(".") ? k : "KO." + k, ph, t0 + t, prob, snr); eng.picksOf(p.key).push(p); return p; });
 
@@ -178,4 +178,11 @@ test("düşey sensörü ölü istasyon yataylarından okunur (KO.VANB)", () => {
 test("bilinen istasyon gecikmeleri konumu keskinleştirir", () => {
   const eng = motor(), rows = [["CLDR", 0, 7.6, .92], ["VANB", 0, 8.4, .94], ["AKDM", 0, 13.7, .91], ["CLDR", 1, 15, .53], ["AGRB", 0, 15.3, .85], ["MLAZ", 0, 15.8, .81], ["VANB", 1, 16.6, .56], ["GURO", 0, 22.6, .84], ["AGRB", 1, 27.9, .81], ["MLAZ", 1, 29, .75], ["GURO", 1, 40.1, .46]];
   assert.ok(km(eng.assoc.solve(rows.map(([k, ph, t, prob]) => ({ key: "KO." + k, ph, t: 1797924489 + t, prob })), [38.9, 43.5]), 38.902, 43.556) < 5);
+});
+test("kasaba zeminindeki ivmeölçerler büyüklüğü şişirmez: üç hızölçer varken alınmazlar", () => {
+  const row = (d, ml, town = false) => ({ d, ml, town, stage: "S", stray: false }), town = [row(42, 3.9, true), row(42, 4, true), row(52, 3.7, true), row(54, 4, true)], rock = [row(60, 3.2), row(80, 3.1), row(120, 3.3)];
+  near(network(chosen([...town, ...rock]))[0], 3.2, 0.05); assert.equal(chosen([...town, ...rock.slice(0, 2)]).length, 6);
+  assert.equal(chosen([...town, ...[210, 230, 260].map(d => row(d, 2.8))]).length, 7); assert.deepEqual(chosen([{ ...row(50, 3), stage: "P" }, row(60, null), { ...row(70, 3), stray: true }]), []);
+  const feed = load("elazig"), all = subset(feed), run = inv => { const s = new Sim(inv); s.play(feed.map(r => live(r)), 1797417938.7 + 60); return s.eng.events[0].sta; }, before = run(all), key = [...before.keys()][0], { vel, ...rest } = all[key];
+  assert.equal(before.get(key).town, false); assert.equal(run({ ...all, [key]: { ...rest, acc: { ...vel, T0: 0 } } }).get(key).town, true);                    // aynı kayıt, yalnız ivmeölçeri olan istasyondan
 });
