@@ -45,6 +45,16 @@ test("rapor denemesi diske yazılmadan hazırlığa geçilmez, yeniden açılı�
   await s.attempt("a", NOW); steps.push("başladı");
   assert.deepEqual([steps, new Store(sql, NOW).attempts()], [["yazıldı", "başladı"], [{ id: "a", at: NOW }]]);
 });
+test("liste bellekten gelir: sayfa açılışı ve rapor tabloyu okumaz, ücretsiz planın günlük okuma sınırı dolmaz", () => {
+  const sql = db(), old = new Store(sql, NOW), day = 86400;
+  for (const [id, days, mag] of [["a", .1, 1], ["b", 2, 3], ["c", 20, 2], ["cok-eski", 60, 4]]) old.save(quake(id, NOW - days * day, mag));
+  let reads = 0; const s = new Store({ exec: (q, ...v) => { if (/SELECT/.test(q)) reads++; return sql.exec(q, ...v); } }, NOW), ids = (...a) => s.recent(...a).map(e => e.id);
+  reads = 0;
+  assert.deepEqual([ids(NOW - 7 * day), ids(NOW - 30 * day), ids(NOW - 30 * day, 2)], [["a", "b"], ["a", "b", "c"], ["b", "c"]]);
+  s.save(quake("yeni", NOW + 60, 1.2)); s.save(quake("b", NOW - 2 * day, 3.3)); s.cancel("a");
+  assert.deepEqual([ids(NOW - 7 * day), s.recent(NOW - 7 * day)[1].mag, reads], [["yeni", "b"], 3.3, 0]);
+  assert.deepEqual(ids(0), ["yeni", "b", "c", "cok-eski"]);                    // eskiler istenirse tablodan
+});
 test("raporların en yeni 400'ü saklanır, ücretsiz plandaki yer dolmaz", () => {
   const sql = db(), s = new Store(sql, NOW);
   for (let i = 0; i < 403; i++) { s.save(quake(`e${i}`, NOW - 1e6 + 1000 * i, 3.1)); s.saveReport(`e${i}`, { name: "r.pdf", data: Uint8Array.of(1) }, NOW - 1e6 + 1000 * i); }

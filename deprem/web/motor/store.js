@@ -15,11 +15,14 @@ export const mechanism = v => { const rank = m => m.kind === "fm" ? 1 : v.magtyp
 /* Analiz raporu (PDF) hazırlanacak deprem: sitede 3.0 ve üzeri görünen, fay düzlemi çözülmüş */
 export const reported = e => Math.round(e.mag * 10) >= 30 && !!mechanism(e);
 
+/* Özetlerden since anından sonrakiler, en yenisi başta */
+export const newest = (list, since, minmag) => [...list.values()].filter(e => e.t0 >= since && e.mag >= minmag).sort((a, b) => b.t0 - a.t0).slice(0, 5000);
+
 export class Memory {
   constructor(events = []) { this.full = new Map(); this.plots = new Map(); this.pdfs = new Map(); this.tried = new Map(); this.list = new Map(events.map(e => [e.id, e])); }
   save(e) { this.full.set(e.id, e); this.list.set(e.id, brief(e)); }
   cancel(id) { for (const m of [this.full, this.plots, this.pdfs, this.tried, this.list]) m.delete(id); }
-  recent(since, minmag = -9) { return [...this.list.values()].filter(e => e.t0 >= since && e.mag >= minmag).sort((a, b) => b.t0 - a.t0).slice(0, 5000); }
+  recent(since, minmag = -9) { return newest(this.list, since, minmag); }
   get(id) { return this.full.get(id) ?? null; }
   /* a–b arasındaki depremler, eskiden yeniye en çok n tane, bütün ayrıntılarıyla */
   between(a, b, n) { return [...this.full.values()].filter(e => e.t0 > a && e.t0 < b).sort((x, y) => x.t0 - y.t0).slice(0, n); }
