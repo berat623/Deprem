@@ -41,7 +41,7 @@ h1 b { display: block; font-size: 2.35em; line-height: 1.15; letter-spacing: .13
 table { border-collapse: collapse; }
 #list table { width: 100%; }
 th { text-align: left; font-size: .9em; font-weight: 600; white-space: nowrap; border-bottom: 2px solid var(--ink); }
-th, td { padding: .28em .8em; }
+th, td { padding: .28em clamp(.45em, .7vw, .8em); }
 td { border-bottom: 1px solid var(--rule); }
 #list td { white-space: nowrap; }
 #list td:nth-child(7) { white-space: normal; width: 99%; }
@@ -55,6 +55,7 @@ td { border-bottom: 1px solid var(--rule); }
 .m4 { color: var(--red); }
 #list tr.m5, #list tr.m5:hover { background: var(--red); color: #fff; }
 abbr { text-decoration: none; }
+.marks { display: inline-block; margin-left: .35em; }
 /* analiz raporu hazır: küçük PDF simgesi; dokunma alanı simgeden geniştir */
 .pdf { display: inline-flex; align-items: center; gap: .55em; padding: 12px 10px; margin: -12px 0 -12px -2px; vertical-align: middle; }
 .pdf::before { content: ""; width: 18px; height: 20px; flex: none; background: var(--red); mask: url("static/pdf.svg") center / contain no-repeat; }
