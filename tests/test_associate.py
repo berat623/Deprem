@@ -10,7 +10,7 @@ from deprem.learn import Learner
 INV = stations.load()
 TAB = ttimes.build_table()
 LIVE = {k: v for k, v in INV.items() if "live" in v and len(v.get("vel", {}).get("codes", ())) == 3}
-REAL, NET, VAN = (json.loads((Path(__file__).parent / f"data/{name}.json").read_text()) for name in ("picks", "network", "van"))
+REAL, NET, VAN, CHANCE = (json.loads((Path(__file__).parent / f"data/{name}.json").read_text()) for name in ("picks", "network", "van", "rastlanti"))
 T0 = 1_797_000_000.0
 
 
@@ -259,6 +259,14 @@ def test_the_wave_of_an_earthquake_beyond_the_network_is_set_apart():
     picks = [p for p in network(VAN)[0] if INV[p.key]["lon"] < 33]
     wave = Associator(INV, TAB).distant(picks, 1 / 7.6)
     assert 100 < len(wave) < 160 and all(120 < p.t - VAN["t0"] < 270 for p in wave)
+
+
+@pytest.mark.parametrize("pool", CHANCE, ids=["rastlantı", "sık küme"])
+@pytest.mark.parametrize("speed", [9.3, 7.6])
+def test_readings_that_line_up_by_chance_are_not_a_distant_wave(pool, speed):
+    """24.12.2026'nın 13:42 ve 01:57 havuzları yarı doluyken: bölgeye dalga gönderen bir deprem yok. İlkinde 144 P'nin 17'si bir düzleme oturuyor, ikincisinde birkaç adaya sıkışmış
+    istasyonların aynı anda yazdığı Amorgos depremi 22 P'lik bir düzlem veriyor; yerel depremler bu dalgalarla siliniyordu."""
+    assert Associator(INV, TAB).distant([Pick(k, 0, pool["t0"] + t, .6, 5.0) for k, t in pool["picks"]], 1 / speed) == []
 
 
 @pytest.mark.parametrize("src", [(38.9, 43.6, 10.0), (36.3, 36.1, 10.0), (40.8, 28.5, 12.0), (35.0, 26.5, 20.0), (40.3, 21.5, 10.0), (42.0, 34.0, 10.0)])

@@ -598,6 +598,32 @@ def test_an_earthquake_built_from_a_distant_wave_is_withdrawn(noisy):
     assert eng.events == [] and ("cancel", {"id": fake.id}) in noisy.log
 
 
+def test_an_earthquake_with_two_s_minus_p_times_survives_a_passing_wave(noisy):
+    eng, near = noisy.eng, lambda p: geo.dist_az(37.97, 33.71, eng.inv[p.key]["lat"], eng.inv[p.key]["lon"])[0]
+    mine = sorted(eng.assoc.distant(noisy.picks), key=near)[:5]
+    s = eng.assoc.solve(mine, (37.97, 33.71))
+    both = [Pick(p.key, 1, s.t0 + lookup(eng.tab, geo.dist_az(s.lat, s.lon, eng.inv[p.key]["lat"], eng.inv[p.key]["lon"])[0], s.depth, SG), .8) for p in mine[:2]]
+    real = Event("gercek", None, [], 1.5, noisy.t0 + 380, shown=(1,))
+    eng.events.append(real)
+    eng._assign(real, s, mine + both)
+    eng._set_apart(noisy.picks, 1 / 9.3)
+    assert eng.events == [real]
+
+
+def test_the_readings_of_a_withdrawn_earthquake_bring_it_back_once_another_station_has_seen_it():
+    eng = Engine(ALL, clock=lambda: T0 + 60)
+    far = {k: geo.dist_az(39.0, 28.2, v["lat"], v["lon"])[0] for k, v in ALL.items() if len(v.get("vel", {}).get("codes", ())) > 1}
+    picks = [Pick(k, 0, T0 + lookup(eng.tab, far[k], 10.0, P), .9, 20.0) for k in sorted(far, key=far.get)[:7]]
+    for p in picks:
+        eng.picks[p.key].append(p)
+    ev = Event("", None, [], 5.0, T0)
+    eng.events.append(ev)
+    eng._assign(ev, eng.assoc.solve(picks[:6], (39.0, 28.2)), picks[:6])
+    eng._withdraw(ev)
+    eng._associate(picks[6:], T0 + 60)
+    assert [len(e.members) for e in eng.events] == [7]
+
+
 def test_a_better_founded_suspect_replaces_a_weaker_one_nearby(noisy):
     eng, at = noisy.eng, lambda lat, lon: SimpleNamespace(t0=noisy.t0, lat=lat, lon=lon, depth=10.0)
     eng._suspect(at(38.5, 43.3), noisy.picks[:3], 0.6)

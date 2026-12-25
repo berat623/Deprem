@@ -236,8 +236,10 @@ class Associator:
             return []
         i, t = [self.idx[p.key] for p in picks], np.array([p.t for p in picks])
         x, y, t = self.x[i], self.y[i], t - t.min()
-        n, sx, sy, o = _plane(x, y, t)
-        if math.hypot(sx, sy) > slow or n < max(12, 12 * len(t) / (np.ptp(t) + 60)):             # kabuk dalgası ya da rastlantı (olağanın 4 katı değil)
+        # 30 km ve 5 saniye içindekiler tek tanıktır: sık bir ağın (Kikladlar, Atina) yazdığı küçük deprem, rastgele birkaç P'yle bir düzleme oturur
+        one = list({at: k for k, at in enumerate(zip(x // 30, y // 30, t // 5))}.values())
+        n, sx, sy, o = _plane(x[one], y[one], t[one])
+        if math.hypot(sx, sy) > slow or n < 12 + 8 * len(one) / (np.ptp(t) + 60):                # kabuk dalgası ya da rastlantı: binlerce düzlemden biri gürültüden de 10 + 8 × (saniyedeki P) tanık toplar
             return []
         A, r = np.c_[np.ones(len(t)), x, y, x * x / 1e3, x * y / 1e3, y * y / 1e3], t - o - sx * x - sy * y
         for _ in range(4):                                                       # dalga cephesi 2000 km'de hafifçe eğridir
@@ -246,7 +248,7 @@ class Associator:
         hit = np.abs(r) < 2.5
         xy = np.c_[x, y][hit] - np.c_[x, y][hit].mean(0)
         wide = np.ptp(np.quantile(xy @ np.linalg.svd(xy, full_matrices=False)[2][0], (0.15, 0.85)))
-        # Yakın depremin yayı ancak dar bir alanda düz görünür ve piklerin çoğu düzlemin dışında kalır; rastlantıda pay 0,45'i geçmez
+        # Yakın depremin yayı ancak dar bir alanda düz görünür ve piklerin çoğu düzlemin dışında kalır
         return [p for p, h in zip(picks, hit) if h] if wide > 500 and hit.sum() > 0.5 * (np.abs(r) < 15).sum() else []
 
     def explains(self, s, picks):

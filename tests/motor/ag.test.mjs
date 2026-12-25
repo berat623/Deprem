@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { makeEvent } from "../../deprem/web/motor/engine.js";
 import { dist } from "../../deprem/web/motor/geo.js";
-import { INV, km, network } from "./ortak.mjs";
+import { P, SG, lookup } from "../../deprem/web/motor/ttimes.js";
+import { INV, TABLE, json, km, motor, network } from "./ortak.mjs";
 
 test("gürültülü ağda en inandırıcı şüpheli gerçek depremdir", () => {
   const { eng, picks, t0 } = network("network");
@@ -20,6 +21,32 @@ test("uzak depremin dalgasından kurulmuş sahte deprem geri çekilir", () => {
   eng.assign(fake, eng.assoc.solve(mine, [37.97, 33.71]), mine);
   eng.associate(picks, t0 + 400);
   assert.equal(eng.events.length, 0); assert.ok(log.some(([k, d]) => k === "cancel" && d.id === fake.id));
+});
+
+test("büyük deprem yokken bir düzleme rastgele oturan P'ler ve sık kurulu istasyon kümeleri uzak deprem dalgası sayılmaz", () => {
+  for (const { t0, picks } of json("rastlanti")) {
+    const eng = motor(), mine = picks.map(([key, t]) => eng.pickAt(key, 0, t0 + t, 0.6, 5));
+    assert.deepEqual([9.3, 7.6].map(v => eng.assoc.distant(mine, 1 / v).length), [0, 0]);
+  }
+});
+
+test("S−P farkı iki istasyonda tutan deprem, o sırada geçen dalgayla birlikte silinmez", () => {
+  const { eng, picks, t0 } = network("network"), mine = eng.assoc.distant(picks).sort((a, b) => dist(37.97, 33.71, INV[a.key].lat, INV[a.key].lon) - dist(37.97, 33.71, INV[b.key].lat, INV[b.key].lon)).slice(0, 5);
+  const s = eng.assoc.solve(mine, [37.97, 33.71]), both = mine.slice(0, 2).map(p => eng.pickAt(p.key, 1, s.t0 + lookup(TABLE, eng.assoc.gap(s, eng.assoc.idx.get(p.key)), s.depth, SG), 0.8, 0)), real = makeEvent(null, [], 1.5, t0 + 380);
+  eng.events.push(real);
+  eng.assign(real, s, [...mine, ...both]);
+  eng.setApart(picks, 1 / 9.3);
+  assert.deepEqual(eng.events, [real]);
+});
+
+test("geri çekilen depremin okumaları kilitli kalmaz: yeni bir istasyon da görünce deprem geri gelir", () => {
+  const eng = motor(), t0 = 1.8e9, near = Object.keys(INV).filter(k => INV[k].vel?.codes.length > 1).sort((a, b) => dist(39, 28.2, INV[a].lat, INV[a].lon) - dist(39, 28.2, INV[b].lat, INV[b].lon)).slice(0, 7);
+  const picks = near.map(k => { const p = eng.pickAt(k, 0, t0 + lookup(TABLE, dist(39, 28.2, INV[k].lat, INV[k].lon), 10, P), 0.9, 20); eng.picksOf(k).push(p); return p; }), last = picks.pop(), ev = makeEvent(null, [], 5, t0);
+  eng.events.push(ev);
+  eng.assign(ev, eng.assoc.solve(picks, [39, 28.2]), picks);
+  eng.withdraw(ev);
+  eng.associate([last], t0 + 60);
+  assert.deepEqual(eng.events.map(e => e.members.length), [7]);
 });
 
 test("daha sağlam şüpheli yakındaki zayıfın yerini alır, zayıf gelen eklenmez", () => {

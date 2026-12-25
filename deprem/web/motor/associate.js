@@ -110,8 +110,9 @@ export class Associator {
     picks = picks.filter(p => !p.ph);
     if (picks.length < 12) return [];
     const i = picks.map(p => this.idx.get(p.key)), t0 = Math.min(...picks.map(p => p.t)), x = i.map(k => this.x[k]), y = i.map(k => this.y[k]), t = picks.map(p => p.t - t0);
-    const [n, sx, sy, o] = plane(x, y, t);
-    if (Math.hypot(sx, sy) > slow || n < Math.max(12, 12 * t.length / (range(t) + 60))) return [];            // kabuk dalgası ya da rastlantı
+    /* 30 km ve 5 saniye içindekiler tek tanıktır: sık bir ağın (Kikladlar, Atina) yazdığı küçük deprem, rastgele birkaç P'yle bir düzleme oturur */
+    const one = [...new Map(t.map((v, k) => [[x[k] / 30, y[k] / 30, v / 5].map(Math.floor).join(), k])).values()], [n, sx, sy, o] = plane(one.map(k => x[k]), one.map(k => y[k]), one.map(k => t[k]));
+    if (Math.hypot(sx, sy) > slow || n < 12 + 8 * one.length / (range(t) + 60)) return [];                    // kabuk dalgası ya da rastlantı: binlerce düzlemden biri gürültüden de 10 + 8 × (saniyedeki P) tanık toplar
     const A = x.map((v, k) => [1, v, y[k], v * v / 1e3, v * y[k] / 1e3, y[k] * y[k] / 1e3]);
     let r = t.map((v, k) => v - o - sx * x[k] - sy * y[k]);
     for (let q = 0; q < 4; q++) {                                               // dalga cephesi 2000 km'de hafifçe eğridir

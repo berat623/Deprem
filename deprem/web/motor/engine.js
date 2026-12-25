@@ -265,7 +265,6 @@ export class Engine {
           this.assign(e, this.assoc.solve(rest, [e.sol.lat, e.sol.lon]), rest);
           if (this.assoc.check(e.sol, rest, this.sees)) continue;
         }
-        for (const p of rest) p.ev = null;
         this.withdraw(e);
       }
     }
@@ -290,7 +289,7 @@ export class Engine {
       const free = [null, this.farEvent], source = this.events.find(ev => this.assoc.explains(ev.sol, [...wave]));
       for (const ev of [...this.events]) {
         const first = ev.members.filter(p => !p.ph), hit = first.filter(p => wave.has(p)).length;
-        if (ev !== source && 0.6 * first.length < hit && hit < wave.size / 2) { this.withdraw(ev); free.push(ev); }                  // dalganın çoğunu taşıyan, gerçek bir büyük depremin ilk hâli olabilir
+        if (ev !== source && both(ev.members) < 2 && 0.6 * first.length < hit && hit < wave.size / 2) this.withdraw(ev);                         // iki istasyonda S−P farkı tutan yerel depremdir; dalganın çoğunu taşıyan, gerçek bir büyük depremin ilk hâli olabilir
       }
       for (const p of wave) if (free.includes(p.ev)) p.ev = source && this.assoc.residual(source.sol, p)[1] < FAR[0] ? null : this.farEvent;
       picks = picks.filter(p => !wave.has(p));
@@ -380,7 +379,8 @@ export class Engine {
 
   /* Olayı listeden çıkarır. Pikleri olayda kalır: aynı piklerden yeniden deprem kurulmaz */
   drop(ev) { this.events.splice(this.events.indexOf(ev), 1); }
-  withdraw(ev) { this.drop(ev); if (ev.shown) { this.info(`geri çekildi: ${ev.id}`); this.notify("cancel", { id: ev.id }); } }
+  /* Yayından çeker. Okumaları serbest kalır: yeni bir okumayla birlikte yine inandırıcı olurlarsa deprem geri gelir */
+  withdraw(ev) { this.drop(ev); for (const p of ev.members) if (p.ev === ev) p.ev = null; if (ev.shown) { this.info(`geri çekildi: ${ev.id}`); this.notify("cancel", { id: ev.id }); } }
 
   /* [bütün istasyonların uzaklığı, yakından uzağa sıraları] */
   around(s) {

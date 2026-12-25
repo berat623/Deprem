@@ -242,8 +242,6 @@ class Engine:
                     self._assign(e, self.assoc.solve(rest, (e.sol.lat, e.sol.lon)), rest)
                     if self.assoc.check(e.sol, rest, self.alive):
                         continue
-                for p in rest:
-                    p.ev = None
                 self._withdraw(e)
 
     def _busy(self, p):
@@ -264,15 +262,15 @@ class Engine:
             wave = self.assoc.distant(picks, slow)
             if not wave:
                 return
-            ids, free = set(map(id, wave)), [None, self.far]
+            ids = set(map(id, wave))
             source = next((ev for ev in self.events if self.assoc.explains(ev.sol, wave)), None)
             for ev in list(self.events):
                 first = [id(p) in ids for p in ev.members if p.ph == 0]
-                if ev is not source and 0.6 * len(first) < sum(first) < len(wave) / 2:      # dalganın çoğunu taşıyan, gerçek bir büyük depremin ilk hâli olabilir
+                both = {p.key for p in ev.members if p.ph} & {p.key for p in ev.members if not p.ph}
+                if ev is not source and len(both) < 2 and 0.6 * len(first) < sum(first) < len(wave) / 2:       # iki istasyonda S−P farkı tutan yerel depremdir; dalganın çoğunu taşıyan, gerçek bir büyük depremin ilk hâli olabilir
                     self._withdraw(ev)
-                    free.append(ev)
             for p in wave:
-                if p.ev in free:
+                if p.ev in (None, self.far):
                     p.ev = None if source and self.assoc.residual(source.sol, p)[1] < FAR[0] else self.far
             picks = [p for p in picks if id(p) not in ids]
 
@@ -371,7 +369,11 @@ class Engine:
         self.events.remove(ev)
 
     def _withdraw(self, ev):
+        """Yayından çeker. Okumaları serbest kalır: yeni bir okumayla birlikte yine inandırıcı olurlarsa deprem geri gelir."""
         self._drop(ev)
+        for p in ev.members:
+            if p.ev is ev:
+                p.ev = None
         if ev.shown:
             log.info("geri çekildi: %s", ev.id)
             self.notify("cancel", {"id": ev.id})
