@@ -200,3 +200,60 @@ test("hizmet: çözüm kaydedilir, ziyaretçilere duyurulur, sayfanın istediği
   assert.equal(s.route("healthz").status, 200); assert.ok(s.route("healthz").body.ages[key] >= 0);
   assert.equal(store.known(h.events[0].t0 + 3, h.events[0].lat, h.events[0].lon)[0], id); assert.equal(store.known(h.events[0].t0 + 60, h.events[0].lat, h.events[0].lon), null);
 });
+
+/* Rapor üreticisi yerine çağrıları toplayan hizmet */
+const FM = { planes: [[85, 58, -180], [355, 90, -32]], style: "Doğrultu atımlı", quality: "C", kind: "fm" };
+function press(events = [], print = null, store = new Memory()) {
+  const sent = [], calls = [], warned = [], at = { now: NOW };
+  const quake = (id, mag, more = {}) => ({ id, t0: NOW - 300, lat: 38.98, lon: 43.73, depth: 7, mag, magtype: "ML", npick: 20, place: { name: "Muradiye (Van)", near: "Küçükköy" }, first: { delay: 40 }, mech: [FM], updated: NOW, ...more });
+  for (const e of events) store.save(quake(...e));
+  const s = new Service({ inv: {}, delays: {}, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => at.now, send: m => sent.push(m), warn: m => warned.push(m), print: print ?? (async (e, more) => { calls.push({ id: e.id, mag: e.mag, ...more }); return { name: `${e.id}.pdf`, data: Uint8Array.of(calls.length) }; }) });
+  return { s, store, sent, calls, warned, quake, at, later: async dt => { at.now += dt; await s.prints(); }, listed: id => s.hello().events.find(e => e.id === id) };
+}
+test("rapor: M 3.0 ve üzeri depremin fay düzlemi çözülünce hazırlanır, sayfaya duyurulur, adresinden verilir", async () => {
+  const { s, sent, calls, quake, later, listed } = press();
+  for (const e of [quake("kucuk", 2.9), quake("cozumsuz", 4, { mech: [] }), quake("van", 3.2)]) s.publish("event", e);
+  assert.ok(!sent.some(m => m.event.pdf)); assert.equal(s.route("api/events/van/rapor.pdf").status, 404);
+  for (let k = 0; k < 4; k++) await later(2);
+  assert.deepEqual(calls.map(c => c.id), ["van"]);
+  assert.deepEqual(s.route("api/events/van/rapor.pdf"), { status: 200, body: Uint8Array.of(1), type: "application/pdf", name: "van.pdf" });
+  assert.deepEqual([sent.at(-1).type, sent.at(-1).event.id, sent.at(-1).event.pdf], ["event", "van", 1]);
+  assert.deepEqual(["van", "kucuk", "cozumsuz"].map(id => listed(id).pdf), [1, undefined, undefined]); assert.equal(s.route("api/events").body.find(e => e.id === "van").pdf, 1); assert.equal(s.route("api/events/van").body.pdf, 1);
+});
+test("rapor: çözüm değişince en erken on dakika sonra yenilenir; büyüklük 3.0'ın altına inerse ya da deprem geri çekilirse kalkar", async () => {
+  const { s, store, sent, calls, quake, later, listed } = press();
+  s.publish("event", quake("van", 3.2)); await later(2);
+  s.publish("event", quake("van", 3.4)); assert.equal(sent.at(-1).event.pdf, 1);
+  await later(60); assert.equal(calls.length, 1);
+  await later(600); assert.deepEqual(calls.map(c => c.mag), [3.2, 3.4]);
+  await later(5000); assert.equal(calls.length, 2);                             // değişiklik yoksa yeniden yapılmaz
+  s.publish("event", quake("van", 2.9)); assert.deepEqual([sent.at(-1).event.pdf, listed("van").pdf, s.route("api/events/van/rapor.pdf").status], [undefined, undefined, 404]);
+  s.publish("event", quake("van", 3)); await later(2000); assert.equal(listed("van").pdf, 1);
+  s.publish("cancel", { id: "van" }); assert.equal(store.report("van"), null); await later(2000); assert.equal(calls.length, 3);
+});
+test("rapor: çevredeki artçılar rapora girer, uzaktakiler girmez; eski depremin raporu gittikçe seyrek yenilenir", async () => {
+  const { s, calls, quake, later } = press([["onceki", 1.8, { t0: NOW - 9000 }], ["uzak", 2, { lat: 37 }], ["cokeski", 2, { t0: NOW - 40 * 86400 }]]);
+  s.publish("event", quake("van", 3.2)); await later(2);
+  assert.deepEqual([calls[0].near.map(e => e.id), calls[0].since, calls[0].now], [["onceki"], NOW - 300 - 30 * 86400, NOW + 2]);
+  s.publish("event", quake("artci", 1.4, { t0: NOW + 10 })); s.publish("event", quake("baska", 1.4, { lat: 37 }));
+  await later(700); assert.deepEqual(calls.map(c => c.near.length), [1, 2]);
+  await later(86400); s.publish("event", quake("artci2", 1.1, { t0: NOW + 86000 })); await later(700); assert.equal(calls.length, 3);
+  s.publish("event", quake("artci3", 1.1, { t0: NOW + 87000 })); await later(3600); assert.equal(calls.length, 3); await later(3 * 3600); assert.equal(calls.length, 4);
+});
+test("rapor: açılışta son haftanın raporsuz depremleri sıraya girer, hata olursa beş dakika sonra yeniden denenir", async () => {
+  let fail = 1; const made = [], { store, warned, later, listed } = press([["a", 3.1], ["b", 2.2], ["eski", 4, { t0: NOW - 9 * 86400 }], ["cozumsuz", 5, { mech: [] }]], async e => { if (fail-- > 0) throw new Error("bellek"); made.push(e.id); return { name: "r.pdf", data: Uint8Array.of(7) }; });
+  await later(2); assert.match(warned[0], /rapor.*a.*bellek/); await later(60); assert.deepEqual(made, []);
+  await later(300); assert.deepEqual(made, ["a"]); assert.deepEqual(store.report("a"), { name: "r.pdf", data: Uint8Array.of(7) }); assert.equal(listed("a").pdf, 1);
+});
+test("rapor: motor bir raporu hazırlarken durduysa o rapor altı saat sonra yeniden denenir, ötekiler beklemez", async () => {
+  const { store, later } = press([["a", 3.1], ["b", 3.2]], () => new Promise(() => {})), stuck = (later(2), await new Promise(r => setTimeout(r, 5)), store.attempts());
+  assert.equal(stuck.length, 1);
+  const [{ id }] = stuck, other = id === "a" ? "b" : "a", next = press([], null, store);
+  next.s.publish("event", next.quake(id, 3.3)); for (let k = 0; k < 3; k++) await next.later(600);
+  assert.deepEqual(next.calls.map(c => c.id), [other]);
+  await next.later(6 * 3600); assert.deepEqual(next.calls.map(c => c.id), [other, id]); assert.deepEqual(store.attempts(), []);
+});
+test("rapor: üretici verilmemişse (tarayıcıdaki motor) hiç hazırlanmaz", async () => {
+  const s = new Service({ inv: {}, delays: {}, places: PLACES, picker: PICKER, table: TABLE, store: new Memory(), clock: () => NOW });
+  s.publish("event", press().quake("van", 4)); await s.prints(); assert.equal(s.hello().events[0].pdf, undefined);
+});

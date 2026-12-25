@@ -1,6 +1,6 @@
 /* Çizimler: odak mekanizması topu, derinlik eğrisi, dalga uyumu, kayıt kesiti */
 export const P = "#2a6fc4", SW = "#d9541e";
-const INK = "#33241a", MUTED = "#6b5741", GRID = "#dccdb0", FONT = "Poppins, 'Segoe UI', sans-serif", RAD = Math.PI / 180;
+const INK = "#351e13", MUTED = "#644835", GRID = "#d3bd9b", FONT = "Poppins, 'Segoe UI', sans-serif", RAD = Math.PI / 180;
 
 function canvas(w, h, draw) {
   const c = document.createElement("canvas"), k = devicePixelRatio || 1, g = c.getContext("2d");

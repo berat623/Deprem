@@ -1,6 +1,6 @@
 /* Son depremlerin listesi. Sunucudan gelen metinler yalnız metin düğümü olarak eklenir (innerHTML kullanılmaz).
    Deprem ayrıntısı (detail.js), harita (map.js) ve motora ulaşılamayınca kullanılan yollar (backup.js) ancak gerekince yüklenir. */
-const PAGE = globalThis.document, { depo: REPO, motor: MOTOR = "" } = PAGE?.documentElement.dataset ?? {};
+const PAGE = globalThis.document, TITLE = PAGE?.title, { depo: REPO, motor: MOTOR = "" } = PAGE?.documentElement.dataset ?? {};
 const store = (() => { try { return PAGE ? localStorage : {}; } catch { return {}; } })();                                     // site verisi kapalı tarayıcıda da çalışsın
 /* Sayfayı motorun kendisi sunmuyorsa (GitHub Pages; .github/site.sh yazar) 7/24 çalışan motorun adresleri: bazı sağlayıcılar birini engeller, ulaşılan başta durur */
 const HOSTS = MOTOR.split(" ").sort((a, b) => (b === store.host) - (a === store.host));
@@ -22,6 +22,8 @@ export function h(tag, attrs = {}, ...kids) {
 /* ---------- liste ---------- */
 export const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json() : null; };
 export const S = { events: new Map(), offset: 0, tiles: "", ask: path => json(HOSTS[0] + path) };                       // ask: depremin ayrıntısını getirir
+/* Hazır analiz raporunun bağlantısı */
+export const report = (e, text = "") => h("a", { class: "pdf", href: `${HOSTS[0]}api/events/${encodeURIComponent(e.id)}/rapor.pdf`, target: "_blank", rel: "noopener", title: "Analiz raporu (PDF)", "aria-label": "Analiz raporu (PDF)" }, text);
 export const now = () => Date.now() / 1000 + S.offset;
 const $ = q => PAGE.querySelector(q), body = PAGE && $("#list tbody"), rowOf = id => body.querySelector(`[data-id="${CSS.escape(id)}"]`);
 
@@ -30,11 +32,11 @@ function row(e) {
   return h("tr", { class: size(e.mag), "data-id": e.id },
     h("td", {}, date.slice(0, 5), h("span", {}, date.slice(5))), h("td", {}, time), h("td", {}, num(e.lat, 4)), h("td", {}, num(e.lon, 4)), h("td", {}, num(e.depth)),
     h("td", {}, h("b", {}, (e.magtype === "MLp" ? "~" : "") + num(e.mag)), ` ${kind(e.magtype)}`),
-    h("td", {}, h("a", { href: `#${e.id}` }, place(e)), e.fault ? h("abbr", { title: "Fay düzlemi çözüldü" }, " ◑") : ""),
+    h("td", {}, h("a", { href: `#${e.id}` }, place(e)), e.fault ? h("abbr", { title: "Fay düzlemi çözüldü" }, " ◑") : "", e.pdf ? report(e) : ""),
     h("td", {}, e.nsta), h("td", {}, e.grade, h("span", {}, ` ${GRADE[e.grade]}`)));
 }
 function count() {
-  $("#count").textContent = `Türkiye ve yakın çevresindeki son ${S.events.size ? `${S.events.size} deprem` : "depremler"}`;
+  $("#count").textContent = S.events.size ? `Otomatik çözülen son ${S.events.size} deprem` : "Son depremler";
   if (!S.events.size) body.replaceChildren(h("tr", {}, h("td", { colspan: 9 }, "Son 7 günde çözülmüş deprem yok. İstasyonlar dinleniyor, yeni deprem kendiliğinden görünür.")));
 }
 function put(e) {
@@ -111,7 +113,7 @@ if (PAGE) {
   body.addEventListener("click", e => { const id = e.target.closest("tr")?.dataset.id; if (id && !e.target.closest("a") && !String(getSelection())) location.hash = id; });
   body.addEventListener("pointerover", () => import("./detail.js").catch(() => {}), { once: true });                    // tıklanınca hazır olsun
   addEventListener("hashchange", route);
-  PAGE.addEventListener("visibilitychange", () => { if (!PAGE.hidden) PAGE.title = "Canlı Deprem"; });
+  PAGE.addEventListener("visibilitychange", () => { if (!PAGE.hidden) PAGE.title = TITLE; });
   setInterval(() => { if (socket?.readyState === 1 && Date.now() - beat > 20000) socket.close(); }, 5000);
   route();
   if (REPO && !MOTOR) spare().then(b => b.repo(REPO)); else connect();

@@ -10,16 +10,28 @@ export function brief(e) {
   return out;
 }
 
+/* Gösterilen tek fay düzlemi çözümü: küçük depremde kaba moment tensörü gürültüden etkilenir, motor onu büyüklükte de kullanmaz */
+export const mechanism = v => { const rank = m => m.kind === "fm" ? 1 : v.magtype === "Mw" ? 0 : 2; return v.mech.filter(m => m.quality !== "D").sort((a, b) => rank(a) - rank(b))[0]; };
+/* Analiz raporu (PDF) hazırlanacak deprem: sitede 3.0 ve üzeri görünen, fay düzlemi çözülmüş */
+export const reported = e => Math.round(e.mag * 10) >= 30 && !!mechanism(e);
+
 export class Memory {
-  constructor(events = []) { this.full = new Map(); this.plots = new Map(); this.list = new Map(events.map(e => [e.id, e])); }
+  constructor(events = []) { this.full = new Map(); this.plots = new Map(); this.pdfs = new Map(); this.tried = new Map(); this.list = new Map(events.map(e => [e.id, e])); }
   save(e) { this.full.set(e.id, e); this.list.set(e.id, brief(e)); }
-  cancel(id) { for (const m of [this.full, this.plots, this.list]) m.delete(id); }
+  cancel(id) { for (const m of [this.full, this.plots, this.pdfs, this.tried, this.list]) m.delete(id); }
   recent(since, minmag = -9) { return [...this.list.values()].filter(e => e.t0 >= since && e.mag >= minmag).sort((a, b) => b.t0 - a.t0).slice(0, 5000); }
   get(id) { return this.full.get(id) ?? null; }
   /* a–b arasındaki depremler, eskiden yeniye en çok n tane, bütün ayrıntılarıyla */
   between(a, b, n) { return [...this.full.values()].filter(e => e.t0 > a && e.t0 < b).sort((x, y) => x.t0 - y.t0).slice(0, n); }
   saveWaves(id, data) { this.plots.set(id, data); }
   waves(id) { return this.plots.get(id) ?? null; }
+  /* Analiz raporu: { name, data }. null verilirse silinir */
+  saveReport(id, file, at) { if (file) this.pdfs.set(id, { file, at }); else this.pdfs.delete(id); }
+  report(id) { return this.pdfs.get(id)?.file ?? null; }
+  reports() { return [...this.pdfs].map(([id, { at }]) => { const { t0, lat, lon } = this.list.get(id); return { id, at, t0, lat, lon }; }); }
+  /* Hazırlanmasına başlanan rapor; bitince at boş verilir ve izi silinir. İz kaldıysa motor o sırada durmuştur */
+  async attempt(id, at) { if (at) this.tried.set(id, at); else this.tried.delete(id); }
+  attempts() { return [...this.tried].map(([id, at]) => ({ id, at })); }
   /* Aynı deprem daha önce kaydedilmiş mi: [kimlik, pik sayısı]. Yeniden başlatınca ikinci kez yayımlanmasın. skip: bakılmayacak kimlikler */
   known(t0, lat, lon, skip) {
     const off = e => Math.abs(e.t0 - t0), [e] = [...this.list.values()].filter(e => !skip?.has(e.id) && off(e) < 12 && dist(lat, lon, e.lat, e.lon) < 100).sort((a, b) => off(a) - off(b));

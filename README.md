@@ -1,4 +1,4 @@
-# Canlı Deprem
+# SİSMAR: Sismoloji ve Deprem Araştırma Merkezi
 
 **Site: <https://berat623.github.io/Deprem/>**
 
@@ -17,6 +17,10 @@ Türkiye ve yakın çevresi için bağımsız deprem çözümleme sistemi. Yaln�
 | Büyüklük | İlk saniyelerde P dalgasından ML, S gelince Wood-Anderson ML, 3,4 ve üzerinde Mw |
 | Fay düzlemi | İlk hareket yönü ve S/P oranı; 3,4 ve üzerinde dalga biçimi uydurmasıyla moment tensörü |
 | Şiddet | İstasyonlarda ölçülen ivme ve hız, yerleşimler için uzaklık azalım bağıntısı |
+
+### Analiz raporu
+
+Büyüklüğü 3,0 ve üzerinde olan, fay düzlemi de çözülen her deprem için buluttaki motor kendiliğinden bir PDF raporu hazırlar. Rapor hazır olunca listede depremin yanında küçük PDF simgesi çıkar. İçinde konum ve niteliği, istasyon okumaları, dalga kayıtları, çevredeki depremler, şiddet dağılımı, bölgenin tektoniği, geçmiş depremleri, odak mekanizması ve haritaları bulunur. Çözüm düzeldikçe ve artçılar geldikçe en sık 10 dakikada bir yenilenir; en yeni 400 rapor saklanır.
 
 ## Motor nerede çalışır?
 
@@ -180,6 +184,7 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 
 - İstasyon listesi: `python -m deprem.stations` (birkaç ayda bir; yeni açılan ve kapanan istasyonlar için)
 - Yerleşim adları: GeoNames'ten `TR.zip`, `cities500.zip`, `admin1CodesASCII.txt` indirip `python -m deprem.places TR.zip cities500.zip admin1CodesASCII.txt`
+- Raporların haritaları, yazı tipi ve geçmiş depremleri: [bulut/rapor_veri.py](bulut/rapor_veri.py) dosyasının başında yazan verileri bir klasöre indirip `python bulut/rapor_veri.py KLASÖR` (`fonttools`, `pillow` ve `numpy` gerekir)
 - Python testleri: `python -m pip install pytest pytest-asyncio obspy`, ardından `python -m pytest` (ObsPy yalnız bağımsız karşılaştırma içindir, motor kullanmaz)
 - JavaScript testleri: `node --test tests/motor/*.test.mjs` (kurulum gerekmez)
 - `deprem/web` klasöründeki bir değişiklik `main` dalına gönderilince site kendiliğinden güncellenir.
@@ -187,3 +192,5 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 ## Kaynaklar
 
 Dalga biçimleri: Boğaziçi Üniversitesi Kandilli Rasathanesi (KOERI), Atina Ulusal Gözlemevi (NOA) ve okul ağı, Selanik'teki ITSAK ([HI](https://doi.org/10.7914/SN/HI)), AFAD ([TU](https://doi.org/10.7914/SN/TU), ORFEUS ve NIGGG üzerinden), Bulgaristan ulusal ağı ([BS](https://doi.org/10.7914/SN/BS), NIGGG ve NIEP üzerinden), GEOFON/GFZ, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet (Zhu ve Beroza), SeisBench ağırlıkları (INSTANCE, GEOFON, STEAD). Yazı tipi: Poppins (SIL OFL 1.1). Harita: © OpenStreetMap katkıcıları (ODbL). Yer adları: GeoNames (CC BY 4.0).
+
+Analiz raporları: kıyılar ve sınırlar Natural Earth, kabartma NOAA NCEI yükseklik mozaiği, 1900'den bu yana olan depremler USGS ANSS ComCat, daha eskileri NCEI/WDS önemli depremler veritabanı. Diri faylar: GEM Global Active Faults (Styron ve Pagani, 2020; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)); `deprem/data/rapor.bin` içindeki sadeleştirilmiş fay çizgileri de aynı lisansla dağıtılır. Yazı tipi: Liberation Serif (SIL OFL 1.1), harf ölçüleri Times New Roman ile aynıdır.

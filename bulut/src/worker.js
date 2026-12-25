@@ -6,6 +6,7 @@ import delays from "../../deprem/data/delays.json";
 import geofon from "../../deprem/data/geofon.onnx";
 import instance from "../../deprem/data/instance.onnx";
 import places from "../../deprem/data/places.json.gz";
+import rapor from "../../deprem/data/rapor.bin";
 import stations from "../../deprem/data/stations.json.gz";
 import stead from "../../deprem/data/stead.onnx";
 import { Picker } from "../../deprem/web/motor/picker.js";
@@ -13,6 +14,7 @@ import { Places } from "../../deprem/web/motor/places.js";
 import { Service } from "../../deprem/web/motor/service.js";
 import { buildTable } from "../../deprem/web/motor/ttimes.js";
 import { Store, inflate } from "./kayit.js";
+import { filename, report, unzip } from "./rapor.js";
 
 const BEAT = 10000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı
 const SITE = "https://berat623.github.io/Deprem/", PAST = "https://raw.githubusercontent.com/berat623/Deprem/veri/";
@@ -45,9 +47,12 @@ export class Motor extends DurableObject {
     this.past = [];
     ctx.blockConcurrencyWhile(async () => {
       await ctx.storage.setAlarm(Date.now() + BEAT);
-      const [inv, towns] = await Promise.all([stations, places].map(async f => JSON.parse(await inflate(f))));
-      this.store = new Store(ctx.storage.sql);
-      this.service = new Service({ inv, places: new Places(towns), delays, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
+      const json = async f => JSON.parse(await inflate(f)), [inv, towns] = await Promise.all([stations, places].map(json));
+      this.store = new Store(ctx.storage.sql, undefined, () => ctx.storage.sync());
+      const town = new Places(towns);
+      /* Haritaların verisi yalnız rapor hazırlanırken bellekte durur */
+      const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await unzip(rapor), waves: waves && await json(waves) }) });
+      this.service = new Service({ inv, places: town, delays, print, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
         store: this.store, open, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
       this.service.start();
       this.history();
@@ -85,6 +90,7 @@ export class Motor extends DurableObject {
     }
     const r = this.service.route(path, searchParams);
     if (!r) return new Response("Bulunamadı", { status: 404 });
+    if (r.type) return new Response(r.body, { headers: { ...HEADERS, "Content-Type": r.type, "Content-Disposition": `inline; filename="${r.name}"` } });
     return r.body instanceof Uint8Array ? new Response(r.body, { headers: { ...HEADERS, "Content-Type": "application/json", "Content-Encoding": "gzip" }, encodeBody: "manual" }) : Response.json(r.body, { status: r.status, headers: HEADERS });
   }
   webSocketMessage() {}                                                         // sayfadan gelen iletiler yok sayılır

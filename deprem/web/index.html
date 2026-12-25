@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="tr">
-<!-- Kayıtlar: Kandilli (KOERI), Atina (NOA) ve okul ağı, ITSAK, AFAD (ORFEUS, NIGGG), Bulgaristan ulusal ağı (NIGGG, NIEP), GEOFON, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet, SeisBench. Yer adları: GeoNames (CC BY 4.0). Yazı tipi: Poppins (SIL OFL 1.1). Kaynak kod: https://github.com/berat623/Deprem -->
+<!-- Kayıtlar: Kandilli (KOERI), Atina (NOA) ve okul ağı, ITSAK, AFAD (ORFEUS, NIGGG), Bulgaristan ulusal ağı (NIGGG, NIEP), GEOFON, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet, SeisBench. Yer adları: GeoNames (CC BY 4.0). Yazı tipi: Poppins (SIL OFL 1.1). Analiz raporları: Natural Earth, NOAA NCEI, USGS ComCat, GEM Global Active Faults (CC BY-SA 4.0), Liberation Serif (SIL OFL 1.1). Kaynak kod: https://github.com/berat623/Deprem -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: https://raw.githubusercontent.com https://ntfy.sh">
-<meta name="description" content="Türkiye ve yakın çevresindeki son depremler. Ham sismograf kayıtlarından, olduğu anda, kendiliğinden çözülür.">
-<meta name="theme-color" content="#f4ecd8">
-<title>Canlı Deprem</title>
+<meta name="description" content="SİSMAR: Sismoloji ve Deprem Araştırma Merkezi. Türkiye ve yakın çevresindeki son depremler; ham sismograf kayıtlarından, olduğu anda, kendiliğinden çözülür.">
+<meta name="theme-color" content="#efdfc7">
+<title>SİSMAR: Canlı Deprem Listesi</title>
 <link rel="icon" href="static/icon.svg" type="image/svg+xml">
 <link rel="preload" href="static/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="static/poppins-400-ext.woff2" as="font" type="font/woff2" crossorigin>
@@ -19,7 +19,7 @@
 @font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url("static/poppins-600-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
 @font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url("static/poppins-600.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2212; }
 /* yazı ve boşluklar ekranın genişliğiyle kendiliğinden büyüyüp küçülür */
-:root { --paper: #f4ecd8; --ink: #33241a; --dim: #6b5741; --rule: #dccdb0; --hover: #eadfc4; --red: #a5281c; --blue: #2b5480; font: clamp(14px, 13px + .13vw, 16px)/1.5 Poppins, "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+:root { --paper: #efdfc7; --ink: #351e13; --dim: #644835; --rule: #d3bd9b; --hover: #e3ceae; --red: #9c2418; --blue: #264d77; font: clamp(14px, 13px + .13vw, 16px)/1.5 Poppins, "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust: 100%; scrollbar-color: var(--dim) var(--paper); }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
 body { max-width: 1200px; margin: 0 auto; padding: clamp(12px, 2vw, 24px) clamp(12px, 2.6vw, 30px) 36px; background: var(--paper); color: var(--ink); }
@@ -28,13 +28,13 @@ b { font-weight: 600; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* başlık: iki yanında sismograf çizgisi */
-header { text-align: center; color: var(--dim); font-size: .93rem; }
-h1 { display: flex; align-items: center; gap: clamp(10px, 2vw, 22px); margin-bottom: 2px; color: var(--ink); font-size: clamp(1.35rem, 1rem + 1.5vw, 1.95rem); font-weight: 600; line-height: 1.3; white-space: nowrap; }
-h1::before, h1::after { content: ""; flex: 1; height: 1.3em; background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 74 36"><path d="M0 18l4-3 4 6 4-8 4 12 4-20 4 27 4-29 4 24 4-16 4 11 4-7 4 5 4-3 4 1H74" fill="none" stroke="%236b5741" stroke-width="1.7" stroke-linejoin="round"/></svg>') no-repeat right / auto 100%, linear-gradient(var(--dim), var(--dim)) no-repeat left / calc(100% - 2.67em) 1px; }
-h1::after { transform: scaleX(-1); }
-h1 a { color: inherit; text-decoration: none; }
-.top { text-align: right; margin: 6px 0 4px; font-size: 1rem; }
+/* üst kısım: logo ve adı ortada, altında logonun çift halkasını andıran çizgi */
+header { text-align: center; }
+h1 { font-size: 1em; font-weight: 400; }
+h1 a { display: inline-flex; align-items: center; gap: clamp(16px, 2.6vw, 34px); color: inherit; text-decoration: none; text-align: left; font-size: clamp(1.05rem, .85rem + .9vw, 1.5rem); line-height: 1.35; }
+h1 img { display: block; width: clamp(150px, 15vw, 188px); height: auto; }
+h1 b { display: block; font-size: 2.35em; line-height: 1.15; letter-spacing: .13em; }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin: clamp(10px, 1.4vw, 18px) 0 6px; padding: 9px 4px 0; background: linear-gradient(var(--ink) 3px, transparent 3px 6px, var(--ink) 6px 7px, transparent 7px); }
 .top a { display: inline-block; padding: 6px 4px; }
 
 /* liste: büyüklük arttıkça satır koyulaşır */
@@ -55,6 +55,11 @@ td { border-bottom: 1px solid var(--rule); }
 .m4 { color: var(--red); }
 #list tr.m5, #list tr.m5:hover { background: var(--red); color: #fff; }
 abbr { text-decoration: none; }
+/* analiz raporu hazır: küçük PDF simgesi; dokunma alanı simgeden geniştir */
+.pdf { display: inline-flex; align-items: center; gap: .55em; padding: 12px 10px; margin: -12px 0 -12px -2px; vertical-align: middle; }
+.pdf::before { content: ""; width: 18px; height: 20px; flex: none; background: var(--red); mask: url("static/pdf.svg") center / contain no-repeat; }
+#more .pdf { margin: -8px 0 -4px -10px; }
+.m5 .pdf::before { background: #fff; }
 sup { line-height: 0; }
 
 /* ayrıntı ve harita */
@@ -90,7 +95,7 @@ summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 button { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--ink); border-radius: 4px; padding: 5px 1em; margin: 0 6px 6px 0; cursor: pointer; }
 button:hover { background: var(--hover); }
 button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
-.map { position: relative; height: clamp(300px, 46vh, 420px); overflow: hidden; border: 1px solid var(--ink); border-radius: 4px; background: #e6dabf; touch-action: none; user-select: none; cursor: grab; }
+.map { position: relative; height: clamp(300px, 46vh, 420px); overflow: hidden; border: 1px solid var(--ink); border-radius: 4px; background: #e0cbaa; touch-action: none; user-select: none; cursor: grab; }
 .map.big { height: max(380px, calc(100dvh - 190px)); }
 .map img, .map svg, .sheet { position: absolute; left: 0; top: 0; max-width: none; }
 .sheet { transform-origin: 0 0; }
@@ -112,6 +117,7 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
   #list td span { display: none; }
 }
 @media (max-width: 700px) {
+  h1 a { flex-direction: column; gap: 6px; text-align: center; }
   #list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #list tr[data-id] { display: grid; grid-template-columns: 3.4rem repeat(4, auto) 1fr; gap: 0 .85rem; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--rule); }
   #list tr[data-id] td { padding: 0; border: 0; font-size: .86rem; text-align: left; }
@@ -127,10 +133,8 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 </head>
 <body>
 <header>
-<h1><a href="#">Canlı Deprem Listesi</a></h1>
-<p id="count">Türkiye ve yakın çevresindeki son depremler</p>
-<p>Otomatik çözümlerdir, uzman denetiminden geçmemiştir. Patlatmalar da listede olabilir.</p>
-<nav class="top" aria-label="Görünüm"><a href="#">Liste</a> | <a href="#harita">Harita</a></nav>
+<h1><a href="#"><img src="static/logo.svg" width="188" height="188" alt=""><span><b>SİSMAR</b> Sismoloji ve Deprem Araştırma Merkezi</span></a></h1>
+<div class="top"><p id="count">Son depremler</p><nav aria-label="Görünüm"><a href="#">Liste</a> | <a href="#harita">Harita</a></nav></div>
 </header>
 <main>
 <div id="list">

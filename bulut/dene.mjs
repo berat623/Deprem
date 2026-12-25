@@ -20,6 +20,12 @@ for (let k = 0; k < 25 && !(trace?.body.x?.length > 100); k++) { if (k) await re
 assert.ok(trace.status === 200 && trace.cors === "*" && trace.body.x.length > 100, "istasyon izi");
 assert.equal(list.status, 200); assert.equal((await ask("api/events/yok")).status, 404); assert.equal((await ask("baska")).status, 404);
 for (const e of list.body.slice(0, 3)) { const full = await ask(`api/events/${e.id}`); assert.equal(full.body.id, e.id); const w = await ask(`api/events/${e.id}/waves`); console.log(`deprem ${e.id} M${e.mag} ${e.place} · dalga çizimi ${w.status === 200 ? w.body.length + " istasyon" : "yok"}`); }
+const printed = list.body.find(e => e.pdf);
+if (printed) {
+  const r = await fetch(`${base}/api/events/${printed.id}/rapor.pdf`), text = Buffer.from(await r.arrayBuffer()).toString("latin1");
+  assert.ok(r.status === 200 && r.headers.get("content-type") === "application/pdf" && text.startsWith("%PDF-1.7") && text.endsWith("%%EOF\n"), "analiz raporu");
+  console.log(`analiz raporu ${printed.id} · ${Math.round(text.length / 1024)} KB, ${text.match(/\/Count (\d+)/)[1]} sayfa`);
+}
 ws.close();
 console.log(`TAMAM: ${got.status.online} canlı istasyon, ${got.status.delayed} istasyondan güncel veri, ${list.body.length} deprem kayıtlı`);
 process.exit(0);

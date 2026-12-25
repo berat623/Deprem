@@ -5,18 +5,20 @@ import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { num, place, size, when } from "../../deprem/web/app.js";
 import { arc, letter } from "../../deprem/web/charts.js";
-import { mechanism } from "../../deprem/web/detail.js";
 import { closer, fit, locate, project, tiles } from "../../deprem/web/map.js";
 import { axes, plunge, tensor } from "../../deprem/web/motor/mechanism.js";
+import { mechanism } from "../../deprem/web/motor/store.js";
 
 const WEB = new URL("../../deprem/web/", import.meta.url), read = name => fs.readFileSync(new URL(name, WEB), "utf8");
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a}, beklenen ${b} ± ${tol}`);
 
-test("açılış hafiftir: sayfa ve betikler sıkışık 10 KB'ı geçmez, dışarıdan bir şey istemez", () => {
+test("açılış hafiftir: sayfa ve betikler sıkışık 10 KB'ı, logo 17 KB'ı geçmez, dışarıdan bir şey istemez", () => {
   const page = read("index.html"), files = new Set(["index.html"]);
   for (const [, url] of page.matchAll(/<(?:script|link|img)[^>]*?(?:src|href)="([^"]+)"/g)) { assert.match(url, /^static\//, `dış kaynak: ${url}`); if (!url.endsWith(".woff2")) files.add(url.slice(7)); }
   for (const f of files) if (f.endsWith(".js")) for (const [, url] of read(f).matchAll(/^import [^\n]*from "\.\/([^"]+)"/gm)) files.add(url);
-  const weight = [...files].reduce((sum, f) => sum + gzipSync(read(f)).length, 0);
+  const packed = f => gzipSync(read(f)).length;
+  assert.ok(files.delete("logo.svg")); assert.ok(packed("logo.svg") < 17000, `logo ${packed("logo.svg")} B`);
+  const weight = [...files].reduce((sum, f) => sum + packed(f), 0);
   assert.ok(weight < 10000, `${weight} B: ${[...files]}`); assert.ok(files.size <= 3, [...files].join());
 });
 test("yazı tipi sitenin kendi dosyasıdır: Poppins 30 KB'ı geçmez, iki kalınlıkta da Türkçe harfleri kapsar", () => {
@@ -30,12 +32,14 @@ test("kullanılmayan dosya kalmaz: her dosyaya sayfadan ulaşılır", () => {
   const text = ["index.html", ...fs.readdirSync(WEB).filter(f => f.endsWith(".js"))].map(read).join("\n");
   for (const f of fs.readdirSync(WEB)) if (f !== "index.html") assert.ok(f === "motor" || text.includes(f), f);
 });
-test("renkler: zemin sepyadır, bütün yazılar zeminde ve satırın üstüne gelince rahat okunur", () => {
+test("renkler: zemin logonun rengidir, bütün yazılar zeminde ve satırın üstüne gelince rahat okunur", () => {
   const page = read("index.html"), tone = Object.fromEntries([...page.matchAll(/--(\w+): (#[0-9a-f]{6});/g)].map(([, name, hex]) => [name, hex])), rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const light = hex => rgb(hex).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0), contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
   const [r, g, b] = rgb(tone.paper); assert.ok(r > g && g > b && r - b >= 24 && light(tone.paper) > .75, tone.paper);
   for (const text of ["ink", "dim", "red", "blue"]) for (const under of ["paper", "hover"]) assert.ok(contrast(tone[text], tone[under]) >= 4.5, `${text} ${under}: ${contrast(tone[text], tone[under]).toFixed(2)}`);
-  assert.equal(page.match(/theme-color" content="([^"]+)"/)[1], tone.paper); assert.ok(page.includes(`stroke="%23${tone.dim.slice(1)}"`), "başlıktaki sismograf çizgisi");
+  assert.equal(page.match(/theme-color" content="([^"]+)"/)[1], tone.paper);
+  for (const hex of [tone.paper, tone.ink]) assert.ok(read("icon.svg").includes(hex), hex);
+  assert.ok(read("logo.svg").includes(tone.ink));
 });
 
 test("yazılar: saat Türkiye saatidir, sayılar noktayla ve sabit basamakla yazılır", () => {

@@ -25,6 +25,32 @@ for (const [name, make] of [["bellek", () => new Memory()], ["SQLite", () => new
   s.cancel("b");
   assert.equal(s.get("b"), null); assert.equal(s.waves("b"), null); assert.deepEqual(s.recent(0).map(e => e.id), ["c", "a"]);
 });
+for (const [name, make] of [["bellek", () => new Memory()], ["SQLite", () => new Store(db(), NOW)]]) test(`rapor (${name}): saklanır, yenisi eskisinin yerine geçer, depremle birlikte silinir`, () => {
+  const s = make(), pdf = (name, ...data) => ({ name, data: Uint8Array.from(data) });
+  s.save(quake("a", NOW - 900, 3.4)); s.save(quake("b", NOW - 100, 3, { lat: 39 }));
+  s.saveReport("a", pdf("a.pdf", 1, 2), NOW - 800); s.saveReport("b", pdf("b.pdf", 5), NOW); s.saveReport("a", pdf("a2.pdf", 3, 4), NOW - 200);
+  assert.deepEqual(s.report("a"), pdf("a2.pdf", 3, 4)); assert.equal(s.report("yok"), null);
+  assert.deepEqual(s.reports().sort((x, y) => x.at - y.at), [{ id: "a", at: NOW - 200, t0: NOW - 900, lat: 38, lon: 39 }, { id: "b", at: NOW, t0: NOW - 100, lat: 39, lon: 39 }]);
+  s.cancel("a"); assert.equal(s.report("a"), null);
+  s.saveReport("b", null); assert.equal(s.report("b"), null); assert.deepEqual(s.reports(), []);
+});
+for (const [name, make] of [["bellek", () => new Memory()], ["SQLite", () => new Store(db(), NOW)]]) test(`rapor denemesi (${name}): başlarken yazılır, bitince silinir`, async () => {
+  const s = make();
+  s.save(quake("c", NOW - 50, 3)); for (const id of ["a", "b", "c"]) await s.attempt(id, NOW);
+  await s.attempt("a", null); s.cancel("c");
+  assert.deepEqual(s.attempts(), [{ id: "b", at: NOW }]);
+});
+test("rapor denemesi diske yazılmadan hazırlığa geçilmez, yeniden açılışta durur", async () => {
+  const sql = db(), steps = [], s = new Store(sql, NOW, async () => { await null; steps.push("yazıldı"); });
+  await s.attempt("a", NOW); steps.push("başladı");
+  assert.deepEqual([steps, new Store(sql, NOW).attempts()], [["yazıldı", "başladı"], [{ id: "a", at: NOW }]]);
+});
+test("raporların en yeni 400'ü saklanır, ücretsiz plandaki yer dolmaz", () => {
+  const sql = db(), s = new Store(sql, NOW);
+  for (let i = 0; i < 403; i++) { s.save(quake(`e${i}`, NOW - 1e6 + 1000 * i, 3.1)); s.saveReport(`e${i}`, { name: "r.pdf", data: Uint8Array.of(1) }, NOW - 1e6 + 1000 * i); }
+  const again = new Store(sql, NOW);
+  assert.equal(again.reports().length, 400); assert.deepEqual(["e2", "e3"].map(id => !!again.report(id)), [false, true]);
+});
 
 test("önceki sürümün geniş özetleri yeniden açılışta yenilenir", () => {
   const sql = db(), s = new Store(sql, NOW);

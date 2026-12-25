@@ -1,7 +1,8 @@
 /* Bir depremin çözüm bülteni: konum haritası, büyüklük, fay düzlemi, şiddet, istasyonlar, dalga kayıtları. Listede satıra dokununca yüklenir */
-import { GRADE, S, h, kind, num, now, place, size, when } from "./app.js";
+import { GRADE, S, h, kind, num, now, place, report, size, when } from "./app.js";
 import { P, SW, ball, depthCurve, fits, section } from "./charts.js";
 import { OsmMap, svg } from "./map.js";
+import { mechanism } from "./motor/store.js";
 
 const RAD = Math.PI / 180, ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 const FELT = ["", "hissedilmez", "çok hafif", "hafif", "orta", "kuvvetli", "çok kuvvetli", "hasar yapabilir", "yıkıcı", "çok yıkıcı", "ağır yıkıcı"];
@@ -46,8 +47,6 @@ function summary(v) {
     ["Durum", settled(v) ? "Son otomatik çözüm" : v.status === "ilk" ? "İlk çözüm, düzeliyor" : "Veri geldikçe düzeliyor"],
   ]);
 }
-/* Gösterilen tek fay düzlemi çözümü: küçük depremde kaba moment tensörü gürültüden etkilenir, motor onu büyüklükte de kullanmaz */
-export const mechanism = v => { const rank = m => m.kind === "fm" ? 1 : v.magtype === "Mw" ? 0 : 2; return v.mech.filter(m => m.quality !== "D").sort((a, b) => rank(a) - rank(b))[0]; };
 function fault(v, w, fold) {
   const m = mechanism(v), side = rake => /atımlı|yanal/.test(m.style) ? ` (${Math.abs(rake) < 90 ? "sol" : "sağ"} yanal)` : "", deg = x => `${x}°`, [m0, ten] = m?.mw ? (10 ** (1.5 * m.mw + 9.1)).toExponential(2).split("e+") : [];
   /* İki çizelgenin sütunları aynı hizadadır, bu yüzden eksenlerin son sütunu boştur */
@@ -91,7 +90,7 @@ export function open(pane, id) {
     const name = `${num(v.mag)} ${kind(v.magtype)} · ${place({ place: v.place.name, near: v.place.near })}`, held = pane.contains(document.activeElement) && document.activeElement;
     if (!map) map = new OsmMap(around(v, Math.max(60, 1.5 * (v.intensity.radii[3] ?? 0))), overlay(v), { "aria-label": `Konum haritası: ${name}` });
     else { map.paint = overlay(v); map.repaint(look ? around(v, 60) : null); }
-    pane.replaceChildren(back(), h("h2", { tabindex: -1 }, name), h("p", {}, `${date} ${time} Türkiye saati (UTC ${new Date(v.t0 * 1000).toISOString().slice(11, 19)})`),
+    pane.replaceChildren(back(), h("h2", { tabindex: -1 }, name), h("p", {}, `${date} ${time} Türkiye saati (UTC ${new Date(v.t0 * 1000).toISOString().slice(11, 19)})`), v.pdf ? h("p", {}, report(v, "Analiz raporu")) : "",
       h("div", { class: "two" }, map.box, summary(v)), fault(v, w, fold), shaking(v),
       fold("istasyon", `İstasyonlar (${v.nsta})`, () => stations(v)), fold("dalga", "Dalga kayıtları", plots), fold("gecmis", "Çözümün geçmişi", () => past(v)));
     if (held && !held.isConnected) (held.closest("details") ? pane.querySelector(`#${held.closest("details").id} ${held.tagName === "BUTTON" ? "[aria-pressed=true]" : "summary"}`) : pane.querySelector("h2")).focus({ preventScroll: true });
