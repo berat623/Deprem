@@ -69,6 +69,8 @@ test("bölümler ve değerler: bilgiler, şiddet, tektonik, odak mekanizması, h
 test("artçılar: çevredeki kayıtlı depremler sayılır, yoksa söylenir", async () => {
   const near = [[-3600, 1.2], [600, 1.4], [700, 2.3], [900, .8]].map(([dt, mag], i) => ({ id: `a${i}`, t0: T0 + dt, lat: 38.98, lon: 43.75, depth: 7, mag }));
   assert.match(flat(await read(quake(), { near })), /depremden sonra .{0,60} 3 deprem/); assert.match(flat(await read(quake())), /başka deprem kaydedilmemiştir/);
+  assert.match(flat(await read(quake(), { near: near.slice(1, 2) })), /bu depremden sonra 1 deprem bulunmaktadır; daha önce kaydedilmiş deprem yoktur\. Sonraki deprem .{0,40} ML 1\.4 büyüklüğündedir/);
+  assert.match(flat(await read(quake(), { near: near.slice(0, 1) })), /bu depremden önce 1 deprem bulunmaktadır; sonrasında kaydedilmiş deprem yoktur/);
 });
 test("bölgenin her yerinde, her büyüklük ve derinlikte: boş ya da bozuk değer yazılmaz, yazılar sayfadan taşmaz", async () => {
   const spots = { Marmara: [40.8, 28.2], Rodos: [36.4, 28.1], Girit: [35.2, 25.1], Kıbrıs: [34.8, 32.6], Hatay: [36.2, 36.1], Tiflis: [41.7, 44.8], Bakü: [40.3, 49.9], Tebriz: [38.1, 46.3], Beyrut: [33.9, 35.5], Atina: [38, 23.7], Vrancea: [45.7, 26.6], Karadeniz: [42.8, 34], Libya: [32.6, 22.5], Erbil: [36.2, 44], Üsküp: [42, 21.4], Hazar: [39.5, 51.5] };
