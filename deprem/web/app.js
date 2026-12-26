@@ -21,7 +21,7 @@ export function h(tag, attrs = {}, ...kids) {
 
 /* ---------- liste ---------- */
 export const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
-export const S = { events: new Map(), total: 0, offset: 0, tiles: "", ask: path => json(HOSTS[0] + path) };             // total: son 7 gündekiler; ask: motora sorar
+export const S = { events: new Map(), total: 0, offset: 0, tiles: "", copy: false, ask: path => { const e = S.events.get(path.split("/")[2]); return json(HOSTS[0] + path + (e ? `?v=${e.updated}` : "")); } };             // total: son 7 gündekiler; copy: liste kopyadan geliyor (backup.js); ask: motora sorar, yanıtlar saklandığı için eldeki sürümün numarasıyla
 /* Hazır analiz raporunun bağlantısı */
 export const report = (e, text = "") => h("a", { class: "pdf", href: `${HOSTS[0]}api/events/${encodeURIComponent(e.id)}/rapor.pdf`, target: "_blank", rel: "noopener", title: "Analiz raporu (PDF)", "aria-label": "Analiz raporu (PDF)" }, text);
 export const now = () => Date.now() / 1000 + S.offset;
@@ -98,9 +98,8 @@ function connect() {
   ws.onmessage = m => { const d = JSON.parse(m.data); ON[d.type]?.(d); };
   ws.onclose = () => {
     clearTimeout(late);
-    if (!reached) HOSTS.push(HOSTS.shift());
-    if (REPO && tries === 3) spare().then(b => b.offer());
-    setTimeout(connect, Math.min(15000, 1000 * 2 ** tries++) * (.7 + Math.random() * .6));
+    if (!reached) { HOSTS.push(HOSTS.shift()); if (REPO) spare().then(b => b.copy(HOSTS, tries > 3)); }
+    setTimeout(connect, (S.copy ? 300000 : Math.min(15000, 1000 * 2 ** tries++)) * (.7 + Math.random() * .6));
   };
 }
 

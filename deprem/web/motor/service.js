@@ -117,6 +117,7 @@ export class Service {
     }
     if (part === "/rapor.pdf") { const file = this.store.report(id); return file ? { status: 200, body: file.data, type: "application/pdf", name: file.name } : found(null); }
     if (id) { const e = part ? this.store.waves(id) : this.store.get(id); return found(e && !part ? this.mark(e) : e); }
+    if (path === "api/hello") return { status: 200, body: this.hello() };
     if (path.startsWith("api/trace/")) return found(this.engine.trace(decodeURIComponent(path.slice(10))));
     if (path === "healthz") { const good = this.status.live_age != null && this.status.live_age < STALE; return { status: good ? 200 : 503, body: { ok: good, ...this.status, usage: this.store.usage?.() } }; }
     return null;

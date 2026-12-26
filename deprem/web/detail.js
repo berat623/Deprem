@@ -74,7 +74,7 @@ export function open(pane, id) {
     const x = await S.ask(path);
     if (!pane.isConnected) return;
     if (x) { const first = !v, far = v && km(v, x) > 30; v = x; draw(first || far); if (first) pane.querySelector("h2").focus({ preventScroll: true }); }
-    else if (!v) pane.replaceChildren(back(), h("p", {}, "Bu deprem kayıtlarda bulunamadı. Çözüm geri çekilmiş olabilir."));
+    else if (!v) pane.replaceChildren(back(), h("p", {}, S.copy ? "Ayrıntılar şu an alınamadı. Birazdan yeniden deneyin." : "Bu deprem kayıtlarda bulunamadı. Çözüm geri çekilmiş olabilir."));
   }
   /* Dalga çizimleri büyüktür, ancak bölümü açılınca istenir */
   function plots() {

@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
     paths: ["deprem/web/**", "deprem/data/**", ".github/site.sh", ".github/workflows/site.yml"]
+  schedule: [{ cron: "7,37 * * * *" }]                     # listenin kopyasını yeniler
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +22,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash .github/site.sh _site ${GITHUB_SHA::8} $GITHUB_REPOSITORY "$MOTOR_URL"
         env: { MOTOR_URL: "${{ vars.MOTOR_URL }}" }        # 7/24 çalışan motorun adresleri (kurulunca: gh variable set MOTOR_URL)
+      - run: |                                             # motor yeni bağlantı almıyorsa sayfa listeyi bu dosyadan gösterir (backup.js); motor yanıt vermezse önceki kopya kalır
+          for from in $(printf '%sapi/hello ' $MOTOR_URL) "https://$GITHUB_REPOSITORY_OWNER.github.io/${GITHUB_REPOSITORY#*/}/son.json"; do
+            if curl -fsSL -m 20 -o _site/son.json "$from" && jq -e '.events and .now' _site/son.json; then echo "$from"; break; else rm -f _site/son.json; fi
+          done
+        env: { MOTOR_URL: "${{ vars.MOTOR_URL }}" }
       - uses: actions/upload-pages-artifact@v3
       - id: yayin
         uses: actions/deploy-pages@v4

@@ -18,8 +18,11 @@ assert.ok(got.hello.events.length <= 500 && got.hello.tiles && clients >= 1);
 let trace;
 for (let k = 0; k < 25 && !(trace?.body.x?.length > 100); k++) { if (k) await rest(2); trace = await ask(`api/trace/${live[k % live.length]}`); }                  // istasyonun kaydında açılıştan kalan boşluk olabilir: sıradakine bakılır
 assert.ok(trace.status === 200 && trace.cors === "*" && trace.body.x.length > 100, "istasyon izi");
+let same = false;
+for (let k = 0; k < 3 && !same; k++) { const one = await ask("api/hello"); await rest(2); const two = await ask("api/hello"); same = Array.isArray(one.body.events) && one.body.now === two.body.now; }                  // ilkinin süresi tam arada dolabilir
+assert.ok(same, "aynı yanıt önbellekten gelmeli");
 assert.equal(list.status, 200); assert.equal((await ask("api/events/yok")).status, 404); assert.equal((await ask("baska")).status, 404);
-for (const e of list.body.slice(0, 3)) { const full = await ask(`api/events/${e.id}`); assert.equal(full.body.id, e.id); const w = await ask(`api/events/${e.id}/waves`); console.log(`deprem ${e.id} M${e.mag} ${e.place} · dalga çizimi ${w.status === 200 ? w.body.length + " istasyon" : "yok"}`); }
+for (const e of list.body.slice(0, 3)) { const full = await ask(`api/events/${e.id}`); assert.equal(full.body.id, e.id); const w = await ask(`api/events/${e.id}/waves`); await rest(1); assert.equal(w.body.length, (await ask(`api/events/${e.id}/waves`)).body.length); console.log(`deprem ${e.id} M${e.mag} ${e.place} · dalga çizimi ${w.status === 200 ? w.body.length + " istasyon" : "yok"}`); }
 const printed = list.body.find(e => e.pdf);
 if (printed) {
   const r = await fetch(`${base}/api/events/${printed.id}/rapor.pdf`), text = Buffer.from(await r.arrayBuffer()).toString("latin1");

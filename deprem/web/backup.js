@@ -1,5 +1,5 @@
-/* Ana motora ulaşılamayınca kullanılan yollar: ev motorunun depoya yazdığı çözümler ve bu cihazda çalışan motor. Yalnız o zaman yüklenir */
-import { ON, S, h, json, now } from "./app.js";
+/* Ana motora ulaşılamayınca kullanılan yollar: listenin kopyaları, ev motorunun depoya yazdığı çözümler ve bu cihazda çalışan motor. Yalnız o zaman yüklenir */
+import { ON, S, h, json, now, when } from "./app.js";
 
 let ask = S.ask, brain = null, serial = 0;                                      // ask: bu cihazdaki motorun bulmadığı depremler nereden sorulur
 const mine = new Set(), waiting = new Map(), box = h("p");
@@ -11,6 +11,7 @@ export function offer(trouble = "") {
   if (!box.isConnected) document.querySelector(".top").after(box);
 }
 export function stop() {
+  clearTimeout(timer); timer = null; S.copy = false; gap = 60000;
   brain?.terminate();
   waiting.forEach(done => done(null)); waiting.clear();
   brain = null; S.ask = ask;
@@ -25,6 +26,24 @@ function start() {
     else if (d.type !== "hello" || !S.events.size) { if (d.type === "event") mine.add(d.event.id); ON[d.type](d); }        // eldeki liste kalsın
   };
   S.ask = path => mine.has(path.split("/")[2]) ? new Promise(done => { waiting.set(++serial, done); brain.postMessage({ id: serial, path }); }) : ask(path);
+}
+
+/* ---------- kopya: motor yeni bağlantı almıyorsa (ziyaretçi seli) liste onun veri merkezinde saklanan yanıtından, o da yoksa sitenin yarım saatte bir yenilenen dosyasından okunur ----------
+   Bağlantı kurulunca `stop` durdurur. Giderek seyrekleşir, arkadaki sekmede bekler: her soru günlük istek hakkından gider */
+let timer = null, gap = 60000, seen = 0;
+export async function copy(hosts, tired) {
+  if (timer || brain) return;
+  const mine = timer = {};
+  let m = null;
+  for (const url of [...hosts.map(host => `${host}api/hello`), "son.json"]) if (m = await json(url)) break;
+  if (timer !== mine) return;                                                   // bu arada bağlantı kuruldu
+  S.copy = !!m;
+  if (!m) { timer = null; if (tired) offer(); return; }
+  if (m.now > seen) { seen = m.now; ON.hello({ ...m, now: Date.now() / 1000 }); }                                             // kopyanın saati eski, sayfanın saati ona uymasın
+  box.replaceChildren(`Son güncelleme ${when(seen)[1]}`);
+  if (!box.isConnected) document.querySelector(".top").after(box);
+  const again = () => { if (document.hidden) document.addEventListener("visibilitychange", again, { once: true }); else if (S.copy) { timer = null; copy(hosts, tired); } };
+  timer = setTimeout(again, gap); gap = Math.min(600000, 1.5 * gap);
 }
 
 /* ---------- depo: Python motoru çözümlerini "veri" dalına yazar (deprem/yayin.py) ---------- */

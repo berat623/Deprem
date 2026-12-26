@@ -1,25 +1,14 @@
 /* Sahte öğelerle çalışan sayfa: bulut motoru tanımlı değilken depodaki çözümler (backup.js), haritanın ilk çizimi */
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-
-class El {
-  kids = []; attrs = {}; style = {}; className = ""; textContent = "";
-  get rows() { return this.kids; }
-  append(...kids) { this.kids.push(...kids); }
-  replaceChildren(...kids) { this.kids = kids; }
-  setAttribute(k, v) { this.attrs[k] = v; }
-  addEventListener() {} contains() { return false; } remove() { this.shown = false; } after(x) { this.next = x; x.shown = true; } querySelector() { return null; } querySelectorAll() { return []; }
-}
+import { open, settle } from "./sayfa.mjs";
 
 test("depodaki bildirim eskiyse motor kapalı görünür; yeni bildirim gelince düzelir", async () => {
-  const start = 1798070400, nodes = {}, node = q => nodes[q] ??= new El();
+  const start = 1798070400;
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: start * 1000 });
   const quake = { id: "a", t0: start - 26 * 3600 - 300, delay: 200, lat: 38.2, lon: 24.3, depth: 9, mag: 1.3, magtype: "ML", grade: "C", nsta: 5, place: "Néa Stíra (Yunanistan)", updated: 1 };
   let file = { now: start - 26 * 3600, tiles: "", bell: "https://zil.invalid/k", events: [quake], status: { online: 60, delayed: 300, live_age: 1 } };
-  const page = { documentElement: { dataset: { depo: "a/b", motor: "" } }, querySelector: node, createElement: () => new El(), createElementNS: () => new El(), addEventListener() {} };
-  for (const [k, value] of Object.entries({ document: page, localStorage: {}, history: {}, location: { hash: "" }, scrollY: 0, scrollTo() {}, addEventListener() {}, CSS: { escape: s => s },
-    EventSource: class {}, IntersectionObserver: class { observe() {} disconnect() {} }, fetch: async () => ({ ok: true, json: async () => file }) })) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
-  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
+  const { node } = open({ depo: "a/b", motor: "" }, { fetch: async () => ({ ok: true, json: async () => file }) });
 
   await import("../../deprem/web/app.js");
   await settle();
