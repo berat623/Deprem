@@ -68,34 +68,38 @@ const past = v => table(["Süre", "Büyüklük", "Derinlik", "Kayma", "Okuma"], 
 
 /* ---------- görünüm ---------- */
 export function open(pane, id) {
-  let v = null, map = null, waves = null, wavesAt = 0, comp = 0;
-  const path = `api/events/${encodeURIComponent(id)}`, back = () => h("p", {}, h("a", { href: "#" }, "← Listeye dön"));
+  let v = null, map = null, waves = null, wavesAt = 0, comp = 0, drawn = "";
+  const film = h("div"), shape = () => `${pane.clientWidth} ${devicePixelRatio}`, path = `api/events/${encodeURIComponent(id)}`, back = () => h("p", {}, h("a", { href: "#" }, "← Listeye dön"));
   async function load() {
     const x = await S.ask(path);
     if (!pane.isConnected) return;
     if (x) { const first = !v, far = v && km(v, x) > 30; v = x; draw(first || far); if (first) pane.querySelector("h2").focus({ preventScroll: true }); }
     else if (!v) pane.replaceChildren(back(), h("p", {}, S.copy ? "Ayrıntılar şu an alınamadı. Birazdan yeniden deneyin." : "Bu deprem kayıtlarda bulunamadı. Çözüm geri çekilmiş olabilir."));
   }
-  /* Dalga çizimleri büyüktür, ancak bölümü açılınca istenir */
+  /* Dalga çizimleri büyüktür: ancak bölümü açılınca istenir; gelince ve bileşen değişince sayfanın yalnız bu bölümü yenilenir */
   function plots() {
-    if (wavesAt !== v.updated) { wavesAt = v.updated; S.ask(`${path}/waves`).then(x => { waves = x ?? []; if (pane.isConnected) draw(); }); }
-    if (!waves?.length) return note(waves ? "Bu deprem için saklanmış kayıt yok." : "Kayıtlar yükleniyor…");
-    return [h("p", {}, ["Düşey", "Kuzey–güney", "Doğu–batı"].map((name, i) => h("button", { "aria-pressed": String(comp === i), onclick: () => { comp = i; draw(); } }, name))),
-      h("p", { class: "keys" }, key(P, "P okuması"), key(SW, "S okuması")), section(waves, v, comp, pane.clientWidth)];
+    if (wavesAt !== v.updated) { wavesAt = v.updated; S.ask(`${path}/waves`).then(x => { waves = x ?? []; if (pane.isConnected) plots(); }); }
+    const held = film.contains(document.activeElement);
+    film.replaceChildren(...waves?.length ? [h("p", {}, ["Düşey", "Kuzey–güney", "Doğu–batı"].map((name, i) => h("button", { "aria-pressed": String(comp === i), onclick: () => { comp = i; plots(); } }, name))),
+      h("p", { class: "keys" }, key(P, "P okuması"), key(SW, "S okuması")), section(waves, v, comp, pane.clientWidth)] : [note(waves ? "Bu deprem için saklanmış kayıt yok." : "Kayıtlar yükleniyor…")]);
+    if (held) film.querySelector("[aria-pressed=true]")?.focus({ preventScroll: true });
+    return film;
   }
   function draw(look = false) {
     const [date, time] = when(v.t0), opened = new Set([...pane.querySelectorAll("details[open]")].map(d => d.id)), w = pane.clientWidth;
     /* Katlı bölümün içi ancak açıkken hazırlanır */
     const fold = (id, title, make) => { const box = h("details", { id, open: opened.has(id) ? "" : null }, h("summary", {}, title), opened.has(id) ? make() : ""); box.addEventListener("toggle", () => { if (box.open && box.children.length < 2) box.append(...[make()].flat()); }); return box; };
-    const name = `${num(v.mag)} ${kind(v.magtype)} · ${place({ place: v.place.name, near: v.place.near })}`, held = pane.contains(document.activeElement) && document.activeElement;
+    const name = `${num(v.mag)} ${kind(v.magtype)} · ${place({ place: v.place.name, near: v.place.near })}`, held = pane.contains(document.activeElement) && document.activeElement, spot = held && held.closest("details")?.id;
+    drawn = shape();
     if (!map) map = new OsmMap(around(v, Math.max(60, 1.5 * (v.intensity.radii[3] ?? 0))), overlay(v), { "aria-label": `Konum haritası: ${name}` });
     else { map.paint = overlay(v); map.repaint(look ? around(v, 60) : null); }
     pane.replaceChildren(back(), h("h2", { tabindex: -1 }, name), h("p", {}, `${date} ${time} Türkiye saati (UTC ${new Date(v.t0 * 1000).toISOString().slice(11, 19)})`), v.pdf ? h("p", {}, report(v, "Analiz raporu")) : "",
       h("div", { class: "two" }, map.box, summary(v)), fault(v, w, fold), shaking(v),
       fold("istasyon", `İstasyonlar (${v.nsta})`, () => stations(v)), fold("dalga", "Dalga kayıtları", plots), fold("gecmis", "Çözümün geçmişi", () => past(v)));
-    if (held && !held.isConnected) (held.closest("details") ? pane.querySelector(`#${held.closest("details").id} ${held.tagName === "BUTTON" ? "[aria-pressed=true]" : "summary"}`) : pane.querySelector("h2")).focus({ preventScroll: true });
+    if (held && !held.isConnected) (spot ? pane.querySelector(`#${spot} ${held.tagName === "BUTTON" ? "[aria-pressed=true]" : "summary"}`) : pane.querySelector("h2"))?.focus({ preventScroll: true });
   }
-  let late; const turn = () => { clearTimeout(late); late = setTimeout(() => pane.isConnected ? v && draw() : removeEventListener("resize", turn), 200); };
+  /* Telefonda adres çubuğu gizlenip görününce de "resize" gelir: genişlik değişmediyse yeniden çizilmez */
+  let late; const turn = () => { clearTimeout(late); late = setTimeout(() => pane.isConnected ? v && shape() !== drawn && draw() : removeEventListener("resize", turn), 200); };
   addEventListener("resize", turn);
   load();
   return { update: other => { if (!other || other === id) load(); } };

@@ -2,20 +2,45 @@
 export const P = "#2a6fc4", SW = "#d9541e";
 const INK = "#351e13", MUTED = "#644835", GRID = "#d3bd9b", FONT = "Poppins, 'Segoe UI', sans-serif", RAD = Math.PI / 180;
 
-function canvas(w, h, draw) {
-  const c = document.createElement("canvas"), k = devicePixelRatio || 1, g = c.getContext("2d");
-  c.width = Math.round(w * k); c.height = Math.round(h * k);
-  c.style.height = `${h}px`;
-  g.scale(k, k);
-  g.font = `12px ${FONT}`;
-  g.textBaseline = "middle";
-  draw(g);
-  return c;
+/* Telefon uzun bir çizimi tek seferde boyarken ekranı kararır: çizim dörder satırlık parçalardır, parça ekrana yaklaşınca boyanır, uzaklaşınca belleği bırakır.
+   head: ilk satırın yeri, H: satırın boyu; draw yalnız ortası [from, to] arasındaki satırları çizer */
+let near;
+function canvas(w, h, draw, head = h, H = h) {
+  const k = devicePixelRatio || 1, parts = [];
+  near ??= new IntersectionObserver(list => { for (const { target, isIntersecting } of list) target.paint(isIntersecting); }, { rootMargin: "300px" });
+  for (let from = 0, to; from < h; from = to) {
+    to = Math.min(h, (from || head) + 4 * H);
+    const c = document.createElement("canvas");
+    c.width = c.height = 0;
+    c.style.height = `${to - from}px`;
+    c.paint = on => {
+      c.width = on ? Math.round(w * k) : 0; c.height = on ? Math.round((to - from) * k) : 0;
+      if (!on) return;
+      const g = c.getContext("2d");
+      g.scale(k, k); g.translate(0, -from);
+      g.font = `12px ${FONT}`;
+      g.textBaseline = "middle";
+      draw(g, from, to);
+    };
+    near.observe(c);
+    parts.push(c);
+  }
+  return parts;
 }
-function plot(c, tipAt) {
+/* Çizgide kalacak örneklerin sıraları: bir piksele düşenlerin yalnız en küçüğü ve en büyüğü. Görüntü aynı kalır, iş beşte bire iner */
+export function thin(d, x) {
+  const keep = [];
+  for (let i = 0; i < d.length;) {
+    const px = Math.floor(x(i)); let lo = i, hi = i;
+    while (++i < d.length && Math.floor(x(i)) === px) { if (d[i] < d[lo]) lo = i; if (d[i] > d[hi]) hi = i; }
+    keep.push(...new Set([Math.min(lo, hi), Math.max(lo, hi)]));
+  }
+  return keep;
+}
+function plot(parts, tipAt) {
   const box = document.createElement("div"), tip = document.createElement("span");
   box.className = "plot"; tip.className = "tip"; tip.hidden = true;
-  box.append(c, tip);
+  box.append(...parts, tip);
   box.onpointermove = e => {
     const r = box.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, t = tipAt(x, y);
     tip.hidden = !t;
@@ -78,35 +103,37 @@ export function depthCurve({ curve, depth }, w) {
 
 export function fits(list, w) {
   const H = 58, l = 104, cw = (w - l) / 3;
-  return plot(canvas(w, 22 + H * list.length, g => {
+  return plot(canvas(w, 22 + H * list.length, (g, from, to) => {
     g.fillStyle = MUTED; g.textAlign = "center";
     ["Düşey", "Radyal", "Teğetsel"].forEach((n, i) => g.fillText(n, l + cw * (i + .5), 12));
     list.forEach((s, r) => {
       const y = 22 + H * (r + .5);
-      line(g, GRID, 1, [[0, y - H / 2], [w, y - H / 2]]);
+      if (y < from || y > to) return;
+      line(g, GRID, 1, [[0, y - H / 2 + .5], [w, y - H / 2 + .5]]);
       g.textAlign = "left"; g.fillStyle = INK; g.fillText(s.key, 8, y - 15);
       g.fillStyle = MUTED; g.fillText(`${s.d} km, ${s.az}°`, 8, y + 1); g.fillText(`uyum %${s.vr}`, 8, y + 17);
       for (let c = 0; c < 3; c++) for (const [d, color, k] of [[s.data[c], INK, 1.6], [s.syn[c], SW, 1.6]])
         line(g, color, k, d.map((v, i) => [l + cw * c + 4 + (cw - 10) * i / (d.length - 1), y - Math.max(-1.25, Math.min(1.25, v / 100)) * H * .38]));
     });
-  }), (x, y) => { const s = list[Math.floor((y - 22) / H)]; return s && x > l ? `${s.key}: ${Math.round((x - l) % cw / cw * s.data[0].length)}. sn` : ""; });
+  }, 22, H), (x, y) => { const s = list[Math.floor((y - 22) / H)]; return s && x > l ? `${s.key}: ${Math.round((x - l) % cw / cw * s.data[0].length)}. sn` : ""; });
 }
 
 export function section(waves, { t0 }, comp, w) {
   const H = 46, l = 78, top = 22, end = Math.max(...waves.map(r => r.t + r.x.find(Boolean).length / r.sps)) - t0, x = t => l + (w - l - 6) * (t + 5) / (end + 5);
-  return plot(canvas(w, top + H * waves.length + 6, g => {
+  return plot(canvas(w, top + H * waves.length + 6, (g, from, to) => {
     const dt = step(end, 7);
     g.textAlign = "center";
     for (let t = 0; t <= end; t += dt) { line(g, GRID, 1, [[x(t), top], [x(t), top + H * waves.length + 6]]); g.fillStyle = MUTED; g.fillText(t ? `${t} sn` : "0", x(t), 11); }
     waves.forEach((r, i) => {
-      const y = top + H * (i + .5), d = r.x[comp];
+      const y = top + H * (i + .5), d = r.x[comp], at = k => x(r.t + k / r.sps - t0);
+      if (y < from || y > to) return;
       g.textAlign = "left"; g.fillStyle = INK; g.fillText(r.key, 8, y - 8);
       g.fillStyle = MUTED; g.fillText(`${Math.round(r.d)} km`, 8, y + 9);
       if (d) {
         g.lineJoin = "round";
-        line(g, INK, .9, d.map((v, k) => [x(r.t + k / r.sps - t0), y - v / 999 * H * .46]));
+        line(g, INK, .9, thin(d, at).map(k => [at(k), y - d[k] / 999 * H * .46]));
       } else { g.fillText("bu bileşen yok", l + 8, y); }
       for (const [t, color] of [[r.p, P], [r.s, SW]]) if (t) line(g, color, 2.5, [[x(t - t0), y - H * .45], [x(t - t0), y + H * .45]]);
     });
-  }), (px, y) => { const r = waves[Math.floor((y - top) / H)], t = (px - l) / (w - l - 6) * (end + 5) - 5; return r && px > l ? `${r.key}: ${t.toFixed(1).replace(".", ",")} sn` : ""; });
+  }, top, H), (px, y) => { const r = waves[Math.floor((y - top) / H)], t = (px - l) / (w - l - 6) * (end + 5) - 5; return r && px > l ? `${r.key}: ${t.toFixed(1).replace(".", ",")} sn` : ""; });
 }

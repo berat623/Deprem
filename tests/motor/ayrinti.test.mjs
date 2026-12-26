@@ -1,0 +1,60 @@
+/* Deprem ayrıntısı telefonda: dalga kayıtlarına bakınca ekranı karartan tek parça büyük çizim ve gereksiz baştan çizim geri gelmesin. Sahte öğelerle çalışır */
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+import { El, open, settle } from "./sayfa.mjs";
+
+class Item extends El {
+  constructor(tag) { super(); this.tag = tag; this.on = {}; this.words = []; }
+  addEventListener(k, f) { this.on[k] = f; }
+  get children() { return this.kids.filter(k => k instanceof Item); }
+  get id() { return this.attrs.id; } get open() { return "open" in this.attrs; }
+  walk() { return this.children.flatMap(k => [k, ...k.walk()]); }
+  all(tag) { return this.walk().filter(n => n.tag === tag); }
+  contains(n) { return this === n || this.walk().includes(n); }
+  querySelectorAll(q) { return this.all(q.replace("[open]", "")).filter(n => !q.includes("[open]") || n.open); }
+  querySelector(q) { return this.all(q)[0] ?? null; }
+  focus() {}
+  /* Kalem: yazılan sözcükler ve çizilen noktalar sayılır */
+  getContext() { return new Proxy({}, { get: (_, k) => (...a) => { if (k === "fillText") this.words.push(a[0]); if (k === "lineTo") this.points = (this.points ?? 0) + 1; }, set: () => true }); }
+}
+const T0 = 1.7e9, waves = [...Array(24)].map((_, i) => ({ key: `KO.S${i}`, d: 10 * i, t: T0 - 5, sps: 20, p: T0 + 3, s: T0 + 5, x: [0, 1, 2].map(() => [...Array(2600)].map((_, k) => Math.round(900 * Math.sin(k * 1.9)))) }));
+const quake = { id: "1", updated: 5, t0: T0, lat: 39, lon: 30, depth: 7, zerr: 2, mag: 2.1, magtype: "ML", magerr: .1, nmag: 4, smaj: 2, smin: 1, saz: 0, grade: "B", nsta: 24, npick: 30, gap: 90, dmin: 5, rms: .2, status: "kesin", mech: [], stations: [], history: [],
+  place: { name: "Emet (Kütahya)", near: "Emet", km: 2, dir: "kuzey" }, intensity: { radii: {}, roman: "II", max: 2, towns: [] }, first: { delay: 20, mag: 2, nsta: 5 } };
+let seen, resize;
+const { page } = open({}, { innerWidth: 375, devicePixelRatio: 3, setInterval() {}, WebSocket: class {}, ResizeObserver: class { observe() {} }, IntersectionObserver: class { constructor(f) { seen = (target, isIntersecting) => f([{ target, isIntersecting }]); } observe() {} disconnect() {} },
+  addEventListener: (k, f) => { if (k === "resize") resize = f; }, fetch: async url => ({ ok: true, json: async () => String(url).includes("/waves") ? waves : quake }) });
+page.createElement = page.createElementNS = (...a) => new Item(a.at(-1));
+mock.timers.enable({ apis: ["setTimeout"] });
+const { section, thin } = await import("../../deprem/web/charts.js"), detail = await import("../../deprem/web/detail.js");
+
+test("uzun dalga çizimi küçük parçalardır: parça ekrana yaklaşınca boyanır, uzaklaşınca belleği bırakır", () => {
+  const parts = section(waves, quake, 0, 351).all("canvas"), high = c => parseFloat(c.style.height);
+  assert.equal(parts.reduce((sum, c) => sum + high(c), 0), 22 + 46 * 24 + 6);
+  assert.ok(parts.every(c => high(c) <= 220 && !c.width), "görünmeyen parça boyanmaz");
+  seen(parts[1], true);
+  assert.deepEqual([parts[1].width, parts[1].height, parts.filter(c => c.width).length], [1053, 3 * high(parts[1]), 1]);
+  assert.deepEqual(parts[1].words.filter(x => /^KO/.test(x)), waves.slice(4, 8).map(r => r.key));
+  assert.ok(parts[1].points < 4 * 2 * 351, `${parts[1].points} nokta`);
+  seen(parts[1], false);
+  assert.equal(parts[1].width, 0);
+  parts[1].words = []; for (const c of parts) seen(c, true);
+  assert.deepEqual(parts.flatMap(c => c.words).filter(x => /^KO/.test(x)), waves.map(r => r.key));
+});
+test("seyreltilen çizgi görüntüyü bozmaz: her pikselin en küçük ve en büyük değeri kalır, sırası bozulmaz", () => {
+  const d = waves[0].x[0].map((v, i) => Math.round(v * Math.sin(i / 300))), x = i => i / 7.3, keep = thin(d, x), range = list => { const out = {}; for (const i of list) (out[Math.floor(x(i))] ??= []).push(d[i]); return Object.values(out).map(v => [Math.min(...v), Math.max(...v)]); };
+  assert.deepEqual(range(keep), range(d.keys())); assert.ok(keep.every((i, k) => !k || i > keep[k - 1]));
+  assert.ok(keep.length <= 2 * Math.ceil(d.length / 7.3), `${keep.length}`);
+  assert.deepEqual(thin([5, 1, 9], i => 10 * i), [0, 1, 2]);                    // geniş ekranda bütün örnekler kalır
+});
+test("gelen dalgalar yalnız kendi bölümünü yeniler; adres çubuğu gizlenince (genişlik aynı) sayfa baştan çizilmez", async () => {
+  const pane = new Item("div"); Object.assign(pane, { shown: true, clientWidth: 351 });
+  detail.open(pane, "1"); await settle();
+  let drawn = 0; const whole = pane.replaceChildren; pane.replaceChildren = (...kids) => { drawn++; whole.apply(pane, kids); };
+  const fold = () => pane.all("details").find(d => d.id === "dalga"), turn = width => { pane.clientWidth = width; resize(); mock.timers.tick(300); };
+  fold().attrs.open = ""; fold().on.toggle(); await settle();
+  assert.ok(fold().all("canvas").length > 1); assert.equal(drawn, 0, "dalgalar gelince bütün sayfa yenilendi");
+  const [first] = fold().all("canvas"), east = fold().all("button")[2];
+  turn(351); assert.equal(drawn, 0, "yükseklik değişince bütün sayfa yenilendi"); assert.equal(fold().all("canvas")[0], first);
+  east.on.click(); assert.equal(drawn, 0); assert.deepEqual(fold().all("button").map(b => b.attrs["aria-pressed"]), ["false", "false", "true"]);
+  turn(700); assert.equal(drawn, 1); assert.ok(fold().all("canvas").length > 1, "ekran dönünce dalgalar yeni genişlikte kalır");
+});
