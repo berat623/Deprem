@@ -36,7 +36,7 @@ test("kısa kayıtlar birleşir, araya boşluk girince veri kaymaz", () => {
   assert.ok(c.recs.length <= 6, `${c.recs.length} blok`);
 });
 test("en büyük sayım yalnız istenen aralıktan okunur", () => {
-  const w = new Waves({ [KEY]: INV[KEY] }, () => 1000), x = Array.from({ length: 1800 }, (_, i) => i === 1500 ? 9e6 : i === 300 ? -700 : 5);
+  const w = new Waves({ [KEY]: INV[KEY] }, () => 1000), x = Array.from({ length: 1800 }, (_, i) => i === 1500 ? 9e6 : i === 300 ? -700 : i % 2 ? 5 : -5);
   for (let i = 0; i < 1800; i += 300) { const b = record("KO", "MLTY", g.loc, g.codes[0], T + i / 100, 100, x.slice(i, i + 300)); w.add(header(b), b); }
   assert.equal(w.peak(KEY, T, T + 10), 700); assert.equal(w.peak(KEY, T + 4, T + 10), 5); assert.equal(w.peak(KEY, T, T + 18), 9e6);
 });

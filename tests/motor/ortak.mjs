@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import zlib from "node:zlib";
 import { Engine } from "../../deprem/web/motor/engine.js";
-import { dist } from "../../deprem/web/motor/geo.js";
+import { RAD, dist } from "../../deprem/web/motor/geo.js";
+import { SCALE, T_LEAD, coefficients, series, spectra } from "../../deprem/web/motor/greens.js";
+import { tensor } from "../../deprem/web/motor/mechanism.js";
+import { LAYERS, PRE, invert } from "../../deprem/web/motor/moment.js";
 import { records } from "../../deprem/web/motor/mseed.js";
 import { Picker } from "../../deprem/web/motor/picker.js";
 import { Places } from "../../deprem/web/motor/places.js";
@@ -57,6 +60,21 @@ export function record(net, sta, loc, cha, t0, sps, data) {
   }
   return Uint8Array.from(out.flatMap(b => [...b]));
 }
+
+/* Yapay depremin 1 Hz'lik yer hareketi; spots: [uzaklık, azimut]. at: ağırlık merkezinin odağa göre gecikmesi (s) ve yeri (km kuzey, doğu); half: üçgen kaynağın yarı süresi (s) */
+export function synthetic(plane, mw, depth, spots, { nt = 128, fmax = 0.4, end = 159, T0 = 120, at: [late, north, east] = [0, 0, 0], half = 0 } = {}) {
+  const seen = spots.map(([d, az]) => { const x = d * Math.cos(az * RAD) - north, y = d * Math.sin(az * RAD) - east; return [Math.hypot(x, y), Math.atan2(y, x) / RAD]; }), it = spectra(LAYERS, [depth], seen.map(s => s[0]), { nt, fmax }), m6 = tensor(...plane), M0 = 10 ** (1.5 * mw + 9.1), m = [m6[0][0], m6[1][1], m6[2][2], m6[0][1], m6[0][2], m6[1][2]];
+  let g; do g = it.next(); while (!g.done);
+  return spots.map(([d, az], s) => {
+    const base = series(g.value, 0, s), x = coefficients(seen[s][1]).map(comp => {
+      const y = new Float64Array(PRE + end + 1), w = comp.map(q => q.reduce((v, c, k) => v + c * m[k], 0) * M0 * SCALE);
+      for (let t = 0; t < nt; t++) for (let k = -half; k <= half; k++) { const i = PRE - T_LEAD + t + late + k; if (i < y.length) for (let q = 0; q < w.length; q++) y[i] += w[q] * base[q][t] * (half + 1 - Math.abs(k)) / (half + 1) ** 2; }
+      return y;
+    });
+    return { key: `XX.S${s}`, dist: d, az, x, ok: [true, true, true], T0, end };
+  });
+}
+export const inverted = (...a) => { const it = invert(...a); let g; do g = it.next(); while (!g.done); return g.value; };
 
 export const near = (a, b, tol, what = "") => assert.ok(Math.abs(a - b) <= tol, `${what} ${a} ≉ ${b} (±${tol})`), vertical = r => r.cha.endsWith("Z"), km = (e, lat, lon) => dist(e.lat, e.lon, lat, lon);
 

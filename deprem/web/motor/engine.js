@@ -2,7 +2,7 @@
    Tek iş parçacığında çalışır: `step` kısa bir iş dilimi yapar, sırada iş kaldıysa true döner. Python'dan farkı: yapay zekâ seçici her pencerede değil,
    ön tetikleyicinin (gate.js) uyandığı, bilinen bir depremin dalgasının beklendiği ya da şüphe doğan yerlerde çalışır. Zamanlar epoch saniyesidir. */
 import { Associator, FAR, QMIN, SNR3, VAGUE, keysOf } from "./associate.js";
-import { absmax, butter, mean, sosfilt } from "./dsp.js";
+import { absmax, butter, mean, quantile, sosfilt } from "./dsp.js";
 import { Gate } from "./gate.js";
 import { RAD, azimuth, dist } from "./geo.js";
 import * as intensity from "./intensity.js";
@@ -22,7 +22,9 @@ export const REV = 3;                                                           
 const SPAN = 30.01, WORK = 4, QUEUE = 2000;                                     // seçici penceresi (s); bir adımda en çok pencere; bekleyen çağrı sınırı (açılışta arşivin 10 dakikası birden gelir)
 const AHEAD = 60;                                                               // s; bilgisayarın saati de biraz yanlış olabilir
 const POOL = 1800, ACTIVE = 1500, YOUNG = 180;                                  // s; pikler bu kadar saklanır; deprem bu kadar güncellenir; bu yaştan sonra seyrek baştan ilişkilendirilir
-const CLIP = 7.4e6, MT_MIN = 2.95, BAND = butter(2, [2, 12], 100);              // 24 bit sayısallaştırıcıda kırpılma sınırı (sayım); moment tensörü denenecek en küçük büyüklük
+const MT_MIN = 2.95, BAND = butter(2, [2, 12], 100);                             // moment tensörü denenecek en küçük büyüklük
+/* Kaydın kesildiği tavan (ham sayım): KOERI ve İTÜ'nün aygıtlarının çoğunda 5,2, öteki 24 bitliklerde 8,2, 26 bitliklerde 39 milyon (6 Şubat 2023 ve Aralık 2026 kayıtlarında ölçüldü) */
+const rail = key => /^(KO|TU)\./.test(key) ? 5.1e6 : /^(IU|II|IM)\./.test(key) ? Infinity : 7.4e6;
 const AFTER = [1.2, 3, 7, 14, 24], LATE = [4, 24];                              // s; tetikten sonra seçicinin çalıştığı anlar: canlıda, toplu gelen kayıtta
 const AIM = [4, 9, 14];                                                         // s; dalganın beklendiği yere bakan pencereler: seçici aynı dalgayı bir pencerede görür, ötekinde görmez
 const KEEP = { live: 720, archive: 1260 };                                      // s; ham kaydın en uzun saklanma süresi (arşivden tek istekte 1200 s gelebilir); sakin zamanda QUIET kadarı durur (tidy)
@@ -77,6 +79,10 @@ export class Engine {
     this.unseen.get(key).push(t);
   }
   end(key) { return this.waves.ends(key, this.kind[key])[+this.blind.has(key)] ?? 0; }
+  /* Kayıt aygıtın tavanına vurmuş mu? */
+  clipped(key, a, b, kind = "vel") { const top = this.waves.peak(key, a, b, kind, Math.min(rail(key), 3.8e7)); return top > rail(key) && top < 8.4e6 || top > 3.8e7 && top < 4.1e7 || top > 2.1e9; }
+  /* Hızölçeri tavana yaklaştı mı, yanındaki ivmeölçer gerekebilir mi? */
+  loud(key, a = 0, b = Infinity) { return "acc" in this.inv[key] && "vel" in this.inv[key] && this.waves.peak(key, a, b, "vel", rail(key) / 2) > 0; }
 
   step() {
     const now = this.clock();
@@ -107,11 +113,11 @@ export class Engine {
     this.tidied = now;
     const busy = new Map(), recent = o => now - o.sol.t0 < KEEP.live || now - o.born < 300, { keys, slat, slon } = this.assoc;                  // yeniden açılışta deprem dakikalar sonra bulunur
     for (const c of this.calls) busy.set(c.key, Math.min(busy.get(c.key) ?? Infinity, c.ends[0] - SPAN - 5));                                    // seçicinin bakacağı pencereler
-    const holds = [...this.events.filter(recent).map(e => { const m = magOf(e)[0] ?? 3; return [e.sol, m >= 4.5 ? 900 : m >= MT_MIN ? 600 : 350]; }), ...this.doubts.filter(recent).map(d => [d.sol, 200])];
-    const far = holds.map(([s]) => keys.map((_, i) => dist(s.lat, s.lon, slat[i], slon[i]))), clipped = new Set(keys.filter(k => "acc" in this.inv[k] && "vel" in this.inv[k] && this.waves.peak(k, 0, Infinity) > CLIP / 2));
+    const holds = [...this.events.filter(recent).map(e => { const m = magOf(e)[0] ?? 3; return [e.sol, m >= moment.GREAT ? 1200 : m >= 4.5 ? 900 : m >= MT_MIN ? 600 : 350]; }), ...this.doubts.filter(recent).map(d => [d.sol, 200])];
+    const far = holds.map(([s]) => keys.map((_, i) => dist(s.lat, s.lon, slat[i], slon[i]))), loud = new Set(keys.filter(k => this.loud(k)));
     for (const share of [1, 0.6, 0.4, 0.25, 0]) {
       const from = new Map(keys.map((k, i) => [k, holds.reduce((t, [s, reach], j) => far[j][i] <= reach * share ? Math.min(t, s.t0 - moment.PRE - 10) : t, busy.get(k) ?? Infinity)]));
-      this.waves.trim((k, kind, i, end) => Math.min(from.get(k), Math.max(end, now - 600) - (kind === "acc" && this.kind[k] === "vel" && !clipped.has(k) ? QUIET.strong : !("live" in this.inv[k]) ? QUIET.archive : i && !this.blind.has(k) ? QUIET.flat : QUIET.live)));
+      this.waves.trim((k, kind, i, end) => Math.min(from.get(k), Math.max(end, now - 600) - (kind === "acc" && this.kind[k] === "vel" && !loud.has(k) ? QUIET.strong : !("live" in this.inv[k]) ? QUIET.archive : i && !this.blind.has(k) ? QUIET.flat : QUIET.live)));
       if (this.waves.bytes <= budget) return;
     }
   }
@@ -148,7 +154,7 @@ export class Engine {
     let y = null;
     for (const ph of flat ? [0, 1] : [0]) for (const [t, prob] of peaks(probs[ph])) if (t > 1 && this.continuous(key, s + t)) {
       if (!ph) y ??= sosfilt(BAND, x[0].map(v => v - x[0][0])).map(Math.abs);
-      const p = this.merge(key, ph, s + t, prob, ph ? 0 : snr(y, t));
+      const p = this.clipped(key, s + t - 30, s + t - 1, kind) ? null : this.merge(key, ph, s + t, prob, ph ? 0 : snr(y, t));       // kesik kaydın köşeleri varış gibi görünür
       seen.push(s + t);
       if (!p) continue;
       const w = Math.floor(p.t / 120);
@@ -277,10 +283,10 @@ export class Engine {
   busy(p) {
     const { lat, lon } = this.inv[p.key];
     return this.events.some(ev => {
-      const s = ev.sol, dt = p.t - s.t0;
-      if (!(dt > -5 && dt < 260)) return false;
-      const d = dist(s.lat, s.lon, lat, lon), mag = magOf(ev)[0] || 3.5, first = lookup(this.tab, d, s.depth, P);
-      return d < 150 * (mag - 1) && first - 5 < dt && dt < Math.max(lookup(this.tab, d, s.depth, SG) + 5, d / 2.9 + 8) || d < Math.min(XMAX, 10 ** (0.42 * mag + 1.3)) && Math.abs(dt - first) < 3 + 0.004 * d;
+      const s = ev.sol, dt = p.t - s.t0, mag = magOf(ev)[0] || 3.5, more = 2.6 * 10 ** (0.5 * (mag - 5));                    // s; kırılma sürdükçe dalga da sürer (M7,8'de bir dakika)
+      if (!(dt > -5 && dt < 260 + more)) return false;
+      const d = dist(s.lat, s.lon, lat, lon), first = lookup(this.tab, d, s.depth, P);
+      return d < 150 * (mag - 1) && first - 5 < dt && dt < Math.max(lookup(this.tab, d, s.depth, SG) + 5, d / 2.9 + 8) + more || d < Math.min(XMAX, 10 ** (0.42 * mag + 1.3)) && Math.abs(dt - first) < 3 + 0.004 * d;
     });
   }
 
@@ -392,38 +398,46 @@ export class Engine {
     return s.near = [d, Array.from(d.keys()).sort((a, b) => d[a] - d[b])];
   }
 
-  /* Her istasyonda büyüklük, en büyük yer hareketi ve S/P oranı; S gelmeden P'den erken tahmin. → bir istasyonun ölçümü tamamlandıysa true */
+  /* Dalgası bu depremin kayıtlarına karışabilecek, daha büyük ya da daha iyi kanıtlı depremler: `before` saniye öncesinden `after` saniye sonrasına */
+  rivals(ev, before, after) { return this.events.filter(e => { const dt = e.sol.t0 - ev.sol.t0, m = magOf(e)[0]; return e !== ev && dt > -before && dt < after && m !== null && (m > (magOf(ev)[0] ?? 3.5) || e.q > ev.q); }); }
+  arrival(e, i, col) { return e.sol.t0 + lookup(this.tab, this.around(e.sol)[0][i], e.sol.depth, col); }
+
+  /* Her istasyonda büyüklük ve en büyük yer hareketi; S gelmeden P'den erken tahmin. Tavana vuran kayıt alt sınırdır (low). → bir istasyonun ölçümü tamamlandıysa true */
   measure(ev) {
     const s = ev.sol, first = !ev.ml, m = first ? 3.5 : ev.ml[0], hp = magnitude.corner(m), picked = new Map(ev.members.map(p => [`${p.key}|${p.ph}`, p.t])), [dists, order] = this.around(s);
+    const far = Math.max(magnitude.reach(m), quantile(ev.members.filter(p => !p.ph).map(p => dists[this.assoc.idx.get(p.key)]), 0.75) || 0), rivals = this.rivals(ev, 300, 300);        // yakında istasyon yoksa ya da hepsi kesikse depremi duyan uzaktakiler ölçülür
     let fresh = false;
     for (const i of order) {
-      const d = dists[i], key = this.assoc.keys[i];
-      if (d > magnitude.reach(m)) break;
-      let kind = this.kind[key];
+      const d = dists[i], key = this.assoc.keys[i], kind = this.kind[key];
+      if (d > far) break;
       const old = ev.sta.get(key), ends = this.waves.ends(key, kind);
       if (this.inv[key].timing || !ends.some(e => e)) continue;                 // genliğine güvenilmeyen istasyon
-      if (old?.final && Math.abs(old.d - d) < 3 + 0.05 * d && old.hp === hp && ends.filter(e => e >= old.stop).length <= old.n) continue;       // arşivde yataylar düşeyden sonra gelebilir: o zaman yeniden ölçülür
-      const tp = picked.get(`${key}|0`) ?? s.t0 + lookup(this.tab, d, s.depth, P), ts = picked.get(`${key}|1`) ?? s.t0 + lookup(this.tab, d, s.depth, SG), stop = ts + 8 + 0.1 * d;
-      const flat = ends.slice(1).filter(e => e > tp - 10), secs = Math.min(ends[0], ts - 0.5) - tp;
-      let end = flat.length ? Math.min(...flat) : ends[0];
-      if (end < ts + 3 && (secs < 2 || !picked.has(`${key}|0`))) continue;
-      const town = !this.assoc.sensitive[i], [fix, err] = magnitude.site(this.sites[key]?.ml, town), rec = { d, final: end >= stop, hp, stage: "S", ml: null, stop, n: ends.filter(e => e >= stop).length, town, err };
-      if (this.waves.peak(key, tp, Math.max(Math.min(end, stop), tp + 2), kind) > CLIP && !key.startsWith("IU.")) {
-        const strong = kind === "vel" && "acc" in this.inv[key] ? Math.min(...this.waves.ends(key, "acc")) : 0;
-        if (strong < ts + 3) { ev.sta.set(key, { ...rec, stage: "clip" }); continue; }
-        kind = "acc"; end = strong; rec.final = end >= stop;
+      const tp = picked.get(`${key}|0`) ?? s.t0 + lookup(this.tab, d, s.depth, P), ts = picked.get(`${key}|1`) ?? s.t0 + lookup(this.tab, d, s.depth, SG), own = ts + 8 + 0.1 * d, r = Math.hypot(d, s.depth);
+      /* Öteki depremlerin dalgası burada bu depremi hangi büyüklükte gösterirdi ve ne zaman varıyor: ölçülen değeri verebilecek olan varınca pencere kapanır */
+      const guests = rivals.map(e => [magOf(e)[0] + magnitude.ml(1, r) - magnitude.ml(1, Math.hypot(this.around(e.sol)[0][i], e.sol.depth)), Math.min(...[P, SG].map(c => this.arrival(e, i, c)).filter(t => t > tp + 1)) - 1]), shut = raw => Math.min(own, ...guests.filter(([m]) => m > raw - 0.5).map(g => g[1]));
+      if ((old?.final || old?.lost) && Math.abs(old.d - d) < 3 + 0.05 * d && old.hp === hp && old.cut === shut(old.raw) < own && ends.filter(e => e >= old.stop).length <= old.n) continue;     // arşivde yataylar düşeyden sonra gelebilir: o zaman yeniden ölçülür
+      const flat = ends.slice(1).filter(e => e > tp - 10), end = flat.length ? Math.min(...flat) : ends[0], town = !this.assoc.sensitive[i], [fix, err] = magnitude.site(this.sites[key]?.ml, town);
+      const gauge = (kind, end, stop) => {
+        const rec = { d, final: end >= stop, hp, stage: "S", ml: null, stop, cut: stop < own, n: ends.filter(e => e >= stop).length, town, err: Math.hypot(err, 0.0008 * r) }, until = Math.min(end, stop), secs = Math.min(ends[0], ts - 0.5, stop) - tp, ip = 2000;
+        if (until < ts + 3 && (secs < 2 || !picked.has(`${key}|0`))) return null;
+        const [x, ok] = this.waves.window(key, tp - 20, Math.max(until, tp + 2.5), kind);
+        if (!ok[0]) return null;
+        if (until < ts + 3) { rec.stage = "P"; const m = magnitude.pMl(x[0], kind, ip, secs, hp, r); rec.ml = m && m + fix; return rec; }
+        const a = Math.max(ip, Math.trunc((ts - tp + 19) * 100)), b = Math.trunc((until - tp + 20) * 100), [amp, clear] = magnitude.waAmplitude(x, kind, ip, a, b, hp, ok), ml = magnitude.ml(amp, r) + fix;
+        if (clear > magnitude.SNR) { rec.ml = ml; if (ok[1] && ok[2]) this.motion(rec, x, kind, ip, a, b); }
+        else rec.cap = ml;                                                      // S seçilmiyor: deprem en çok bu büyüklükte olabilir
+        return rec;
+      };
+      let rec = gauge(kind, end, own);
+      if (!rec) continue;
+      const raw = rec.ml ?? rec.cap ?? -Infinity, stop = shut(raw), pol = old?.pol;
+      if (stop < own) rec = gauge(kind, end, stop) ?? { d, hp, stage: "", ml: null, stop, cut: true, n: 3, lost: true };                         // S'si başka bir depremin dalgası altında
+      if (rec.ml !== null && this.clipped(key, tp, Math.max(Math.min(end, stop), tp + 2), kind)) {
+        const strong = kind === "vel" && "acc" in this.inv[key] ? Math.min(...this.waves.ends(key, "acc")) : 0, other = strong >= ts + 3 && gauge("acc", strong, stop), { final, stage, ml, n, cut } = rec;
+        rec = other?.ml > ml - 0.3 ? other : { d, final, hp, stage, ml, stop, cut, n, town, err: rec.err, low: true };     // kesik kayıttan az gösteren ivmeölçer bozuktur
       }
-      const until = Math.min(end, stop), ip = 2000, r = Math.hypot(d, s.depth), [x, ok] = this.waves.window(key, tp - 20, Math.max(until, tp + 2.5), kind);
-      if (!ok[0]) continue;
-      rec.err = Math.hypot(err, 0.0008 * r);
-      if (end < ts + 3) { rec.stage = "P"; const m = magnitude.pMl(x[0], kind, ip, secs, hp, r); rec.ml = m && m + fix; }
-      else {
-        const a = Math.max(ip, Math.trunc((ts - tp + 19) * 100)), b = Math.trunc((until - tp + 20) * 100), [amp, clear] = magnitude.waAmplitude(x, kind, ip, a, b, hp, ok);
-        if (clear > magnitude.SNR) { rec.ml = magnitude.ml(amp, r) + fix; if (ok[1] && ok[2]) this.motion(rec, x, kind, ip, a, b); }
-        else rec.cap = magnitude.ml(amp, r) + fix;                              // S seçilmiyor: deprem en çok bu büyüklükte olabilir
-      }
-      ev.sta.set(key, rec);
-      fresh ||= rec.final;
+      ev.sta.set(key, Object.assign(rec, { raw }, pol !== undefined && { pol }));
+      fresh ||= rec.final || !!rec.lost;
     }
     const { ml, early } = magnitude.overall([...ev.sta.values()]);
     if (ml) Object.assign(ev, { ml, early });
@@ -466,14 +480,14 @@ export class Engine {
 
   /* Yeterli uzun periyot verisi birikince moment tensörü; yeni istasyon ya da bileşen geldikçe yinelenir. Hesap `slice` ile dilim dilim ilerler */
   moment(ev) {
-    const s = ev.sol, mag = ev.ml ? ev.ml[0] : 0;
+    const s = ev.sol, mag = Math.max(ev.ml ? ev.ml[0] : 0, ev.mt?.mw > moment.GREAT ? ev.mt.mw : 0);         // kesik kayıtlarla ML düşük kalmış olabilir
     if (mag < MT_MIN || this.task) return;
-    const far = moment.BANDS.find(b => mag < b[0])[4], [d, order] = this.around(s), ready = [];
+    const far = moment.BANDS.find(b => mag < b[0])[4], [d, order] = this.around(s), ready = [], rivals = this.rivals(ev, 1200, 600).filter(e => magOf(e)[0] > mag);
     let age = 0, size = 0;
     for (const i of order) {
       if (d[i] >= far) break;
       const key = this.assoc.keys[i], ends = this.waves.ends(key), done = e => e - s.t0 > d[i] / 2.6 + 15;
-      if (this.inv[key].timing || this.blind.has(key) || !((this.inv[key].vel?.T0 ?? 0) >= 10) || !ends[0] || !done(ends[0])) continue;
+      if (this.inv[key].timing || this.blind.has(key) || !((this.inv[key].vel?.T0 ?? 0) >= 10) || !ends[0] || !done(ends[0]) || rivals.some(e => this.arrival(e, i, P) < s.t0 + d[i] / 2.3 + 25 && e.sol.t0 + this.around(e.sol)[0][i] / 2.3 + 60 > s.t0 + d[i] / 8 - 20)) continue;
       ready.push([d[i], key]); size += ends.filter(done).length; age = Math.max(age, ends[0] - s.t0);
     }
     if (ready.length < 3 || !(size >= ev.mtN * 1.25 + 1 || age > ev.mtAt * 1.4) || ev.mtN && ev.mtAt > 330 && size < ev.mtN + 5) return;
@@ -484,7 +498,7 @@ export class Engine {
     const recs = [];
     for (const [d, key] of ready) {
       const sta = this.inv[key], stop = Math.min(...this.waves.ends(key).filter(e => e - s.t0 > d / 2.6 + 15), s.t0 + 540);            // yataylar önceki depremden kalmış olabilir
-      if (this.waves.peak(key, s.t0, stop) > CLIP && !key.startsWith("IU.")) continue;
+      if (this.clipped(key, s.t0, stop)) continue;
       const [x, ok] = this.waves.window(key, s.t0 - moment.PRE, stop, "vel", 1);
       if (ok[0]) {
         const a = (azimuth(sta.lat, sta.lon, s.lat, s.lon) + 180) * RAD, h = ok[1] && ok[2], [z, n, e] = x.map(c => Float64Array.from(c));
@@ -503,7 +517,9 @@ export class Engine {
     if (!this.events.includes(ev)) return;                                      // hesap sürerken geri çekildi
     const { mt, wave } = got.value, mag = ev.ml ? ev.ml[0] : 0;
     if (wave) { ev.wave = wave; ev.rows = ""; ev.checked = 0; this.firstMotion(ev); }
-    if (!mt || mt.quality === "D" || mag < 4.5 && (mt.quality === "C" && mt.used.length < 5 || Math.abs(mt.mw - mag) > 0.6)) return;             // küçük depremde az istasyonlu kaba çözüm ve gürültünün şişirdiği Mw güvenilmez
+    if (!mt || mt.quality === "D" || mag < 4.5 && mt.quality === "C" && mt.used.length < 5) return;           // küçük depremde az istasyonlu kaba çözüm güvenilmez
+    const off = mt.mw - mag;
+    if (Math.abs(off) > (mag < 4.5 ? 0.6 : 0.8) && !(off > 0 && mag > 4.5 && ev.early)) return;               // Mw'yi gürültü ya da başka bir depremin dalgası şişirmiş; ML henüz alt sınırsa Mw büyük olabilir
     if (!ev.mt || mt.quality <= ev.mt.quality || mt.used.length >= 1.5 * ev.mt.used.length) {
       ev.mt = mt;
       if (mt.quality < "C") ev.wave = null;
@@ -606,7 +622,7 @@ export class Engine {
     const s = ev.sol, [mag, kind, err, nmag] = magOf(ev), rows = new Map(), row = (key, d) => { if (!rows.has(key)) rows.set(key, { key, d: round(d, 1) }); return rows.get(key); };
     ev.members.forEach((p, i) => { const c = "ps"[p.ph]; Object.assign(row(p.key, s.dist[i]), { az: round(s.az[i]), [c]: round(p.t, 2), [c + "res"]: round(s.res[i], 2), [c + "prob"]: round(p.prob, 2) }); });
     for (const [k, m] of ev.sta) {
-      const own = m.stage !== "P" || ev.early ? m.ml : null;                    // S ölçülünce P'den yapılan ilk kestirimlerin değeri kalmaz
+      const own = m.stage !== "P" && !m.low || ev.early ? m.ml : null;          // S ölçülünce P'den yapılan ilk kestirimlerin ve kesik kayıtların değeri kalmaz
       if (!m.stray && (rows.has(k) || own !== null)) { const r = row(k, m.d); for (const [c, v] of Object.entries({ ml: own, pga: m.pga, pgv: m.pgv, mmi: m.mmi, pol: m.pol })) if (v != null) r[c] = round(v, 3); }
     }
     for (const r of rows.values()) { r.lat = this.inv[r.key].lat; r.lon = this.inv[r.key].lon; }

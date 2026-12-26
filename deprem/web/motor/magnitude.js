@@ -40,6 +40,12 @@ export function stray(r, all) {
   return against >= 2 && against > 1.5 * near.filter(o => o.stage === "S" && o.ml !== null && o.ml > r.ml - 0.7).length;
 }
 
+/* Kesik kaydı bu deprem mi kesti? Ondan yakındaki altı istasyonun en az yarısı böyle bir büyüklüğü yalanlıyorsa kesen, o sırada geçen başka bir depremdir */
+function denied(r, all) {
+  const near = all.filter(o => o.d <= r.d && o.stage === "S" && (o.ml !== null || "cap" in o)).sort((a, b) => a.d - b.d).slice(0, 6), against = near.filter(o => !o.low && (o.ml ?? o.cap) < r.ml - 0.7).length;
+  return against > 1 && against >= near.length / 2;
+}
+
 /* Büyüklüğe giren S ölçümleri: [uzaklık, büyüklük, belirsizlik]. Kasaba istasyonu 200 km içinde üç hızölçer varsa alınmaz */
 export function chosen(all) {
   const s = all.filter(r => r.stage === "S" && r.ml !== null && !r.stray), rock = s.filter(r => !r.town);
@@ -69,8 +75,13 @@ export const network = (sta, mute) => settle(sta, all => {
 /* S hiçbir yerde seçilemiyorsa büyüklüğü en sıkı sınırlar (`cap`) söyler */
 const ceiling = caps => settle(caps, v => [quantile(v.map(c => c[1]), 0.25), 0.3, v.length]);
 
-/* İstasyonlardan depremin büyüklüğü: { ml: [değer, saçılım, sayı] ya da null; early: yalnız P'den mi }. all: { d, stage, ml, cap, err, town } */
+/* İstasyonlardan depremin büyüklüğü: { ml: [değer, saçılım, sayı] ya da null; early: ilk kestirim mi }. all: { d, stage, ml, cap, err, town, low }.
+   low: tavana vuran kayıt, büyüklüğün alt sınırıdır. En az ikisi varsa ve sağlam ölçümleri aşıyorlarsa (ya da sağlam ölçüm yoksa) büyüklüğü sınırların büyük yarısı söyler */
 export function overall(all) {
+  const low = all.filter(r => r.low && r.ml !== null && !denied(r, all)).map(r => r.ml).sort((a, b) => b - a), got = firm(all.filter(r => !r.low)), least = mean(low.slice(0, Math.ceil(low.length / 2)));
+  return low.length > 1 && (!got.ml || low[1] > got.ml[0] && least > got.ml[0] + 0.2) ? { ml: [least, 0.3, low.length], early: true } : got;
+}
+function firm(all) {
   for (const r of all) r.stray = r.stage === "S" && r.ml !== null && stray(r, all);
   const s = chosen(all), p = all.filter(r => r.stage === "P" && r.ml !== null).map(r => [r.d, r.ml, r.err]), caps = all.filter(r => "cap" in r).map(r => [r.d, r.cap]), full = network(s, caps);
   if (!full && caps.length >= (p.length && !s.length ? 3 : 2)) return { ml: ceiling(caps), early: false };

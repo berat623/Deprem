@@ -53,7 +53,7 @@ export class Archive {
     const job = this.engine.wanted(this.name, now, this.lag);
     if (!job) return null;
     const [keys, a, b] = job, { inv, waves } = this.engine;
-    return keys.flatMap(key => ["vel", "acc"].filter(kind => kind in inv[key] && (kind === "vel" || !("vel" in inv[key]))).flatMap(kind => inv[key][kind].codes.filter((_, i) => waves.missing(key, kind, i, a, b)).map(cha => ({ key, cha, loc: inv[key][kind].loc, a, b }))));
+    return keys.flatMap(key => ["vel", "acc"].filter(kind => kind in inv[key] && (kind === "vel" || !("vel" in inv[key]) || this.engine.loud(key, a, b))).flatMap(kind => inv[key][kind].codes.filter((_, i) => waves.missing(key, kind, i, a, b)).map(cha => ({ key, cha, loc: inv[key][kind].loc, a, b }))));
   }
   body(rows) { return rows.map(r => `${r.key.replace(".", " ")} ${r.loc || "--"} ${r.cha} ${stamp(r.a)} ${stamp(r.b)}\n`).join(""); }
   take(rows, got) { for (const k of new Set(rows.map(r => r.key))) this.empty.set(k, got.has(k) ? 0 : (this.empty.get(k) ?? 0) + 1); this.ok = this.clock(); }

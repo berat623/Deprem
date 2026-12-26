@@ -138,12 +138,16 @@ export class Waves {
     return [x, ok];
   }
 
-  /* Aralıktaki en büyük ham sayım (kırpılma denetimi için) */
-  peak(key, t0, t1, kind = "vel") {
+  /* Aralıktaki en büyük ham sayım, `floor`u aşmıyorsa 0 (kırpılma denetimi için). Salınımı bunun onda birinden az olan bileşen sayılmaz: sensörü kaymış ya da kilitlidir, sallanmıyordur */
+  peak(key, t0, t1, kind = "vel", floor = 0) {
     let top = 0;
     for (let i = 0; i < 3; i++) {
-      const c = this.ring(key, kind, i);
-      for (const b of c?.recs ?? []) if (b.top > top && b.i0 < t1 * c.sps && b.i0 + b.n > t0 * c.sps) for (const v of c.get(Math.max(t0, b.i0 / c.sps), Math.min(t1, (b.i0 + b.n) / c.sps))) top = Math.max(top, Math.abs(v) || 0);
+      const c = this.ring(key, kind, i), got = (c?.recs ?? []).filter(b => b.i0 < t1 * c.sps && b.i0 + b.n > t0 * c.sps);
+      if (!got.some(b => b.top > Math.max(floor, top))) continue;
+      let low = Infinity, high = -Infinity;
+      for (const v of c.get(Math.max(t0, Math.min(...got.map(b => b.i0)) / c.sps), Math.min(t1, Math.max(...got.map(b => b.i0 + b.n)) / c.sps))) { if (v < low) low = v; if (v > high) high = v; }
+      const most = Math.max(-low, high);
+      if (most > floor && high - low > 0.1 * most) top = Math.max(top, most);
     }
     return top;
   }

@@ -1,12 +1,10 @@
 /* Fay düzlemi: yönleri bilinen yapay depremler */
 import assert from "node:assert/strict"; import test from "node:test";
 import { TRIALS, firstMotion, kagan, polarity, tensor, trial } from "../../deprem/web/motor/mechanism.js";
-import { SCALE, T_LEAD, coefficients, series, spectra } from "../../deprem/web/motor/greens.js";
-import { LAYERS, PRE, invert } from "../../deprem/web/motor/moment.js";
 import { RAD, dist } from "../../deprem/web/motor/geo.js";
 import { P, SG, lookup } from "../../deprem/web/motor/ttimes.js";
 import { makeEvent } from "../../deprem/web/motor/engine.js";
-import { INV, TABLE, motor } from "./ortak.mjs";
+import { INV, TABLE, inverted, motor, synthetic } from "./ortak.mjs";
 
 const PLANE = [40, 65, -30];
 function* rng(seed) { for (;;) { seed = seed * 48271 % 2147483647; yield seed / 2147483647; } }
@@ -41,7 +39,7 @@ test("ilk hareketin yönü seçilen ana yakınsa güvenilir sayılır", () => {
 /* 3,3 büyüklüğünde yapay deprem: altı istasyonun hesaplanan yer hareketi, üstünde gürültü */
 test("küçük depremde dalga biçimleri ve ilk hareketler birlikte düzlemi bulur", () => {
   const next = rng(11), hiss = () => next.next().value + next.next().value + next.next().value - 1.5, MW = 3.3, spots = [[35, 20], [60, 80], [75, 150], [90, 215], [110, 290], [130, 340]];
-  const shake = (noise, seen) => synthetic(PLANE, MW, 10, spots.slice(0, seen)).map(r => ({ ...r, x: r.x.map(c => c.map(v => v + noise * hiss())) })), run = recs => { const it = invert(recs, 9, MW + 0.1); let g; do g = it.next(); while (!g.done); return g.value; };
+  const shake = (noise, seen) => synthetic(PLANE, MW, 10, spots.slice(0, seen)).map(r => ({ ...r, x: r.x.map(c => c.map(v => v + noise * hiss())) })), run = recs => inverted(recs, 9, MW + 0.1);
   const { mt } = run(shake(2e-9, 6)); assert.ok(mt.quality < "C" && kagan(mt.plane1, PLANE) < 12, `${mt.quality} ${mt.plane1}`); assert.ok(Math.abs(mt.mw - MW) < 0.1);
   const { mt: rough, wave } = run(shake(2e-9, 3)), few = rays(7), alone = firstMotion(few, wave.fit), both = firstMotion(rays(14, 1, 0.15), wave.fit), polar = firstMotion(rays(14, 1, 0.15));
   assert.ok(!rough || rough.quality > "B"); assert.equal(wave.n, 3);
@@ -68,12 +66,3 @@ test("yenilenen dalga biçimi fay düzlemini yeniler, sonuç vermeyen hesap eski
   ev.rows = ""; assert.ok(kagan(solve({}), OTHER) < 9); eng.firstMotion(ev); assert.ok(kagan(ev.fm.plane1, OTHER) < 9);
   const count = quality => { ev.fm.quality = quality; eng.publish(ev, at.t0 + 100); return sent.length; }; assert.deepEqual(["D", "D", "B", "B"].map(count), [1, 1, 2, 2]);
 });
-
-function synthetic(plane, mw, depth, spots) {
-  const dist = spots.map(s => s[0]), nt = 128, it = spectra(LAYERS, [depth], dist, { nt, fmax: 0.4 }), m6 = tensor(...plane), M0 = 10 ** (1.5 * mw + 9.1), m = [m6[0][0], m6[1][1], m6[2][2], m6[0][1], m6[0][2], m6[1][2]];
-  let g; do g = it.next(); while (!g.done);
-  return spots.map(([d, az], s) => {
-    const base = series(g.value, 0, s), x = coefficients(az).map(comp => { const y = new Float64Array(PRE + 160); comp.forEach((q, i) => { const w = q.reduce((v, c, k) => v + c * m[k], 0) * M0 * SCALE; for (let t = 0; t < nt; t++) if (PRE - T_LEAD + t < y.length) y[PRE - T_LEAD + t] += w * base[i][t]; }); return y; });
-    return { key: `XX.S${s}`, dist: d, az, x, ok: [true, true, true], T0: 120, end: 159 };
-  });
-}
