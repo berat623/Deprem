@@ -33,11 +33,14 @@ export const corner = m => m < 3 ? 1 : m < 4.5 ? 0.5 : 0.1;
 /* Bu büyüklükteki depremin ölçülebildiği en büyük uzaklık (km) */
 export const reach = m => Math.min(600, Math.max(100, 150 * (m - 1)));
 
+/* Tipik gürültüde S'si seçilemeyen depremin en çok olabileceği büyüklük: 26 küçük depremin yakın istasyon kayıtlarından */
+export const quiet = rhyp => ml(0.035, rhyp);
+
 /* Ölçüm depremin değil, bozuk bir istasyonun ya da o anki gürültünün mü? S'si seçilemeyen istasyonun `cap` değeri depremin en çok hangi büyüklükte olabileceğini söyler:
-   benzer uzaklıkta ya da yakında olup bu büyüklüğü yalanlayanlar en az iki ve destekleyenlerin bir buçuk katından çoksa evet */
+   benzer uzaklıkta ya da yakında olup bu büyüklüğü yalanlayanlar en az iki ve destekleyenlerin bir buçuk katından çoksa evet. Daha uzaktakiler desteklemez: yüzlerce istasyonun birkaçında her an gürültü vardır */
 export function stray(r, all) {
-  const against = all.filter(o => o.d <= 1.5 * r.d && o.cap < r.ml - 1).length;
-  return against >= 2 && against > 1.5 * all.filter(o => o.stage === "S" && o.ml !== null && o.ml > r.ml - 1).length;
+  const near = all.filter(o => o.d <= 1.5 * r.d), against = near.filter(o => o.cap < r.ml - 0.7).length;
+  return against >= 2 && against > 1.5 * near.filter(o => o.stage === "S" && o.ml !== null && o.ml > r.ml - 0.7).length;
 }
 
 /* Büyüklüğe giren S ölçümleri: [uzaklık, büyüklük, belirsizlik]. Kasaba istasyonu 200 km içinde üç hızölçer varsa alınmaz */
@@ -46,24 +49,34 @@ export function chosen(all) {
   return (rock.filter(r => r.d < 200).length >= 3 ? rock : s).map(r => [r.d, r.ml, r.err]);
 }
 
-/* [uzaklık, büyüklük, belirsizlik] ölçümlerinden [büyüklük, saçılım, sayı]: bulunan büyüklükteki depremin görünemeyeceği uzaklıktakiler atılıp yinelenir */
-function settle(sta, estimate) {
+/* [uzaklık, büyüklük, belirsizlik] ölçümlerinden [büyüklük, saçılım, sayı]: bulunan büyüklükteki depremin görünemeyeceği uzaklıktakiler atılıp yinelenir.
+   Görünebileceği uzaklıkta yalnız sessiz istasyonlar (`mute`: [uzaklık, sınır]) kalıyorsa null: ölçülen, uzaktaki gürültüdür */
+function settle(sta, estimate, mute = []) {
   let best = null, far = Infinity;
   for (let k = 0; k < 4; k++) {
-    const v = sta.filter(([d, m]) => d <= far && Number.isFinite(m)).sort((a, b) => a[0] - b[0]);
-    if (!v.length) break;
+    const near = list => list.filter(([d, m]) => d <= far && Number.isFinite(m)), v = near(sta).sort((a, b) => a[0] - b[0]);
+    if (!v.length) return near(mute).length > 1 ? null : best;
     best = estimate(v);
     far = reach(best[0]);
   }
   return best;
 }
 /* En yakın on iki ölçümün belirsizliklerine göre ağırlıklı ortalaması. Ötekilerden uzak düşenin ağırlığı farkıyla azalır: bozuk istasyon sonucu değiştirmez */
-export const network = sta => settle(sta, all => {
+export const network = (sta, mute) => settle(sta, all => {
   const v = all.slice(0, 12).map(([, m, s = 0.2]) => [m, s]);
   let mid = quantile(v.map(o => o[0]), 0.5), w;
   const avg = f => v.reduce((a, o, i) => a + w[i] * f(o[0]), 0) / w.reduce((a, b) => a + b);
   for (let k = 0; k < 8; k++) { w = v.map(([m, s]) => 1 / (s * s + ((m - mid) / 2) ** 2)); mid = avg(m => m); }
   return [mid, Math.sqrt(avg(m => (m - mid) ** 2)), v.filter(([m, s]) => Math.abs(m - mid) < 4 * s).length];
-});
+}, mute);
 /* S hiçbir yerde seçilemiyorsa büyüklüğü en sıkı sınırlar (`cap`) söyler */
-export const ceiling = caps => settle(caps, v => [quantile(v.map(c => c[1]), 0.25), 0.3, v.length]);
+const ceiling = caps => settle(caps, v => [quantile(v.map(c => c[1]), 0.25), 0.3, v.length]);
+
+/* İstasyonlardan depremin büyüklüğü: { ml: [değer, saçılım, sayı] ya da null; early: yalnız P'den mi; heard: S'si ölçülebildi mi }. all: { d, stage, ml, cap, err, town } */
+export function overall(all) {
+  for (const r of all) r.stray = r.stage === "S" && r.ml !== null && stray(r, all);
+  const s = chosen(all), p = all.filter(r => r.stage === "P" && r.ml !== null).map(r => [r.d, r.ml, r.err]), caps = all.filter(r => "cap" in r).map(r => [r.d, r.cap]), full = network(s, caps);
+  if (!full && caps.length >= (p.length && !s.length ? 3 : 2)) return { ml: ceiling(caps), early: false, heard: false };
+  const early = s.length < 3 && p.length > s.length;
+  return { ml: early ? network(p) : full, early, heard: true };
+}

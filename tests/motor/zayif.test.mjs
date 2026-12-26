@@ -110,6 +110,10 @@ test("uzaktaki bozuk istasyon küçük depremi M5 yapmaz: yakındakilerin görme
   near(magnitude([[20, 2.1], [70, null, 0.8], [90, null, 0.9]]), 2.1, 0.01);                                                            // çok daha uzaktakilerin görmemesi yakındaki ölçümü yalanlamaz
   const close = [[18, null, .94], [30, null, .81], [31, null, 1.22], [33, null, .93], [41, null, 1.13], [60, null, 1.52], [78, null, 1.23]];
   near(magnitude([...close, ...Array.from({ length: 80 }, (_, i) => [140 + 2 * i, null, 1.6 + i / 80])]), 0.95, 0.15);                      // Pérama M0,9: göremeyecek kadar uzaktakilerin sınırı sayılmaz
+  const kea = [[48, null, 1.1], [50, null, 2.5], [58, null, 1.1], [62, null, 1.1], [63, null, 1.2], [64, null, 1.1]], noise = [[322, 2.82], [330, 2.6], [340, 2.7], [350, 2.9], [361, 2.5]];
+  near(magnitude([...kea, ...noise]), 1.1, 0.15);                                                                                      // Kea M1,1: beş uzak istasyonun gürültüsü birbirini doğrulamış, listede M2,8 yazmıştı
+  near(magnitude([[30, null, 0.7], [36, null, 1], [40, null, 0.7], [45, null, 1], [60, null, 1.2], [67, null, 1.2], [105, 1.9], [242, 2.6], [250, 2.5], [260, 2.4]]), 0.9, 0.2);         // Ayvacık M1: uzaktakiler, daha yakındaki gürültüyü destekleyemez
+  near(magnitude([[230, 2.5], [260, 2.45], [300, null, 2.9]]), 2.48, 0.05);                                                             // yakınında istasyon olmayan gerçek deprem
 });
 
 test("uzaktaki çok sayıda istasyon büyüklüğü aşağı çekmez: en yakın on ikisi sayılır (Muradiye, Kandilli 3,3)", () => {

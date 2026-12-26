@@ -18,7 +18,7 @@ import { Waves } from "./waves.js";
 
 /* region: yayımlanan bölge (enlem, boylam sınırları); lag: arşivlerin olağan gecikmesi (s) */
 export const config = { region: [33.5, 43.5, 23.5, 46.5], lag: 300 };
-export const REV = 1;                                                           // hız modeli, istasyon düzeltmeleri ve büyüklük formülünün sürümü: değişince saklı depremler açılışta yeniden çözülür (revise)
+export const REV = 2;                                                           // hız modeli, istasyon düzeltmeleri ve büyüklük formülünün sürümü: değişince saklı depremler açılışta yeniden çözülür (revise)
 const SPAN = 30.01, WORK = 4, QUEUE = 2000;                                     // seçici penceresi (s); bir adımda en çok pencere; bekleyen çağrı sınırı (açılışta arşivin 10 dakikası birden gelir)
 const AHEAD = 60;                                                               // s; bilgisayarın saati de biraz yanlış olabilir
 const POOL = 1800, ACTIVE = 1500, YOUNG = 180;                                  // s; pikler bu kadar saklanır; deprem bu kadar güncellenir; bu yaştan sonra seyrek baştan ilişkilendirilir
@@ -425,11 +425,8 @@ export class Engine {
       ev.sta.set(key, rec);
       fresh ||= rec.final;
     }
-    const all = [...ev.sta.values()];
-    for (const r of all) r.stray = r.stage === "S" && r.ml !== null && magnitude.stray(r, all);
-    const sw = magnitude.chosen(all), pw = all.filter(r => r.stage === "P" && r.ml !== null && !r.stray).map(r => [r.d, r.ml, r.err]), caps = all.filter(r => "cap" in r).map(r => [r.d, r.cap]);
-    if (!sw.length && caps.length >= (pw.length ? 3 : 2)) { ev.early = false; ev.ml = magnitude.ceiling(caps); }
-    else if (sw.length || pw.length) { ev.early = sw.length < 3 && pw.length > sw.length; ev.ml = magnitude.network(ev.early ? pw : sw); }
+    const { ml, early } = magnitude.overall([...ev.sta.values()]);
+    if (ml) Object.assign(ev, { ml, early });
     if (first && ev.ml && magnitude.corner(ev.ml[0]) !== hp) return this.measure(ev) || fresh;                                   // büyüklük bilinmeden seçilen süzgeç yanlış çıktı: yayından önce doğrusuyla ölç
     return fresh;
   }
@@ -608,7 +605,10 @@ export class Engine {
   view(ev, status = null) {
     const s = ev.sol, [mag, kind, err, nmag] = magOf(ev), rows = new Map(), row = (key, d) => { if (!rows.has(key)) rows.set(key, { key, d: round(d, 1) }); return rows.get(key); };
     ev.members.forEach((p, i) => { const c = "ps"[p.ph]; Object.assign(row(p.key, s.dist[i]), { az: round(s.az[i]), [c]: round(p.t, 2), [c + "res"]: round(s.res[i], 2), [c + "prob"]: round(p.prob, 2) }); });
-    for (const [k, m] of ev.sta) if (!m.stray && (rows.has(k) || m.ml !== null)) { const r = row(k, m.d); for (const c of ["ml", "pga", "pgv", "mmi", "pol"]) if (m[c] != null) r[c] = round(m[c], 3); }
+    for (const [k, m] of ev.sta) {
+      const own = m.stage !== "P" || ev.early ? m.ml : null;                    // S ölçülünce P'den yapılan ilk kestirimlerin değeri kalmaz
+      if (!m.stray && (rows.has(k) || own !== null)) { const r = row(k, m.d); for (const [c, v] of Object.entries({ ml: own, pga: m.pga, pgv: m.pgv, mmi: m.mmi, pol: m.pol })) if (v != null) r[c] = round(v, 3); }
+    }
     for (const r of rows.values()) { r.lat = this.inv[r.key].lat; r.lon = this.inv[r.key].lon; }
     const out = { id: ev.id, t0: round(s.t0, 2), lat: round(s.lat, 4), lon: round(s.lon, 4), depth: round(s.depth, 1), fixed: s.fixed, zerr: round(s.zerr, 1), smaj: round(s.smaj, 1), smin: round(s.smin, 1), saz: round(s.saz), gap: round(s.gap), dmin: round(s.dmin, 1), rms: round(s.rms, 2),
       nsta: keysOf(ev.members).size, npick: ev.members.length, mag: round(mag, 1), magtype: kind, magerr: round(err, 2), nmag, grade: this.grade(ev), status: status ?? (ev.early ? "ilk" : "otomatik"), born: round(ev.born, 1), updated: round(this.clock(), 1),
@@ -620,17 +620,18 @@ export class Engine {
   }
 
   /* Saklanan depremi (view) bugünkü model ve istasyon düzeltmeleriyle yeniden yerine koyar, büyüklüğünü ve ilk hareketlerden fay düzlemini yeniden hesaplar. Okumalar ve nitelikli moment tensörü aynı kalır.
-     shortcut: büyüklükler yalnız ilk biçimden (rev yok; azalım 0,00189, düzeltmesiz) çevrilir, REV bir daha artarsa buradaki dönüşüm de değişmeli */
+     İlk biçimdeki (rev yok) büyüklükler azalım 0,00189 iken ve istasyon düzeltmesi yokken ölçülmüştü. Okuduğu hâlde ölçememiş istasyonun sınırı saklanmamıştır, tipik gürültününki konur.
+     shortcut: azalım ya da istasyon düzeltmesi bir daha değişirse buradaki dönüşüm de değişmeli */
   revise(e) {
     const rows = e.stations.filter(r => this.assoc.idx.has(r.key)), picks = rows.flatMap(r => [0, 1].filter(ph => r["ps"[ph]]).map(ph => ({ key: r.key, ph, t: r["ps"[ph]], prob: r["ps"[ph] + "prob"] ?? 0.5, snr: 0 })));
     if (keysOf(picks).size < 3 || e.twin) return { ...e, rev: REV };
     const tensors = e.mech.filter(m => m.kind === "mt" && (m.quality < "C" || (e.ml?.value ?? 0) >= 4.5)), sol = this.assoc.solve(picks, [e.lat, e.lon], null, tensors.find(m => m.quality < "C")), ev = { ...makeEvent(sol, picks, 0, e.born), id: e.id, first: e.first, history: e.history, early: e.magtype === "MLp" };
     for (const r of rows) {
       const i = this.assoc.idx.get(r.key), d = this.assoc.gap(sol, i), town = !this.assoc.sensitive[i], [fix, err] = magnitude.site(this.sites[r.key]?.ml, town), far = Math.hypot(d, sol.depth), old = Math.hypot(r.d, e.depth);
-      ev.sta.set(r.key, { ...r, d, stage: "S", town, err: Math.hypot(err, 0.0008 * far), ml: r.ml == null ? null : r.ml + fix + magnitude.ml(1, far) - magnitude.ml(1, old) + 0.00081 * (old - 100) });
+      ev.sta.set(r.key, { ...r, d, stage: "S", town, err: Math.hypot(err, 0.0008 * far), ml: r.ml == null ? null : r.ml + magnitude.ml(1, far) - magnitude.ml(1, old) + (e.rev ? 0 : fix + 0.00081 * (old - 100)), ...r.ml == null && !this.inv[r.key].timing && { cap: magnitude.quiet(far) } });
     }
-    const sw = magnitude.chosen([...ev.sta.values()]);
-    ev.ml = sw.length ? magnitude.network(sw) : [e.ml?.value ?? e.mag, e.ml?.err ?? e.magerr, e.ml?.n ?? e.nmag];
+    const { ml, heard } = magnitude.overall([...ev.sta.values()]), last = e.history?.at(-1)?.mag ?? e.mag;
+    ev.ml = ml && (heard || rows.some(r => r.ml != null) && last - ml[0] > 0.6) ? ml : [last, e.ml?.err ?? e.magerr, e.ml?.n ?? e.nmag];                // son yayımlanan, gürültüden değil gerçek sınırlardan hesaplanmışsa daha doğrudur
     ev.fm = this.focal(rows.filter(r => r.p && r.pol).map(r => { const i = this.assoc.idx.get(r.key), d = this.assoc.gap(sol, i); return [azimuth(sol.lat, sol.lon, r.lat, r.lon), takeoff(this.tab, d, sol.depth, P), r.pol, 0.2, d]; }));            // eski okumaların güveni saklanmamış
     const out = this.view(ev, e.status);
     out.mech.unshift(...tensors);

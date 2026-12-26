@@ -174,6 +174,7 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 | Muradiye M3,1 (canlı yakalandı) | 416 sn | 2 km | 3,0 (3,1) | – |
 
 - Aralık 2026'da AFAD'ın ve Kandilli'nin de çözdüğü 149 depremde motorun AFAD'dan farkının ortancası derinlikte 2,4 km, konumda 2,9 km'dir. Aynı depremlerde Kandilli'nin AFAD'dan farkı 2,9 km ve 3,8 km'dir. Büyüklük farkının standart sapması 0,20'dir (Kandilli ile AFAD arasında 0,19).
+- Yakın istasyonların ham kayıtlarından yeniden ölçülen 43 küçük depremde (M0,5–1,6) büyüklük farkının ortalaması 0,04, standart sapması 0,25'tir.
 - İlk çözüm genellikle depremden 30–90 saniye sonra gelir. Bu süre dalganın en yakın dört canlı istasyona varmasıdır, hesap bir saniyeden kısa sürer.
 - Canlı istasyonların uzak olduğu yerlerde (Van gibi) ilk konum 20–30 km kayabilir; 6–8 dakika sonra gelen yakın istasyonlarla düzelir.
 - Canlı ağın seçemediği küçük depremler 6–8 dakika sonra görünür.

@@ -139,6 +139,13 @@ test("saklanan deprem bugünkü model ve istasyon düzeltmeleriyle yeniden çöz
   assert.equal(now.rev, REV); assert.equal(eng.view(ev).rev, REV);
   assert.equal(eng.revise({ ...past, magtype: "Mw", mag: 4.1 }).mag, 4.1); assert.deepEqual(eng.revise({ ...past, twin: "2" }), { ...past, twin: "2", rev: REV });
 });
+test("uzaktaki gürültüden büyük görünmüş saklı deprem küçülür: yakınındaki okuyan istasyonlar ölçememişse o büyüklükte olamaz", () => {
+  const eng = motor(INV, { calibration: {}, clock: () => T0 + 1600 }), past = full(eng, "1", T0, { mag: 2.6, ml: { value: 2.6, err: 0, n: 1 }, rev: 1 }), far = { key: "KO.AYDB", d: 1290, ml: 2.6 }, last = (mag, more = {}) => ({ ...past, ...more, stations: [...past.stations, far], history: [{ mag, type: "ML" }] });
+  const m = eng.revise(last(2.6)).mag; assert.ok(m > 0.4 && m < 1.3, `${m}`);
+  assert.equal(eng.revise(last(1.2)).mag, 1.2);                                 // son yayımlanan, gerçek sınırlardan hesaplanmıştı: durur
+  const mute = mag => eng.revise({ ...past, mag, ml: { value: mag, err: 0.3, n: 5 }, history: [{ mag, type: "ML" }] }).mag; assert.deepEqual([mute(0.1), mute(1.9)], [0.1, 1.9], "hiç ölçüm saklanmamışsa yayımlanan büyüklük gerçek sınırlardandır");
+  const near = past.stations.map(r => ({ ...r, ml: 2.2 })); assert.ok(Math.abs(eng.revise({ ...past, stations: near }).mag - 2.2) < 0.11, "bugünkü biçimle saklanmış ölçüm yeniden düzeltilmez");
+});
 /* eng'in çözdüğü, kaydedilmiş tam bir deprem */
 const full = (eng, id, t0, more) => { const e = quake(VAN.lat, VAN.lon), members = AROUND.flatMap((key, i) => [0, 1].map(ph => ({ id: 2 * i + ph, key, ph, t: arrival(e, key, ph) + t0 - T0, prob: 0.9, snr: 20, ev: null }))), ev = makeEvent(eng.assoc.solve(members, [VAN.lat, VAN.lon]), members, 5, t0 + 60); Object.assign(ev, { id, ml: [2.5, 0.1, 5], first: { delay: 60 } }); return { ...eng.view(ev, "kesin"), ...more }; };
 
