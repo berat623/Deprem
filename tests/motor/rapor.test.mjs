@@ -62,7 +62,7 @@ test("her haritanın arkasında logo filigranı vardır", async () => {
 });
 test("bölümler ve değerler: bilgiler, şiddet, tektonik, odak mekanizması, hazırlık, kaynaklar", async () => {
   const text = flat(await read(quake()));
-  for (const s of ["1. Deprem Bilgileri", "2. Depremin Şiddet Dağılımı", "3. Bölgenin Tektoniği, Depremselliği ve Deprem Tehlikesi", "4. Odak Mekanizması Çözümü", "5. Afete Hazırlık", "Kaynaklar", "38.9780° K", "43.7275° D", "22:40:38", "6.7 km", "moment tensörü", "85", "Muradiye", "VAN"]) assert.ok(text.includes(s), s);
+  for (const s of ["International Seismological Centre", "1. Deprem Bilgileri", "2. Depremin Şiddet Dağılımı", "3. Bölgenin Tektoniği, Depremselliği ve Deprem Tehlikesi", "4. Odak Mekanizması Çözümü", "5. Afete Hazırlık", "Kaynaklar", "38.9780° K", "43.7275° D", "22:40:38", "6.7 km", "moment tensörü", "85", "Muradiye", "VAN"]) assert.ok(text.includes(s), s);
   assert.match(text, /Doğu Anadolu/); assert.match(text, /1976/);                // Çaldıran
   const fm = flat(await read(quake({ kind: "fm" })));
   assert.match(fm, /ilk hareket yön/); assert.doesNotMatch(fm, /moment tensörü ters çözümü/);

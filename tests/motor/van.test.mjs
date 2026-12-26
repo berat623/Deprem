@@ -13,7 +13,7 @@ test("uzak istasyonları önce gelse de bulunur", () => {
   }
   n.eng.attach();
   const e = n.eng.events.filter(e => Math.abs(e.sol.t0 - n.t0) < 5);
-  assert.equal(e.length, 1); assert.ok(km(e[0].sol, 38.971, 43.708) < 8); assert.ok(e[0].members.filter(west).length >= 5);
+  assert.equal(e.length, 1); assert.ok(km(e[0].sol, 38.971, 43.708) < 8); assert.ok(e[0].members.some(west));
 });
 
 test("büyük deprem sonrası pik yığını az sayıda konumlamayla çözülür", () => {

@@ -1,49 +1,82 @@
-/* Motorun kendi depremlerinden öğrendikleri: istasyonların, kaynağın bölgesine göre gecikmesi ve depremlerin yoğunlaştığı yerler.
-   Her kapanan deprem bir sonrakini düzeltir; resmî liste kullanılmaz. Python sürümü: deprem/learn.py */
+/* Motorun depremlerden öğrendikleri: istasyonların, kaynağın bölgesine göre gecikmesi, depremlerin yoğunlaştığı yerler ve derinlikler. Başlangıç bilgisi data/calibration.json.gz'dedir;
+   her kapanan deprem bir sonrakini düzeltir. Kurumların çözümleri kullanılmaz. Python sürümü: deprem/learn.py */
 import { RAD, dist } from "./geo.js";
-import { branch } from "./locate.js";
+import { branch, broad } from "./locate.js";
 
-const CELL = 0.5, MEMORY = 15, STEP = 0.6, SMOOTH = [[150, 3], [60, 2]];        // gecikme: kaynak hücresi (°); yürüyen ortalamanın uzunluğu (deprem); bir okumanın en büyük etkisi (s); [çekirdek (km), sönüm]
+const CELL = 0.5, MEMORY = 15, STEP = 0.6, SMOOTH = [[150, 3], [60, 2]], ITEM = 5;     // gecikme: kaynak hücresi (°); yürüyen ortalamanın uzunluğu (deprem); bir okumanın en büyük etkisi (s); [çekirdek (km), sönüm]; hücrede [numara, enlem, boylam, gecikme, deprem sayısı]
 const LAT = 31.5, LON = 20, GRID = 0.1, ROWS = 141, COLS = 301;                 // yoğunluk ızgarası (°)
 const SPREAD = 15, EDGE = 120, HALF = 60 * 86400, FLOOR = 0.3;                  // bir depremin çevresine yayılması ve kesildiği uzaklık (km), etkisinin yarılanması (s), depremsiz yerin payı
+const NEAR = 50, BROAD = 3, MOST = 9000;                                        // derinlik dağılımı: çekirdek (km), genel dağılımın ağırlığı (deprem), tutulan deprem sayısı
 
 export class Learner {
-  /* tab: seyahat süreleri; known: başlangıçta bilinen gecikmeler { istasyon: [P, S] } (s) */
-  constructor(tab, known = {}) { Object.assign(this, { tab, known, terms: new Map(), map: new Float64Array(ROWS * COLS), latest: -Infinity }); }
+  /* tab: seyahat süreleri; stations: { istasyon: { p, s } } başlangıç gecikmeleri [hücre, 0,01 s, deprem sayısı, …]; quakes: [enlem ve boylam (0,01°), derinlik (km), …] */
+  constructor(tab, { stations = {}, quakes = [] } = {}) { Object.assign(this, { tab, stations, quakes: [...quakes], terms: new Map(), map: new Float64Array(ROWS * COLS), latest: -Infinity }); }
 
   /* Kapanan deprem (engine.view). Gecikme yalnız iyi çözülmüş depremin güvenilir okumalarından öğrenilir */
   add(e) {
+    if (e.twin) return;                                                         // ikizlerin okumaları karışıktır
     if (e.smaj <= SPREAD) this.remember(e);
     if (!(e.nsta >= 8 && e.gap < 180 && e.dmin < 60 && e.rms < 1.1)) return;
+    if (e.zerr < 3 && (e.dmin < Math.max(10, e.depth) || e.mech?.some(m => m.kind === "mt" && m.quality < "C"))) { this.quakes.push(Math.round(e.lat * 100), Math.round(e.lon * 100), Math.round(e.depth)); if (this.quakes.length > 3 * MOST) this.quakes.splice(0, 3); }
     for (const r of e.stations) for (const [c, ph] of [["p", 0], ["s", 1]]) {
       if (!(r[c + "prob"] >= 0.4)) continue;
       const d = dist(e.lat, e.lon, r.lat, r.lon), old = this.delay(r.key, ph, e.lat, e.lon), left = branch(this.tab, d, e.depth, ph, r[c] - e.t0 - old)[0];
-      if (Math.abs(left) < 2 + ph + 0.004 * d) this.teach(`${r.key}|${ph}`, e.lat, e.lon, old + left);
+      if (Math.abs(left) < 2 + ph + 0.004 * d) this.teach(r.key, ph, e.lat, e.lon, old + left);
     }
   }
-  teach(id, lat, lon, late) {
-    if (!this.terms.has(id)) this.terms.set(id, { cells: new Map(), memo: new Map() });
-    const { cells, memo } = this.terms.get(id), at = Math.floor(lat / CELL) * 1000 + Math.floor(lon / CELL), c = cells.get(at);
-    memo.clear();
-    if (!c) return void cells.set(at, { lat, lon, late, n: 1 });
-    const w = 1 / (Math.min(c.n++, MEMORY) + 1);
-    c.lat += (lat - c.lat) * w; c.lon += (lon - c.lon) * w; c.late += Math.max(-STEP, Math.min(STEP, late - c.late)) * w;
+  /* İstasyon-fazın hücreleri; ilk kullanımda başlangıç bilgisinden açılır */
+  term(key, ph) {
+    const id = `${key}|${ph}`;
+    let g = this.terms.get(id);
+    if (!g) {
+      const c = this.stations[key]?.["ps"[ph]] ?? [], cells = new Float32Array(c.length / 3 * ITEM);
+      for (let i = 0, k = 0; i < c.length; i += 3, k += ITEM) cells.set([c[i], (Math.floor(c[i] / 1000) + 0.5) * CELL, (c[i] % 1000 + 0.5) * CELL, c[i + 1] / 100, c[i + 2]], k);
+      this.terms.set(id, g = { cells, memo: new Map() });
+    }
+    return g;
+  }
+  teach(key, ph, lat, lon, late) {
+    const g = this.term(key, ph), at = Math.floor(lat / CELL) * 1000 + Math.floor(lon / CELL);
+    let k = 0;
+    while (k < g.cells.length && g.cells[k] !== at) k += ITEM;
+    g.memo.clear();
+    if (k === g.cells.length) { const more = new Float32Array(k + ITEM); more.set(g.cells); more.set([at, lat, lon, late, 1], k); g.cells = more; return; }
+    const c = g.cells, w = 1 / (Math.min(c[k + 4]++, MEMORY) + 1);
+    c[k + 1] += (lat - c[k + 1]) * w; c[k + 2] += (lon - c[k + 2]) * w; c[k + 3] += Math.max(-STEP, Math.min(STEP, late - c[k + 3])) * w;
   }
 
-  /* İstasyonda fazın (0 = P, 1 = S) modele göre gecikmesi (s): yeri verilen kaynak için, yer bilinmiyorsa istasyonun geneli */
-  delay(key, ph, lat = null, lon = null) {
-    const g = this.terms.get(`${key}|${ph}`), known = this.known[key]?.[ph] ?? 0;
-    if (!g) return known;
-    const y = Math.round(lat * 10), x = Math.round(lon * 10), at = lat === null ? 0 : y * 1e4 + x;             // 0,1° içinde değişmez sayılır
-    let late = g.memo.get(at);
-    if (late !== undefined) return late;
-    const cells = [...g.cells.values()], blend = (from, damp, weight) => { let sum = 0, all = damp; for (const c of cells) { const w = Math.min(c.n, 5) * weight(c); sum += w * (c.late - from); all += w; } return from + sum / all; };
-    if (at) { late = this.delay(key, ph); for (const [size, damp] of SMOOTH) late = blend(late, damp, c => Math.exp(-(((c.lat - y / 10) * 111.2) ** 2 + ((c.lon - x / 10) * 111.32 * Math.cos(y / 10 * RAD)) ** 2) / size ** 2)); }
-    else late = blend(known, 2, () => 1);
-    if (g.memo.size > 300) g.memo.clear();
-    g.memo.set(at, late);
-    return late;
+  /* İstasyonda fazın (0 = P, 1 = S) modele göre [gecikmesi (s), yolun bilinmezliği 0…1]: yeri verilen kaynak için, yer bilinmiyorsa istasyonun geneli */
+  path(key, ph, lat = null, lon = null) {
+    const g = this.term(key, ph), c = g.cells, y = Math.round(lat * 10), x = Math.round(lon * 10), at = lat === null ? 0 : y * 1e4 + x;             // 0,1° içinde değişmez sayılır
+    let got = g.memo.get(at);
+    if (got) return got;
+    if (at) {
+      const kx = 111.32 * Math.cos(y / 10 * RAD);
+      let [late, dark] = this.path(key, ph);
+      for (const [size, damp] of SMOOTH) {
+        let sum = 0, all = damp;
+        for (let k = 0; k < c.length; k += ITEM) { const h = (((c[k + 1] - y / 10) * 111.2) ** 2 + ((c[k + 2] - x / 10) * kx) ** 2) / size ** 2; if (h < 9) { const w = Math.min(c[k + 4], 5) * Math.exp(-h); sum += w * (c[k + 3] - late); all += w; } }
+        late += sum / all; dark = damp / all;
+      }
+      got = [late, dark];
+    } else {
+      let sum = 0, all = 2;
+      for (let k = 0; k < c.length; k += ITEM) { const w = Math.min(c[k + 4], 5); sum += w * c[k + 3]; all += w; }
+      got = [sum / all, 1];
+    }
+    if (g.memo.size > 40) g.memo.clear();
+    g.memo.set(at, got);
+    return got;
   }
+  delay(key, ph, lat, lon) { return this.path(key, ph, lat, lon)[0]; }
+
+  /* Yörenin depremlerinin derinlik dağılımı: (derinlik) → −log olasılık. İstasyonlar uzaksa derinliği okumalar değil bu belirler */
+  deep = (lat, lon) => {
+    const kx = 1.1132 * Math.cos(lat * RAD), q = this.quakes, at = new Map();
+    let all = BROAD;
+    for (let i = 0; i < q.length; i += 3) { const h = (((q[i] - lat * 100) * 1.112) ** 2 + ((q[i + 1] - lon * 100) * kx) ** 2) / NEAR ** 2; if (h < 6) { const w = Math.exp(-h); at.set(q[i + 2], (at.get(q[i + 2]) ?? 0) + w); all += w; } }
+    return z => { const s = 2.5 + 0.05 * z; let f = BROAD * Math.exp(-broad(z)); for (const [d, w] of at) f += w * 19 / (s * 2.507) * Math.exp(-0.5 * ((z - d) / s) ** 2); return -Math.log(f / all); };       // 19 km: genel dağılımın etkin genişliği
+  };
 
   /* Depremi yoğunluk haritasına ekler; eskilerin etkisi zamanla azalır */
   remember({ t0, lat, lon }) {

@@ -1,5 +1,5 @@
 /* Yerel büyüklük (ML, Wood-Anderson) ve ilk saniyelerin P dalgasından erken büyüklük. Python sürümü: deprem/magnitude.py */
-import { absmax, butter, mean, quantile, sosfilt, std } from "./dsp.js";
+import { absmax, butter, mean, quantile, sosfilt } from "./dsp.js";
 
 const W0 = 2 * Math.PI / 0.8, H = 0.7, GAIN = 2080, C = 200;                   // IASPEI standart Wood-Anderson; C = 2 × 100 Hz
 export const SNR = 3;
@@ -24,8 +24,10 @@ export function pMl(z, kind, ip, seconds, hp, rhyp) {
   return add == null ? null : ml(absmax(wood(z, kind, hp), ip, ip + Math.trunc(seconds * 100)), rhyp) + add;
 }
 
-/* Hutton ve Boore (1987) uzaklık azalımı */
-export const ml = (mm, rhyp) => Math.log10(Math.max(mm, 1e-9)) + 1.11 * Math.log10(rhyp / 100) + 0.00189 * (rhyp - 100) + 3;
+/* Uzaklık azalımı: Hutton ve Boore'un (1987) biçimi, katsayı bölgenin 46 bin S genliğinden (ISC bülteni 2022–2024). Kaliforniya'nın 0,00189'u 300 km'de 0,16 birim eksik verir */
+export const ml = (mm, rhyp) => Math.log10(Math.max(mm, 1e-9)) + 1.11 * Math.log10(rhyp / 100) + 0.0027 * (rhyp - 100) + 3;
+/* İstasyonun zemin düzeltmesi ve bir ölçümünün belirsizliği. known: ölçülmüş düzeltme; yoksa yalnız ivmeölçeri ya da tek düşeyi olan (`town`) kasabanın yumuşak zeminindedir, yüksek ölçer */
+export const site = (known, town) => known != null ? [known, 0.17] : town ? [-0.25, 0.3] : [0, 0.23];
 /* Küçük depremde mikrosismik gürültü süzülür, büyükte uzun periyot korunur */
 export const corner = m => m < 3 ? 1 : m < 4.5 ? 0.5 : 0.1;
 /* Bu büyüklükteki depremin ölçülebildiği en büyük uzaklık (km) */
@@ -38,29 +40,30 @@ export function stray(r, all) {
   return against >= 2 && against > 1.5 * all.filter(o => o.stage === "S" && o.ml !== null && o.ml > r.ml - 1).length;
 }
 
-/* Büyüklüğe giren S ölçümleri: [uzaklık, büyüklük]. Yalnız ivmeölçeri ya da tek düşeyi olan istasyon (`town`) kasabanın yumuşak zeminindedir, 0,3 birim yüksek ölçer (Aralık 2026, 38 ölçüm):
-   200 km içinde üç hızölçer varsa alınmaz */
+/* Büyüklüğe giren S ölçümleri: [uzaklık, büyüklük, belirsizlik]. Kasaba istasyonu 200 km içinde üç hızölçer varsa alınmaz */
 export function chosen(all) {
   const s = all.filter(r => r.stage === "S" && r.ml !== null && !r.stray), rock = s.filter(r => !r.town);
-  return (rock.filter(r => r.d < 200).length >= 3 ? rock : s).map(r => [r.d, r.ml]);
+  return (rock.filter(r => r.d < 200).length >= 3 ? rock : s).map(r => [r.d, r.ml, r.err]);
 }
 
-/* [uzaklık, büyüklük] çiftlerinden [büyüklük, saçılım, sayı]: bulunan büyüklükteki depremin görünemeyeceği uzaklıktakiler atılıp yinelenir */
+/* [uzaklık, büyüklük, belirsizlik] ölçümlerinden [büyüklük, saçılım, sayı]: bulunan büyüklükteki depremin görünemeyeceği uzaklıktakiler atılıp yinelenir */
 function settle(sta, estimate) {
   let best = null, far = Infinity;
   for (let k = 0; k < 4; k++) {
-    const v = sta.filter(([d, m]) => d <= far && Number.isFinite(m)).sort((a, b) => a[0] - b[0]).map(s => s[1]);
+    const v = sta.filter(([d, m]) => d <= far && Number.isFinite(m)).sort((a, b) => a[0] - b[0]);
     if (!v.length) break;
     best = estimate(v);
     far = reach(best[0]);
   }
   return best;
 }
-/* En yakın sekiz ölçümün ortalaması; ortancadan uzak düşenler atılır. Azalım bağıntısı 200 km'den ötede yarım birime varan eksik verir (doğuda) */
+/* En yakın on iki ölçümün belirsizliklerine göre ağırlıklı ortalaması. Ötekilerden uzak düşenin ağırlığı farkıyla azalır: bozuk istasyon sonucu değiştirmez */
 export const network = sta => settle(sta, all => {
-  const v = all.slice(0, 8);
-  const mid = quantile(v, 0.5), lim = Math.max(0.5, 2.5 * 1.48 * quantile(v.map(m => Math.abs(m - mid)), 0.5)), keep = v.filter(m => Math.abs(m - mid) <= lim);
-  return [mean(keep), std(keep), keep.length];
+  const v = all.slice(0, 12).map(([, m, s = 0.2]) => [m, s]);
+  let mid = quantile(v.map(o => o[0]), 0.5), w;
+  const avg = f => v.reduce((a, o, i) => a + w[i] * f(o[0]), 0) / w.reduce((a, b) => a + b);
+  for (let k = 0; k < 8; k++) { w = v.map(([m, s]) => 1 / (s * s + ((m - mid) / 2) ** 2)); mid = avg(m => m); }
+  return [mid, Math.sqrt(avg(m => (m - mid) ** 2)), v.filter(([m, s]) => Math.abs(m - mid) < 4 * s).length];
 });
 /* S hiçbir yerde seçilemiyorsa büyüklüğü en sıkı sınırlar (`cap`) söyler */
-export const ceiling = caps => settle(caps, v => [quantile(v, 0.25), 0.3, v.length]);
+export const ceiling = caps => settle(caps, v => [quantile(v.map(c => c[1]), 0.25), 0.3, v.length]);

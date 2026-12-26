@@ -2,7 +2,7 @@
    Kurulum ve ücretsiz plan sınırları: README.md */
 import { connect } from "cloudflare:sockets";
 import { DurableObject } from "cloudflare:workers";
-import delays from "../../deprem/data/delays.json";
+import calibration from "../../deprem/data/calibration.json.gz";
 import geofon from "../../deprem/data/geofon.onnx";
 import instance from "../../deprem/data/instance.onnx";
 import places from "../../deprem/data/places.json.gz";
@@ -47,12 +47,12 @@ export class Motor extends DurableObject {
     this.past = [];
     ctx.blockConcurrencyWhile(async () => {
       await this.wake();
-      const json = async f => JSON.parse(await inflate(f)), [inv, towns] = await Promise.all([stations, places].map(json));
+      const json = async f => JSON.parse(await inflate(f)), [inv, towns, known] = await Promise.all([stations, places, calibration].map(json));
       this.store = new Store(ctx.storage.sql, { sync: () => ctx.storage.sync() });
       const town = new Places(towns);
       /* Haritaların verisi yalnız rapor hazırlanırken bellekte durur */
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await unzip(rapor), waves: waves && await json(waves) }) });
-      this.service = new Service({ inv, places: town, delays, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
+      this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
         store: this.store, open, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
       this.service.start();
       this.history();

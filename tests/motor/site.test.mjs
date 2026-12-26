@@ -57,7 +57,7 @@ test("yazılar: satırın vurgusu yazılan büyüklüğe göredir", () => {
 });
 test("ayrıntı: tek fay çözümü gösterilir; motorun büyüklükte güvenmediği moment tensörü öne geçmez, zayıf çözüm hiç yazılmaz", () => {
   const mt = { kind: "mt", quality: "C" }, fm = { kind: "fm", quality: "C" }, kinds = (magtype, ...mech) => mechanism({ magtype, mech })?.kind;
-  assert.deepEqual([kinds("ML", mt, fm), kinds("Mw", mt, fm), kinds("ML", mt), kinds("Mw", mt, { ...fm, quality: "D" }), kinds("ML")], ["fm", "mt", "mt", "mt", undefined]);
+  assert.deepEqual([kinds("ML", mt, fm), kinds("Mw", mt, fm), kinds("ML", { ...mt, quality: "B" }, fm), kinds("ML", mt), kinds("Mw", mt, { ...fm, quality: "D" }), kinds("ML")], ["fm", "mt", "mt", "mt", "mt", undefined]);
 });
 test("ayrıntı: P ve T harfleri hangi depremde olursa olsun çemberin içinde kalır, fay çizgilerine değmez", () => {
   /* harfin kutusu yazı boyunun en çok 0,59 × 0,72'sidir: Poppins, Segoe UI ve sans-serif tarayıcıda ölçüldü */

@@ -20,8 +20,8 @@ export function h(tag, attrs = {}, ...kids) {
 }
 
 /* ---------- liste ---------- */
-export const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json() : null; };
-export const S = { events: new Map(), offset: 0, tiles: "", ask: path => json(HOSTS[0] + path) };                       // ask: depremin ayrıntısını getirir
+export const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
+export const S = { events: new Map(), total: 0, offset: 0, tiles: "", ask: path => json(HOSTS[0] + path) };             // total: son 7 gündekiler; ask: motora sorar
 /* Hazır analiz raporunun bağlantısı */
 export const report = (e, text = "") => h("a", { class: "pdf", href: `${HOSTS[0]}api/events/${encodeURIComponent(e.id)}/rapor.pdf`, target: "_blank", rel: "noopener", title: "Analiz raporu (PDF)", "aria-label": "Analiz raporu (PDF)" }, text);
 export const now = () => Date.now() / 1000 + S.offset;
@@ -36,7 +36,7 @@ function row(e) {
     h("td", {}, e.nsta), h("td", {}, e.grade, h("span", {}, ` ${GRADE[e.grade]}`)));
 }
 function count() {
-  $("#count").textContent = S.events.size ? `Otomatik çözülen son ${S.events.size} deprem` : "Son depremler";
+  $("#count").textContent = S.events.size ? `Son 7 günde otomatik çözülen ${S.total} deprem` : "Son depremler";
   if (!S.events.size) body.replaceChildren(h("tr", {}, h("td", { colspan: 9 }, "Son 7 günde çözülmüş deprem yok. İstasyonlar dinleniyor, yeni deprem kendiliğinden görünür.")));
 }
 function put(e) {
@@ -45,28 +45,47 @@ function put(e) {
   body.insertBefore(tr, [...body.rows].find(r => S.events.get(r.dataset.id).t0 < e.t0) ?? null);
   if (held) tr.querySelector("a").focus({ preventScroll: true });
 }
+/* Büyük bir artçı dizisinde binlerce deprem olur: açılışta en yenileri gelir, sayfanın sonuna yaklaştıkça ya da harita açılınca eskiler eklenir. Üst sınır yoktur */
+let left = false, asking = null;                                                // left: motorda daha eskisi olabilir
+export const oldest = () => [...S.events.values()].reduce((t, e) => Math.min(t, e.t0), now());
+export const more = () => !left ? Promise.resolve(0) : asking ??= (async () => {
+  const got = await S.ask(`api/events?before=${oldest()}`);
+  asking = null;
+  if (!got) return 0;                                                           // motora ulaşılamadı: sonra yine istenir
+  const fresh = got.filter(e => !S.events.has(e.id));
+  left = got.length > 499;
+  for (const e of fresh) S.events.set(e.id, e);
+  body.append(...fresh.map(row));
+  if (fresh.length) view?.update();
+  return fresh.length;
+})();
+const tail = PAGE && new IntersectionObserver(async ([s]) => { if (s.isIntersecting && await more()) watch(); }, { rootMargin: "2000px" }), watch = () => { tail.disconnect(); tail.observe($("#end")); };
 
 /* ---------- canlı bağlantı ---------- */
 let socket, beat = 0, tries = 0, backup;
 export const ON = {
   hello(m) {
     S.tiles = m.tiles; S.offset = m.now - Date.now() / 1000;
-    S.events = new Map(m.events.map(e => [e.id, e]));
-    body.replaceChildren(...m.events.map(row));
-    count();
+    const last = m.events.at(-1)?.t0, old = [...S.events.values()].filter(e => e.t0 < last), all = old.length < S.events.size ? [...m.events, ...old] : m.events;                    // bağlantı kopup gelince, arada boşluk kalmıyorsa yüklenmiş eskiler durur
+    left ||= all === m.events; S.total = m.total ?? all.length;
+    S.events = new Map(all.map(e => [e.id, e]));
+    body.replaceChildren(...all.map(row));
+    count(); watch();
     view?.update();
   },
   event({ event: e }) {
     const known = S.events.has(e.id);
+    if (!known && left && e.t0 < oldest()) return;                              // listenin henüz yüklenmemiş bölümünde
+    S.total += !known;
     S.events.set(e.id, e);
     put(e); count();
-    if (!known) {
+    if (!known && e.t0 > now() - 3600) {
       $("#say").textContent = `Yeni deprem: ${num(e.mag)}, ${place(e)}`;
       if (PAGE.hidden) PAGE.title = `${num(e.mag)} ${place(e)}`;
     }
     view?.update(e.id);
   },
-  cancel({ id }) { S.events.delete(id); rowOf(id)?.remove(); count(); view?.update(id); },
+  cancel({ id }) { S.total -= S.events.delete(id); rowOf(id)?.remove(); count(); view?.update(id); },
   status(m) {
     beat = Date.now(); S.offset = m.now - beat / 1000;
   },

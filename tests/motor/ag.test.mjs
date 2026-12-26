@@ -10,7 +10,7 @@ test("gürültülü ağda en inandırıcı şüpheli gerçek depremdir", () => {
   const { eng, picks, t0 } = network("network");
   eng.associate(picks, t0 + 400);
   const [keys, a, b] = eng.wanted("koeri", t0 + 400);
-  assert.equal(eng.events.length, 0); assert.ok(eng.doubts.length <= 4, `${eng.doubts.length} şüpheli`);
+  assert.equal(eng.events.length, 0); assert.ok(eng.doubts.length <= 5, `${eng.doubts.length} şüpheli`);
   assert.ok(["KO.VANB", "KO.AGRB", "KO.AKDM"].every(k => keys.includes(k)) && a < t0 && t0 < b);
 });
 

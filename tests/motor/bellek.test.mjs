@@ -89,7 +89,7 @@ test("gelen kayıt yerleşirken neredeyse hiç geçici bellek harcanmaz", () => 
 });
 test("fay düzlemi araması bittikten sonra bellekte yer tutmaz", () => {
   const used = () => { gc(); const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
-  const rows = Array.from({ length: 12 }, (_, i) => [30 * i + 10, 60, (30 * i + 10) % 180 < 90 ? 1 : -1, 1, NaN]), before = used(), fm = firstMotion(rows), grown = used() - before;
+  const rows = Array.from({ length: 12 }, (_, i) => [30 * i + 10, 60, (30 * i + 10) % 180 < 90 ? 1 : -1, 0.1, 50]), before = used(), fm = firstMotion(rows), grown = used() - before;
   assert.ok(fm.misfit < 0.05 && fm.plane1[1] > 60, JSON.stringify(fm)); assert.ok(grown < 3e6, `${(grown / 1e6).toFixed(1)} MB`);
 });
 test("süren depremin dalga çizimleri bellekte sıkı durur: büyük depremin artçıları üst üste gelir", () => {

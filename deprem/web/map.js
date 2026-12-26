@@ -1,6 +1,6 @@
 /* OpenStreetMap haritası: döşemeler ve üstüne SVG. Sürüklenir; fare tekerleğiyle, düğmeyle, çift dokunuşla ya da iki parmakla yakınlaşır.
    shortcut: yakınlaşma tam basamaklıdır, ara adımlar gerekirse hazır bir harita kitaplığı konur. */
-import { S, h, num, place, size, when } from "./app.js";
+import { S, h, more, now, num, oldest, place, size, when } from "./app.js";
 
 const RAD = Math.PI / 180, T = 256, MIN = 4, MAX = 16;
 /* Enlem ve boylamın z yakınlığındaki piksel yeri (Web Mercator) ve tersi */
@@ -111,5 +111,7 @@ export function open(pane) {
   });
   const map = new OsmMap([[35, 25.5], [42.3, 45]], paint, { class: "map big" });
   pane.replaceChildren(map.box);
-  return { update: () => map.repaint() };
+  const week = () => { if (oldest() > now() - 7 * 86400 && S.events.size < 3000) more(); };                          // haftanın listede henüz yüklenmemiş depremleri; gelen her bölüm update'i yine çağırır
+  week();
+  return { update: () => { map.repaint(); week(); } };
 }

@@ -1,13 +1,14 @@
 /* Bölgesel yüzey dalgalarının tam dalga biçiminden moment tensörü: Mw, derinlik ve fay düzlemleri. Python sürümü ve açıklaması: deprem/moment.py */
 import { butter, eigen, quantile, solve, sosfilt } from "./dsp.js";
 import { SCALE, T_LEAD, coefficients, density, series, spectra } from "./greens.js";
-import { kagan, planes } from "./mechanism.js";
+import { TENSORS, TRIALS, kagan, planes } from "./mechanism.js";
 import { MODEL as VELOCITY, interp } from "./ttimes.js";
 
 export const PRE = 90;                                                          // s; kayıtlar oluş zamanından bu kadar önce başlar (1 Hz)
+const DOF = 2.7, FLOOR = 0.15;                                                  // bir bileşenin bağımsız ölçüm sayısı; en iyi düzlemde bile açıklanamayan pay (yapı modeli)
 const FMAX = 0.2, LAG = 14, UNIT = 1 / SCALE, GROUP = [0, 0, 1];                // Z ve R birlikte, T ayrı kayar
 /* büyüklük üst sınırı, süzgeç bandı (Hz), kullanılacak uzaklıklar (km) */
-export const BANDS = [[3.8, .05, .11, 20, 200], [4.3, .04, .09, 30, 260], [5.0, .03, .08, 50, 400], [5.8, .02, .06, 80, 600], [6.8, .015, .045, 120, 900], [11, .008, .03, 200, 1200]];
+export const BANDS = [[3.8, .08, .16, 10, 150], [4.3, .04, .09, 30, 260], [5.0, .03, .08, 50, 400], [5.8, .02, .06, 80, 600], [6.8, .015, .045, 120, 900], [11, .008, .03, 200, 1200]];
 const DEPTHS = [2, 4, 6, 8, 10, 12, 14, 17, 20, 24, 28, 33, 38, 45, 55, 70, 90, 110, 140, 170];
 const TOPS = [0, 2, 5, 10, 15, 20, 25, 30, 39, 60, 90, 130, 170, 210];          // konum modelinin Green fonksiyonları için ince katmanları
 export const LAYERS = TOPS.map((z, i) => { const m = (z + (TOPS[i + 1] ?? 250)) / 2, vp = interp(VELOCITY, m, 1); return [z, vp, interp(VELOCITY, m, 2), density(vp)]; });
@@ -24,11 +25,12 @@ function select(records, f0, d0, d1) {
 const sum = a => { let s = 0; for (const v of a) s += v; return s; };
 function* rng(seed = 1) { for (;;) { seed = seed * 48271 % 2147483647; yield seed / 2147483647; } }
 
-/* records: [{ key, dist, az, x: [Z, R, T] (m/s, 1 Hz, oluş zamanı − PRE'den başlar), ok, T0, end }]. Güvenilir çözüm yoksa null.
+/* records: [{ key, dist, az, x: [Z, R, T] (m/s, 1 Hz, oluş zamanı − PRE'den başlar), ok, T0, end }].
+   { mt, wave }: moment tensörü ya da null; A ya da B nitelikli değilse wave.fit: her denenen düzlemin wave.n istasyonun dalga biçimine uyumu (firstMotion yönlerle birleştirir).
    Üreteç: hesap dilimleri arasında durur. */
-export function* invert(records, depth, mag) {
+export function* invert(records, depth, mag, zerr = 3) {
   const [, f0, f1, d0, d1] = BANDS.find(b => mag < b[0]), rs = select(records, f0, d0, d1), ns = rs.length;
-  if (ns < 3) return null;
+  if (ns < 2) return {};
   const dist = rs.map(r => r.dist), az = rs.map(r => r.az), depths = DEPTHS.filter(z => z <= Math.max(45, depth + 40) && z >= depth - 45), nd = depths.length;
   const nt = Math.ceil((Math.max(...dist) / 2.3 + 45 + T_LEAD) / 32) * 32, sos = butter(4, [f0, f1], 1), nl = 2 * LAG + 1;
   const spec = yield* spectra(LAYERS, depths, dist, { nt, fmax: Math.min(FMAX, 2.5 * f1) });
@@ -65,7 +67,7 @@ export function* invert(records, depth, mag) {
   const mid = quantile(expect, 0.5);
   expect = expect.map(v => v - mid);
   const W = rs.map((r, s) => r.ok.map((ok, c) => power[s] < 1.7 * sum(noise[s]) || Math.abs(expect[s]) > 1.2 ? 0 :
-    (ok ? 1 : 0) / (noise[s][c] * length[s] + 0.12 * length[s] * power[s] * 10 ** Math.max(0, -expect[s]) + 1e-30)));                          // düğüm yönündeki zayıf kayıt aşırı ağırlık almasın
+    (ok ? 1 : 0) / (noise[s][c] * length[s] + 0.12 * length[s] * power[s] * 10 ** Math.max(0, -expect[s]) + 1e-30))), W0 = [...W];               // düğüm yönündeki zayıf kayıt aşırı ağırlık almasın
   const cent = Math.min(6, 10 ** ((mag - 5) / 2)), limit = dist.map(d => Math.min(1.5 + 0.015 * d, 0.3 / Math.sqrt(f0 * f1)));                  // yarım periyottan az: işaret dönmesin
 
   /* Verilen kaymalar ve ağırlıklarla 5 bilinmeyen */
@@ -88,6 +90,57 @@ export function* invert(records, depth, mag) {
   }
   const misfit = (d, lag, p, s) => { let e = 0; for (let c = 0; c < 3; c++) if (W[s][c]) e += W[s][c] * left(d, s, c, lag[s][GROUP[c]] + LAG, p); return e; };
 
+  /* Denenen her düzlemin uyumu: moment bütün istasyonlarda ortak, her istasyonun Z–R ve T kaymaları serbest. Bir istasyonun katkısı, açıklanamayan enerji payının günlüğüdür: bozuk istasyon hiçbir düzlemi ötekine yeğletmez.
+     Derinlikler, konumun derinliğine yakınlıklarıyla ağırlıklı toplanır; moment, yerel büyüklükten çok sapamaz */
+  function* grid() {
+    const on = rs.map((_, s) => s).filter(s => sum(W0[s]) > 0).slice(0, 12), out = new Float64Array(TRIALS).fill(-Infinity), mu0 = 10 ** (1.5 * mag + 9.1) / UNIT;
+    if (on.length < 2) return null;
+    const lim = on.map(s => Math.floor(limit[s] + cent)), total = on.map(s => Math.max(1e-30, sum(W0[s].map((w, c) => w * C[s][c][LAG])))), dof = on.map(s => DOF / 2 * W0[s].filter(w => w).length), a = new Float64Array(on.length * 3), b = on.map((s, i) => [0, 1, 2].map(() => new Float64Array(2 * lim[i] + 1))), q = new Float64Array(5);
+    for (let d = 0; d < nd; d++) {
+      const prior = -0.5 * ((depths[d] - depth) / Math.hypot(zerr, 5)) ** 2;
+      if (prior < -4 && depths.some(z => Math.abs(z - depth) < Math.abs(depths[d] - depth))) continue;
+      for (let n = 0; n < TRIALS; n++) {
+        q[0] = TENSORS[6 * n]; q[1] = TENSORS[6 * n + 1]; q[2] = TENSORS[6 * n + 3]; q[3] = TENSORS[6 * n + 4]; q[4] = TENSORS[6 * n + 5];
+        for (let i = 0; i < on.length; i++) for (let c = 0; c < 3; c++) if (W0[on[i]][c]) {
+          const Q = A[d][on[i]][c], R = B[d][on[i]][c], y = b[i][c];
+          let v = 0;
+          for (let j = 0; j < 5; j++) { v += Q[6 * j] * q[j] * q[j]; for (let m = j + 1; m < 5; m++) v += 2 * Q[5 * j + m] * q[j] * q[m]; }
+          a[3 * i + c] = v;
+          for (let l = 0, p = 5 * (LAG - lim[i]); l < y.length; l++, p += 5) y[l] = R[p] * q[0] + R[p + 1] * q[1] + R[p + 2] * q[2] + R[p + 3] * q[3] + R[p + 4] * q[4];
+        }
+        let mu = mu0, score = 0;
+        for (let round = 0; round < 3; round++) {
+          let num = 0, den = 0;
+          score = prior;
+          for (let i = 0; i < on.length; i++) {
+            const s = on[i], w = W0[s];
+            let left = 0, up = 0, down = 0;
+            for (let g = 0; g < 2; g++) {
+              let low = Infinity, at = 0;
+              for (let l = 0; l < b[i][0].length; l++) { let v = 0; for (let c = g ? 2 : 0; c < (g ? 3 : 2); c++) if (w[c]) v += w[c] * (C[s][c][l - lim[i] + LAG] - 2 * mu * b[i][c][l] + mu * mu * a[3 * i + c]); if (v < low) { low = v; at = l; } }
+              left += low;
+              for (let c = g ? 2 : 0; c < (g ? 3 : 2); c++) if (w[c]) { up += w[c] * b[i][c][at]; down += w[c] * a[3 * i + c]; }
+            }
+            const share = Math.max(0, left / total[i]) + FLOOR;
+            score -= dof[i] * Math.log(share);
+            num += up / (share * total[i]); den += down / (share * total[i]);
+          }
+          if (round < 2 && num > 0) mu = Math.min(Math.max(num / den, mu0 / 8), mu0 * 8);
+        }
+        score -= 0.5 * (Math.log10(mu / mu0) / 1.5 / 0.3) ** 2;
+        const top = Math.max(out[n], score);
+        out[n] = top + Math.log(Math.exp(out[n] - top) + Math.exp(score - top));
+        if (n % 2000 === 1999) yield;
+      }
+    }
+    return out;
+  }
+  const mt = yield* linear();
+  if (mt && mt.quality < "C") return { mt };
+  const fit = yield* grid();
+  return { mt, wave: fit && { fit, n: Math.min(12, W0.filter(w => sum(w) > 0).length) } };
+
+  function* linear() {
   let sols, k, fit;
   for (let round = 0; round < 5; round++) {
     if (W.filter(w => sum(w) > 0).length < 3) return null;
@@ -139,4 +192,5 @@ export function* invert(records, depth, mag) {
   });
   return { plane1, plane2, m, mw: (Math.log10((lam[2] - lam[0]) / 2) - 9.1) / 1.5, depth: depths[k], dc: 100 * (1 - 2 * Math.abs(lam[1]) / Math.max(...lam.map(Math.abs))), vr: 100 * vr, shift: quantile(live.flatMap(s => lag[s]), 0.5),
     spread, quality: "ABCD"[rank], used: live.map(s => rs[s].key), gap, curve: depths.map((z, d) => [z, 100 * sols[d].vr]), fits };
+  }
 }

@@ -13,9 +13,10 @@ Türkiye ve yakın çevresi için bağımsız deprem çözümleme sistemi. Yaln�
 
 | Hesap | Yöntem |
 |---|---|
-| Konum ve derinlik | Katmanlı yer modeliyle seyahat süreleri, aykırı okumaya dayanıklı ızgara araması, hata elipsi. Motor, istasyonların bölgeye göre gecikmesini ve depremlerin yoğunlaştığı yerleri kendi çözümlerinden öğrenir; bu, az istasyonlu ilk konumu düzeltir |
-| Büyüklük | İlk saniyelerde P dalgasından ML, S gelince Wood-Anderson ML, 3,4 ve üzerinde Mw |
-| Fay düzlemi | İlk hareket yönü ve S/P oranı; 3,4 ve üzerinde dalga biçimi uydurmasıyla moment tensörü |
+| Konum ve derinlik | Katmanlı yer modeliyle seyahat süreleri, aykırı okumaya dayanıklı ızgara araması, hata elipsi. Yer modeli, istasyonların kaynağın bölgesine göre gecikmesi ve yörelerin derinlik dağılımı, ISC bültenindeki 1,16 milyon varış okumasından bu proje için çözüldü; motor bunları her yeni depremle günceller. Yakınında istasyon olmayan depremin derinliğini, çözülebildiyse moment tensörü bağlar |
+| Büyüklük | İlk saniyelerde P dalgasından ML, S gelince Türkiye'nin azalım bağıntısı ve istasyon düzeltmeleriyle Wood-Anderson ML, 3,4 ve üzerinde moment tensöründen Mw |
+| Fay düzlemi | 3,0 ve üzerinde dalga biçimi uydurmasıyla moment tensörü. Moment tensörü yetmezse olası bütün düzlemler taranır; ilk hareket yönleriyle dalga biçimleri birlikte değerlendirilir, beklenen hatası büyük olan çözüm yayımlanmaz |
+| Art arda depremler | Aynı yerde birkaç saniye arayla olan iki depremin dalgaları birbirine benzer; motor ikinci depremi kaydın kendi kendisiyle benzerliğinden ayırır |
 | Şiddet | İstasyonlarda ölçülen ivme ve hız, yerleşimler için uzaklık azalım bağıntısı |
 
 ### Analiz raporu
@@ -32,7 +33,7 @@ Site GitHub Pages'te durur ve hep açıktır; GitHub yalnızca sayfayı barınd�
 | Siteyi açanın tarayıcısında | Buluttaki motora ulaşılamazsa önerilir; sayfa açık kaldıkça | Gerekmez |
 | Kendi bilgisayarınızda ya da sunucunuzda (Python) | Bilgisayar açık kaldıkça | [Aşağıda](#python-motoru) |
 
-İlk ikisi aynı JavaScript motorudur ([deprem/web/motor/](deprem/web/motor)); Python motorunun hesaplarını kullanır. Yapay zekâ seçiciyi her saniye değil, ön tetikleyicinin sinyal gördüğü ve dalganın beklendiği yerlerde çalıştırır; ücretsiz planın işlemci ve bellek sınırına böyle sığar. Tarayıcıdaki motor yalnız 56 canlı istasyonu dinler: tarayıcılar KOERI ve Atina arşivlerine erişemez.
+İlk ikisi aynı JavaScript motorudur ([deprem/web/motor/](deprem/web/motor)). Python motoru onun önceki sürümüdür: yeni yer modeli, istasyonların büyüklük düzeltmeleri, art arda depremlerin ayrımı, ilk hareketlerle dalga biçimlerini birlikte kullanan fay düzlemi ve PDF raporu onda yoktur. Yapay zekâ seçiciyi her saniye değil, ön tetikleyicinin sinyal gördüğü ve dalganın beklendiği yerlerde çalıştırır; ücretsiz planın işlemci ve bellek sınırına böyle sığar. Tarayıcıdaki motor yalnız 56 canlı istasyonu dinler: tarayıcılar KOERI ve Atina arşivlerine erişemez.
 
 Cloudflare'deki motora ulaşılamazsa sayfa bunu yazar ve tarayıcıdakini önerir; bağlantı gelince kendiliğinden ona döner.
 
@@ -172,6 +173,7 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 | Sındırgı M4,0 | 44 sn | 2 km | 3,8 (4,0) | AFAD'ınkinden belirgin farklı |
 | Muradiye M3,1 (canlı yakalandı) | 416 sn | 2 km | 3,0 (3,1) | – |
 
+- Aralık 2026'da AFAD'ın ve Kandilli'nin de çözdüğü 149 depremde motorun AFAD'dan farkının ortancası derinlikte 2,4 km, konumda 2,9 km'dir. Aynı depremlerde Kandilli'nin AFAD'dan farkı 2,9 km ve 3,8 km'dir. Büyüklük farkının standart sapması 0,20'dir (Kandilli ile AFAD arasında 0,19).
 - İlk çözüm genellikle depremden 30–90 saniye sonra gelir. Bu süre dalganın en yakın dört canlı istasyona varmasıdır, hesap bir saniyeden kısa sürer.
 - Canlı istasyonların uzak olduğu yerlerde (Van gibi) ilk konum 20–30 km kayabilir; 6–8 dakika sonra gelen yakın istasyonlarla düzelir.
 - Canlı ağın seçemediği küçük depremler 6–8 dakika sonra görünür.
@@ -191,6 +193,6 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 
 ## Kaynaklar
 
-Dalga biçimleri: Boğaziçi Üniversitesi Kandilli Rasathanesi (KOERI), Atina Ulusal Gözlemevi (NOA) ve okul ağı, Selanik'teki ITSAK ([HI](https://doi.org/10.7914/SN/HI)), AFAD ([TU](https://doi.org/10.7914/SN/TU), ORFEUS ve NIGGG üzerinden), Bulgaristan ulusal ağı ([BS](https://doi.org/10.7914/SN/BS), NIGGG ve NIEP üzerinden), GEOFON/GFZ, EarthScope ve veriyi paylaşan ağlar. Dalga seçici: PhaseNet (Zhu ve Beroza), SeisBench ağırlıkları (INSTANCE, GEOFON, STEAD). Yazı tipi: Poppins (SIL OFL 1.1). Harita: © OpenStreetMap katkıcıları (ODbL). Yer adları: GeoNames (CC BY 4.0).
+Dalga biçimleri: Boğaziçi Üniversitesi Kandilli Rasathanesi (KOERI), Atina Ulusal Gözlemevi (NOA) ve okul ağı, Selanik'teki ITSAK ([HI](https://doi.org/10.7914/SN/HI)), AFAD ([TU](https://doi.org/10.7914/SN/TU), ORFEUS ve NIGGG üzerinden), Bulgaristan ulusal ağı ([BS](https://doi.org/10.7914/SN/BS), NIGGG ve NIEP üzerinden), GEOFON/GFZ, EarthScope ve veriyi paylaşan ağlar. Yer modeli, istasyon ve derinlik düzeltmeleri: International Seismological Centre (2026), On-line Bulletin, [doi:10.31905/D808B830](https://doi.org/10.31905/D808B830) (yalnız varış ve genlik okumaları). Dalga seçici: PhaseNet (Zhu ve Beroza), SeisBench ağırlıkları (INSTANCE, GEOFON, STEAD). Yazı tipi: Poppins (SIL OFL 1.1). Harita: © OpenStreetMap katkıcıları (ODbL). Yer adları: GeoNames (CC BY 4.0).
 
 Analiz raporları: kıyılar ve sınırlar Natural Earth, kabartma NOAA NCEI yükseklik mozaiği, 1900'den bu yana olan depremler USGS ANSS ComCat, daha eskileri NCEI/WDS önemli depremler veritabanı. Diri faylar: GEM Global Active Faults (Styron ve Pagani, 2020; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)); `deprem/data/rapor.bin` içindeki sadeleştirilmiş fay çizgileri de aynı lisansla dağıtılır. Yazı tipi: Liberation Serif (SIL OFL 1.1), harf ölçüleri Times New Roman ile aynıdır.

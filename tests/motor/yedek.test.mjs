@@ -18,7 +18,7 @@ test("depodaki bildirim eskiyse motor kapalı görünür; yeni bildirim gelince 
   let file = { now: start - 26 * 3600, tiles: "", bell: "https://zil.invalid/k", events: [quake], status: { online: 60, delayed: 300, live_age: 1 } };
   const page = { documentElement: { dataset: { depo: "a/b", motor: "" } }, querySelector: node, createElement: () => new El(), createElementNS: () => new El(), addEventListener() {} };
   for (const [k, value] of Object.entries({ document: page, localStorage: {}, history: {}, location: { hash: "" }, scrollY: 0, scrollTo() {}, addEventListener() {}, CSS: { escape: s => s },
-    EventSource: class {}, fetch: async () => ({ ok: true, json: async () => file }) })) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+    EventSource: class {}, IntersectionObserver: class { observe() {} disconnect() {} }, fetch: async () => ({ ok: true, json: async () => file }) })) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
 
   await import("../../deprem/web/app.js");
@@ -31,6 +31,16 @@ test("depodaki bildirim eskiyse motor kapalı görünür; yeni bildirim gelince 
   mock.timers.tick(60000);
   await settle();
   assert.equal(box.shown, false);
+});
+
+test("liste gelmeden ya da bağlantı kopukken istenen eski depremler sonradan yine gelir", async () => {
+  const { S, ON, more } = await import("../../deprem/web/app.js"), now = Date.now() / 1000, all = Array.from({ length: 1200 }, (_, i) => ({ id: `e${i}`, t0: now - 300 * i - 60, lat: 38, lon: 39, depth: 5, mag: 2, magtype: "ML", grade: "B", nsta: 9, place: "Yer (İl)", near: "" }));
+  let down = true;
+  S.events = new Map(); S.ask = async path => down ? null : all.filter(e => e.t0 < +path.split("=")[1]).slice(0, 500);
+  assert.equal(await more(), 0);
+  ON.hello({ now, events: all.slice(0, 300), total: all.length, tiles: "" });
+  assert.equal(await more(), 0); down = false;
+  assert.deepEqual([await more(), await more(), await more(), S.events.size], [500, 400, 0, 1200]);
 });
 
 test("harita ilk çizimden önce yenilenirse (sekme arkada açılınca) başlangıç görünümünü yitirmez", async () => {

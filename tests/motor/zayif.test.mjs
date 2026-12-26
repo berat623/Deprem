@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Associator } from "../../deprem/web/motor/associate.js";
 import { magOf, makeEvent } from "../../deprem/web/motor/engine.js";
-import { SNR, chosen, network, waAmplitude } from "../../deprem/web/motor/magnitude.js";
+import { SNR, chosen, ml, network, waAmplitude } from "../../deprem/web/motor/magnitude.js";
 import { INV, Sim, TABLE, km, live, load, motor, near, record, subset, vertical } from "./ortak.mjs";
 
 const readings = (eng, t0, rows) => rows.map(([k, ph, t, prob, snr]) => { const p = eng.pickAt(k.includes(".") ? k : "KO." + k, ph, t0 + t, prob, snr); eng.picksOf(p.key).push(p); return p; });
 
-test("küçük deprem yalnız düşeylerle bulunur, istenen yataylarla keskinleşir (Germencik M1,6)", () => {
+test("küçük deprem düşeylerle sezilir, istenen yataylarla yerine oturur (Germencik M1,6)", () => {
   const t0 = 1797953106, feed = load("germencik"), s = new Sim(subset(feed));
   s.play(feed.filter(vertical).map(r => [t0 + 390, r]), t0 + 395);
-  assert.ok(s.log.length); assert.ok(s.log.every(l => km(l[2], 37.86, 27.60) < 12));
+  assert.ok(s.log.length || s.eng.doubts.length); assert.ok(s.log.every(l => km(l[2], 37.86, 27.60) < 12));      // dört P'nin biri sönük: yayımlamaya yetmez, yatayları istemeye yeter
   assert.equal(s.eng.wanted("koeri", t0 + 320), null);
   const [ask, a, b] = s.eng.wanted("koeri", s.t);
   assert.ok(["KO.AYDB", "KO.ODEM"].every(k => ask.includes(k)) && a < t0 + 5 && b > t0 + 40);
@@ -112,10 +112,22 @@ test("uzaktaki bozuk istasyon küçük depremi M5 yapmaz: yakındakilerin görme
   near(magnitude([...close, ...Array.from({ length: 80 }, (_, i) => [140 + 2 * i, null, 1.6 + i / 80])]), 0.95, 0.15);                      // Pérama M0,9: göremeyecek kadar uzaktakilerin sınırı sayılmaz
 });
 
-test("uzaktaki çok sayıda istasyon büyüklüğü aşağı çekmez: en yakın sekizi sayılır (Muradiye, Kandilli 3,3)", () => {
+test("uzaktaki çok sayıda istasyon büyüklüğü aşağı çekmez: en yakın on ikisi sayılır (Muradiye, Kandilli 3,3)", () => {
   const close = [[28, 3.5], [56, 3.2], [91, 3], [94, 2.9], [101, 3.4], [123, 3.1], [151, 3], [170, 3.4], [190, 3]], far = [2.8, 2.5, 2.7, 2.8, 2.7, 2.6, 2.5, 2.8, 2.8, 2.4].map((m, i) => [205 + 9 * i, m]);
   const [m, , n] = network([...far, ...close]);
-  near(m, 3.19, 0.02); assert.equal(n, 8);
+  near(m, 3.05, 0.05); assert.equal(n, 12);
+});
+
+test("uzaklık azalımı ölçülen kadardır: aynı deprem 80 km'de de 300 km'de de aynı büyüklüğü verir", () => {
+  for (const [r, drop] of [[185, -0.75], [240, -1.11], [300, -1.29], [365, -1.58]]) near(ml(10 ** drop, r), ml(1, 80), 0.16, `${r} km`);        // KOERI'nin aynı depremde okuduğu genlikler: 80 km'dekine göre ortanca log10 fark (ISC bülteni 2024, 21 deprem)
+  near(ml(1, 100), 3, 1e-9);
+});
+
+test("istasyonun zemin düzeltmesi büyüklüğe eklenir; düzeltmesi bilinenin sözü daha ağırdır", () => {
+  const feed = load("elazig"), all = subset(feed), run = calibration => { const s = new Sim(all, { calibration }); s.play(feed.map(r => live(r)), 1797417938.7 + 60); return s.eng.events[0]; };
+  const plain = run({}), [key, row] = [...plain.sta].find(([, r]) => r.stage === "S" && r.ml !== null), fixed = run({ stations: { [key]: { ml: 0.4 } } }).sta.get(key);
+  near(fixed.ml, row.ml + 0.4, 0.02); assert.ok(fixed.err < row.err, `${fixed.err} ${row.err}`);
+  near(network([[50, 3, 0.17], [60, 3.4, 0.3]])[0], 3.1, 0.03);
 });
 
 test("süzgecin ilk sarsıntısı gürültü sayılmaz: deniz dalgaları üstünde açıkça görünen S ölçülür", () => {
@@ -133,7 +145,7 @@ test("küçük depremde kaba moment tensörü büyüklüğün yerini almaz", () 
 
 
 test("iki S−P farkı, yalnız P gören çok istasyondan ağır basar", () => {
-  const t0 = 1797859988, seen = new Set("CLDR VANB AGRB AKDM MLAZ TASB GURO KARS CUKT KOPR".split(" ").map(k => "KO." + k)), eng = motor(INV, { delays: {} });
+  const t0 = 1797859988, seen = new Set("CLDR VANB AGRB AKDM MLAZ TASB GURO KARS CUKT KOPR".split(" ").map(k => "KO." + k)), eng = motor(INV, { calibration: {} });
   eng.alive = key => seen.has(key);
   const wrong = readings(eng, t0, [["CLDR", 0, 4.6, .96, 200], ["TASB", 0, 11.6, .55, 4.2], ["CUKT", 0, 14.7, .41, 3.8], ["AGRB", 0, 16.1, .77, 93], ["AKDM", 0, 16.4, .79, 42], ["GURO", 0, 26, .46, 6.7], ["KOPR", 0, 36, .45, 5.8], ["GURO", 1, 57.3, .61, 0]]);
   const ev = makeEvent(null, [], 2.15, t0 + 335);

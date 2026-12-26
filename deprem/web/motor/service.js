@@ -1,11 +1,12 @@
 /* Motoru canlı verilerle besler, sonuçları kaydeder ve siteye sunar. Barındıran ortamdan bağımsızdır: Cloudflare (bulut/), tarayıcı işçisi (isci.js), test. Python karşılığı: deprem/app.py */
 import { ARCHIVES, Archive } from "./archive.js";
-import { Engine } from "./engine.js";
+import { Engine, REV } from "./engine.js";
 import { dist } from "./geo.js";
 import { SERVERS, selection, stream } from "./seedlink.js";
 import { brief, reported } from "./store.js";
 
 const TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png", STALE = 300;    // s; en taze canlı veri bundan eskiyse hizmet sağlıksız sayılır
+const FIRST = 300, PAGE = 500;                                                  // sayfa açılışta en yeni bu kadar depremi alır; listenin sonuna yaklaştıkça eskiler bu kadarlık parçalarla gelir
 const REPORTS = 400;                                                            // saklanan en çok rapor (yaklaşık 350 MB): bulutta 1 GB yer var
 const rest = s => new Promise(r => setTimeout(r, 1000 * s)), number = (q, name, preset, lo, hi) => { const v = q?.has(name) ? Number(q.get(name) || NaN) : preset; return v >= lo && v <= hi ? v : null; };
 
@@ -13,7 +14,7 @@ export class Service {
   /* open: SeedLink taşıyıcısı (seedlink.js), get: arşiv isteği (archive.js; yoksa arşiv taranmaz), send(ileti): açık sayfalara duyuru, clients(): açık sayfa sayısı,
      print(deprem, { near, since, now, waves }): analiz raporunu hazırlar, → { name, data } (yoksa rapor yapılmaz); format: raporun biçimi son değiştiği an */
   constructor({ store, send = () => {}, clients = () => 0, open, get = null, print = null, format = 0, servers = SERVERS, clock = () => Date.now() / 1000, warn = console.warn, info = () => {}, ...parts }) {
-    Object.assign(this, { store, send, clients, open, print, servers, clock, warn, status: {}, stop: { on: false }, saving: null, born: clock(), past: clock() - 365 * 86400 });
+    Object.assign(this, { store, send, clients, open, print, servers, clock, warn, status: {}, stop: { on: false }, saving: null, born: clock(), past: clock() - 365 * 86400, moved: new Set() });
     this.done = new Map(store.reports().map(r => [r.id, r]));                   // hazır raporlar
     this.due = new Map(print ? store.recent(clock() - 7 * 86400, 2.95).filter(e => e.fault).slice(0, REPORTS).filter(e => !this.done.has(e.id)).map(e => [e.id, { t: 0 }]) : []);       // sıradakiler: kimlik → { t: en erken ne zaman, near: yalnız çevresinde deprem oldu diye mi }
     this.turn = 0;                                                              // çevresi için yenilenen son raporun zamanı
@@ -38,7 +39,7 @@ export class Service {
   renew(r, near = false) { if (r) this.due.set(r.id, { t: r.at + Math.max(600, (this.clock() - r.t0) / 10), near: near && this.due.get(r.id)?.near !== false }); }
   queue(e) {
     if (!this.print) return;
-    if (!this.done.has(e.id)) if (reported(e)) this.due.set(e.id, { t: 0 }); else this.due.delete(e.id);
+    if (!this.done.has(e.id)) if (reported(e)) { this.due.set(e.id, { t: 0 }); this.wake?.(); } else this.due.delete(e.id);
     this.touch(e);
   }
   /* Bu depremden önce hazırlanmış raporlar yenilenir: kendisininki ve çevresinde ondan önce olmuş depremlerinki */
@@ -69,16 +70,30 @@ export class Service {
   }
   async settle() { await this.saving; }
 
-  /* Kayıtlı depremlerden öğrenir, her çağrıda birkaçından: açılışta motor beklemesin. Son yarım saattekiler henüz kapanmadı. → sürüyor mu */
+  /* Kayıtlı depremlerden öğrenir, her çağrıda birkaçından: açılışta motor beklemesin. Eski sürümle çözülmüş olanı önce yeniden çözer (saniyenin onda biri: çağrı başına bir deprem).
+     Son yarım saattekiler henüz kapanmadı. → sürüyor mu */
   recall() {
     if (this.past === this.born) return false;
-    const past = this.store.between(this.past, this.born - 1800, 10);
-    for (const e of past) this.engine.learned.add(e);
-    this.past = past.at(-1)?.t0 ?? this.born;
-    return past.length > 0;
+    const batch = this.store.between(this.past, this.born - 1800, 10), past = batch.filter(e => !this.moved.has(e.id)), old = past.findIndex(e => e.rev !== REV);
+    if (old >= 0) past.length = old + 1;
+    for (let e of past) {
+      this.past = e.t0;
+      try {
+        if (e.rev !== REV) {
+          e = this.engine.revise(e); this.store.save(e);
+          if (e.t0 > this.past) this.moved.add(e.id);                           // oluş zamanı ileri kaydı: bir daha karşılaşılınca atlanır
+          if (this.done.has(e.id)) this.due.set(e.id, { t: 0, near: true });
+          else if (this.print && e.t0 > this.born - 7 * 86400) if (reported(e)) this.due.set(e.id, { t: 0 }); else this.due.delete(e.id);
+          this.send({ type: "event", event: this.mark(brief(e)) });
+        }
+        this.engine.learned.add(e);
+      } catch (err) { this.warn(`eski deprem ${e.id}: ${err.stack}`); }
+    }
+    if (!past.length) this.past = batch.at(-1)?.t0 ?? this.born;
+    return this.past !== this.born;
   }
 
-  hello() { return { type: "hello", now: this.clock(), events: this.store.recent(this.clock() - 7 * 86400).slice(0, 500).map(e => this.mark(e)), status: this.status, tiles: TILES }; }
+  hello() { const week = this.store.recent(this.clock() - 7 * 86400); return { type: "hello", now: this.clock(), events: week.slice(0, FIRST).map(e => this.mark(e)), total: week.length, status: this.status, tiles: TILES }; }
 
   /* İstasyonların veri yaşı ve bağlantıların durumu */
   beat() {
@@ -94,8 +109,9 @@ export class Service {
   route(path, query = null) {
     const [, id, part] = path.match(/^api\/events\/([\w.-]+)(\/waves|\/rapor\.pdf)?$/) ?? [], found = body => body ? { status: 200, body } : { status: 404, body: { error: "bulunamadı" } };
     if (path === "api/events") {
-      const hours = number(query, "hours", 168, 0, 1e7), minmag = number(query, "minmag", -9, -9, 10);
-      return hours === null || minmag === null ? { status: 400, body: { error: "hours ve minmag sayı olmalı" } } : { status: 200, body: this.store.recent(this.clock() - 3600 * hours, minmag).map(e => this.mark(e)) };
+      const before = number(query, "before", 0, 0, 1e11), hours = number(query, "hours", 168, 0, 1e7), minmag = number(query, "minmag", -9, -9, 10);
+      if (before) return { status: 200, body: this.store.before(before, PAGE).map(e => this.mark(e)) };
+      return before === null || hours === null || minmag === null ? { status: 400, body: { error: "before, hours ve minmag sayı olmalı" } } : { status: 200, body: this.store.recent(this.clock() - 3600 * hours, minmag).map(e => this.mark(e)) };
     }
     if (part === "/rapor.pdf") { const file = this.store.report(id); return file ? { status: 200, body: file.data, type: "application/pdf", name: file.name } : found(null); }
     if (id) { const e = part ? this.store.waves(id) : this.store.get(id); return found(e && !part ? this.mark(e) : e); }
@@ -117,6 +133,11 @@ export class Service {
       }
     })();
     (async () => { while (!stop.on) { await rest(5); this.beat(); } })();
-    if (this.print) (async () => { while (!stop.on) { await rest(3); await this.prints(); } })();
+    if (this.print) (async () => {
+      while (!stop.on) {
+        await new Promise(r => { this.wake = r; setTimeout(r, 3000); });        // ilk raporu istenen deprem beklemez
+        if (this.past === this.born) await this.prints();                       // raporlar yeniden çözülmüş depremlerden hazırlanır (recall)
+      }
+    })();
   }
 }

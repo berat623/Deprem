@@ -53,7 +53,7 @@ function fault(v, w, fold) {
   return m ? part(`Fay düzlemi: ${m.style}`, h("div", { class: "two fault" }, ball(m, 480), h("div", {},
     table(["Düzlem", "Doğrultu (strike)", "Eğim (dip)", "Kayma (rake)"], m.planes.map((p, i) => [`${i + 1}${side(p[2])}`, ...p.map(deg)])),
     table(["Eksen", "Azimut", "Dalım", ""], [["P", "Basınç (P)"], ["T", "Gerilme (T)"], ["B", "Nötr (B)"]].map(([k, name]) => [name, ...m.axes[k].map(deg), ""])),
-    m.kind === "mt" && facts([["Moment büyüklüğü", h("b", {}, `Mw ${num(m.mw, 2)}`), `, M₀ ${m0} × 10`, h("sup", {}, ten), " N·m"], ["Merkez derinliği", `${num(m.depth, 0)} km`], ["Çift kuvvet payı", `%${m.dc}`], ["Dalga uyumu", `%${m.vr}, ${m.fits.length} istasyon, ${m.gap}° açıklık`]]))),
+    m.kind === "mt" && facts([["Moment büyüklüğü", h("b", {}, `Mw ${num(m.mw, 2)}`), `, M₀ ${m0} × 10`, h("sup", {}, ten), " N·m"], ["Merkez derinliği", `${num(m.depth, 0)} km`], ["Çift kuvvet payı", `%${m.dc}`], ["Dalga uyumu", `%${m.vr}, ${m.n ?? m.fits.length} istasyon, ${m.gap}° açıklık`]]))),
     m.kind === "mt" && fold("uyum", "Hesaplanan ve kaydedilen dalgalar", () => [h("p", { class: "keys" }, key("var(--ink)", "Kayıt"), key(SW, "Hesaplanan")), fits(m.fits, w), note("Derinliğe göre uyum:"), depthCurve(m, w)])) : "";
 }
 function shaking({ intensity: I }) {

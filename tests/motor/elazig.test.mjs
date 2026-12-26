@@ -55,7 +55,7 @@ describe("Elazığ M4,7 canlı akış gibi", () => {
     for (const r of feed) eng.add(r.bytes);
     return [eng, ev];
   };
-  const finish = (eng, ev) => { eng.moment(ev); while (eng.task) eng.slice(); };
+  const finish = (eng, ev) => { eng.events.push(ev); eng.moment(ev); while (eng.task) eng.slice(); };
   test("S hiçbir yerde seçilmiyorsa büyüklük en sıkı sınırlardan gelir", () => {
     const [eng, ev] = unmeasured(), z = ev.sol, quiet = motor(HERE, { clock: () => T0 + 200 });
     for (const [id, [key, kind, i]] of eng.waves.where) {                       // P'den hemen önceye iki kat güçlü S dalgaları koy

@@ -120,7 +120,7 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 @media (max-width: 700px) {
   h1 a { flex-direction: column; gap: 6px; text-align: center; }
   #list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  #list tr[data-id] { display: grid; grid-template-columns: 3.4rem repeat(4, auto) 1fr; gap: 0 .85rem; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--rule); }
+  #list tr[data-id] { display: grid; grid-template-columns: 3.4rem repeat(4, auto) 1fr; gap: 0 .85rem; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--rule); content-visibility: auto; contain-intrinsic-size: auto 60px; }
   #list tr[data-id] td { padding: 0; border: 0; font-size: .86rem; text-align: left; }
   #list tr[data-id] td:nth-child(3), #list tr[data-id] td:nth-child(4) { display: none; }
   #list td:nth-child(5)::after { content: " km"; }
@@ -144,6 +144,7 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 <thead><tr><th>Tarih<th>Saat<th>Enlem(K)<th>Boylam(D)<th>Derinlik(km)<th>Büyüklük<th>Yer<th>İstasyon<th>Nitelik</tr></thead>
 <tbody><tr><td colspan="9">Depremler yükleniyor…</td></tr></tbody>
 </table>
+<div id="end"></div>
 <noscript>Liste JavaScript ile gelir; tarayıcınızda kapalı görünüyor.</noscript>
 </div>
 <div id="more" hidden></div>

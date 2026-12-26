@@ -2,8 +2,8 @@
 import { RAD, azimuth, dist } from "./geo.js";
 import { fit, quantile, std } from "./dsp.js";
 import { Learner } from "./learn.js";
-import { branch, locate } from "./locate.js";
-import { P, SG, XMAX, at, lookup, row } from "./ttimes.js";
+import { branch, locate, sigma } from "./locate.js";
+import { P, SG, XMAX, at, interp, lookup, row } from "./ttimes.js";
 
 /* Orta derinlikte (45 km'den derin) deprem üreten kuşaklar: Helen yayı, Kıbrıs yayı/Antalya, Vrancea */
 const DEEP = [[34, 38, 22.5, 30], [34.4, 37.6, 29.5, 33.5], [45, 46.5, 26, 27.6]], SHALLOW = 45, GRID = [31.5, 45.5, 20, 50];
@@ -58,10 +58,12 @@ export class Associator {
     return out.filter(p => !p.ph || p.t > (first.get(p.key) ?? 0) + 0.5);
   }
 
-  solve(members, start = null, depth = null) {
+  /* mt: depremin nitelikli moment tensörü. Dalga biçiminin derinliğe göre uyumu, yakınında istasyon olmayan depremde derinliği varış zamanlarından iyi bağlar: %1'lik uyum kaybı = −log olasılıkta 1 */
+  solve(members, start = null, depth = null, mt = null) {
+    const top = mt && Math.max(...mt.curve.map(c => c[1])), deep = !mt ? this.learned.deep : (...at) => { const f = this.learned.deep(...at); return z => f(z) + top - interp(mt.curve, Math.max(z, mt.curve[0][0]), 1); };
     for (let k = 1; ; k++) {
-      const at = start ?? [], picks = members.map(p => { const i = this.idx.get(p.key); return { la: this.slat[i], lo: this.slon[i], ph: p.ph, t: this.time(p, ...at), w: 0.3 + 0.7 * p.prob }; });
-      const s = locate(picks, this.tab, start, depth, !start || deepZone(...start) ? 200 : SHALLOW, this.learned.pull);
+      const at = start ?? [], picks = members.map(p => { const i = this.idx.get(p.key), [late, dark] = this.learned.path(p.key, p.ph, ...at); return { la: this.slat[i], lo: this.slon[i], ph: p.ph, t: p.t - late, w: 0.3 + 0.7 * p.prob, dark }; });
+      const s = locate(picks, this.tab, start, depth, !start || deepZone(...start) ? 200 : SHALLOW, this.learned.pull, deep);
       if (k === 3 || members.every(p => Math.abs(this.time(p, s.lat, s.lon) - this.time(p, ...at)) < 0.1)) return s;          // yeni yerde gecikmeler başkaysa onlarla yinelenir
       start = [s.lat, s.lon];
     }
@@ -247,6 +249,7 @@ export class Associator {
         if (seen.some(([a, b, c]) => Math.abs(t0[k] - a) < 8 && dist(la, lo, b, c) < 90)) continue;
         seen.push([t0[k], la, lo]);
         found = this.refine({ lat: la, lon: lo, depth: this.depths[this.z[k]].z, t0: ref + t0[k], smaj: 18 }, pool, alive, tried);
+        if (found && keysOf(found[1]).size < 7) found = this.across(found, pool, alive);
         if (found && keysOf(found[1]).size === 3 && this.ambiguous(found[0], found[1], ref, nb)) found = null;
         if (found) break;
       }
@@ -256,6 +259,20 @@ export class Associator {
       pool = pool.filter(p => !used.has(p));
     }
     return out;
+  }
+
+  /* Az istasyonlu çözümün, istasyonların dizildiği doğrunun öbür yakasındaki ikizi: iki S−P farkı ikisine de uyar, aramada hangisinin önce çıkacağı rastlantıdır. Kanıtı güçlü olan kalır */
+  across(found, pool, alive) {
+    const [s, m] = found, two = keysOf(m.filter(p => p.ph)), i = [...(two.size > 1 ? two : keysOf(m))].map(k => this.idx.get(k)), kx = 111.32 * Math.cos(s.lat * RAD), x = i.map(k => (this.slon[k] - s.lon) * kx), y = i.map(k => (this.slat[k] - s.lat) * 111.2), mean = v => v.reduce((a, b) => a + b) / v.length, mx = mean(x), my = mean(y);
+    const a = Math.atan2(2 * mean(x.map((v, k) => (v - mx) * (y[k] - my))), mean(x.map(v => (v - mx) ** 2)) - mean(y.map(v => (v - my) ** 2))) / 2, off = 2 * (mx * Math.sin(a) - my * Math.cos(a)), n = this.doubts.length;
+    const other = this.refine({ ...s, lat: s.lat - off * Math.cos(a) / 111.2, lon: s.lon + off * Math.sin(a) / kx, smaj: 18 }, pool, alive, new Set());
+    this.doubts.length = n;
+    return other && this.evidence(other[0], other[1], alive) > this.evidence(s, m, alive) ? other : found;
+  }
+  /* Aynı kayıtları açıklayan iki konumun kıyası (log olasılık): kesin okumayı açıklamak çok, sönüğü açıklamak az değerlidir; uyumsuzluk ve suskun yakın istasyon eksiltir */
+  evidence(s, members, alive) {
+    const [up, d] = this.around(s, members, alive), seen = keysOf(members), reach = quantile(members.map(p => d[this.idx.get(p.key)]), 0.75);
+    return members.reduce((a, p, j) => { const q = Math.min(Math.max(p.prob, p.snr >= 20 ? 0.9 : 0.3), 0.97), e = s.res[j] / sigma(s.dist[j], p.ph); return a + 2 + Math.log(q / (1 - q)) - 1.75 * Math.log(1 + e * e / 2.5); }, 0) - 0.6 * up.filter(i => !seen.has(this.keys[i]) && d[i] < reach).length;
   }
 
   /* Üç istasyonlu çözüm: aynı pikleri 60 km'den uzakta neredeyse aynı iyilikte açıklayan başka bir yer var mı? */

@@ -3,7 +3,11 @@ import { RAD, arc, azimuth, dist, meridian, parallel } from "./geo.js";
 import { P, PG, S, SG, at, lookup, row, takeoff } from "./ttimes.js";
 
 const NU = 2.5, Z0 = [3, 7, 11, 16, 23, 32, 45, 65, 90, 125, 165], DEFAULT_DEPTH = 10;
-export const sigma = (d, ph) => ph ? 0.35 + Math.min(0.006 * d, 2.5) : 0.15 + Math.min(0.0035 * d, 1.5);
+/* Okuma ve hız modeli belirsizliği (s). dark: yolun bilinmezliği (Learner.path) */
+export const sigma = (d, ph, dark = 1) => (ph ? 0.15 + Math.min(0.006 * d, 2.5) : 0.1 + Math.min(0.003 * d, 1.5)) * (1 + 0.7 * dark);
+
+/* Kabuk depremlerinin genel derinlik dağılımı: zayıf ön bilgi (−log olasılık, sabitsiz) */
+export const broad = z => { const u = Math.log(Math.max(z, 0.5) / 10); return 0.5 * (u / (u < 0 ? 0.6 : 0.9)) ** 2; };
 
 /* Gözlenen seyahat süresine en yakın faz dalı: [artık, sütun]. Uzakta ilk varış Pn, sonra güçlü Pg; S'de çoğunlukla Sg seçilir */
 export function branch(tab, x, z, ph, tt) {
@@ -12,12 +16,12 @@ export function branch(tab, x, z, ph, tt) {
 }
 
 /* Izgaranın her (konum, derinlik) düğümünde en iyi oluş zamanı ve maliyet (−log olasılık) */
-function grid({ la: lats, lo: lons, n: side }, zs, q, tab) {
+function grid({ la: lats, lo: lons, n: side }, zs, q, tab, deep) {
   const n = q.t.length, nz = zs.length, cost = new Float64Array(lats.length * nz), t0 = new Float64Array(cost.length);
   const par = Array.from({ length: side }, (_, i) => parallel(lats[i * side])), mer = Float64Array.from({ length: side * n }, (_, i) => meridian(q.lo[i % n] - lons[Math.floor(i / n)]));
   const { t: qt, w, ph, sin, cos } = q, x = new Float64Array(n), a = new Float64Array(n), b = new Float64Array(n), r = new Float64Array(n), o = new Int32Array(n), is2 = q.sig.map(s => 1 / (s * s)), wf = w.map((v, j) => v * (NU + 1) * is2[j]), wl = w.map(v => v * (NU + 1) / 2);
   const rows = zs.map(z => [P, SG, PG, S].map(c => row(tab, z, c))), half = w.reduce((s, v) => s + v, 0) / 2;
-  const prior = zs.map(z => { const u = Math.log(Math.max(z, 0.5) / 10); return 0.5 * (u / (u < 0 ? 0.6 : 0.9)) ** 2; });        // kabuk depremlerinin derinlik dağılımı: zayıf ön bilgi
+  const mid = lats.length >> 1, prior = zs.map(deep(lats[mid], lons[mid]));
   for (let j = 0; j < n; j++) o[j] = j;
   for (let h = 0; h < lats.length; h++) {
     const [s1, c1] = par[Math.floor(h / side)], g = (h % side) * n;
@@ -64,15 +68,15 @@ function mesh(lat, lon, half, n) {
 }
 const lowest = a => { let k = 0; for (let i = 1; i < a.length; i++) if (a[i] < a[k]) k = i; return k; };
 
-/* picks: [{ la, lo, ph, t, w }]: istasyon konumu, faz (0 = P, 1 = S), varış anı (istasyon düzeltmesi uygulanmış), ağırlık. pull(enlem, boylam): yerin ön bilgisi (−log olasılık) */
-export function locate(picks, tab, start = null, depth = null, zmax = 200, pull = null) {
+/* picks: [{ la, lo, ph, t, w, dark }]: istasyon konumu, faz (0 = P, 1 = S), varış anı (istasyon düzeltmesi uygulanmış), ağırlık, yolun bilinmezliği. pull(enlem, boylam): yerin, deep(enlem, boylam)(derinlik): derinliğin ön bilgisi (−log olasılık) */
+export function locate(picks, tab, start = null, depth = null, zmax = 200, pull = null, deep = () => broad) {
   const n = picks.length, col = k => Float64Array.from(picks, p => p[k]), q = { la: col("la"), lo: col("lo"), ph: col("ph"), t: col("t"), w: col("w"), sin: Float64Array.from(picks, p => parallel(p.la)[0]), cos: Float64Array.from(picks, p => parallel(p.la)[1]), sig: null };
   const ref = Math.min(...q.t);
   for (let j = 0; j < n; j++) q.t[j] -= ref;
   let first = 0;
   const early = j => q.ph[j] ? Infinity : q.t[j];
   for (let j = 1; j < n; j++) if (early(j) < early(first)) first = j;
-  const sig = (lat, lon) => Float64Array.from(q.la, (la, j) => sigma(dist(lat, lon, la, q.lo[j]), q.ph[j]));
+  const sig = (lat, lon) => Float64Array.from(q.la, (la, j) => sigma(dist(lat, lon, la, q.lo[j]), q.ph[j], picks[j].dark));
 
   const lean = (cost, m) => { const nz = cost.length / m.la.length; if (pull) m.la.forEach((la, h) => { const c = pull(la, m.lo[h]); for (let k = h * nz; k < (h + 1) * nz; k++) cost[k] += c; }); return cost; };
 
@@ -80,7 +84,7 @@ export function locate(picks, tab, start = null, depth = null, zmax = 200, pull 
     let zs = fixed != null ? [fixed] : Z0.filter(z => z <= zmax), z = zs[0], low = Infinity;
     q.sig = sig(lat, lon).map(s => 1.5 * s);
     for (let k = 1; half > 0.6; k++) {
-      const m = mesh(lat, lon, half, 15), cost = lean(grid(m, zs, q, tab)[0], m), i = lowest(cost), h = Math.floor(i / zs.length);
+      const m = mesh(lat, lon, half, 15), cost = lean(grid(m, zs, q, tab, deep)[0], m), i = lowest(cost), h = Math.floor(i / zs.length);
       const edge = Math.abs(m.la[h] - lat) * 111.2 > 0.95 * half || Math.abs(m.lo[h] - lon) * 111.32 * Math.cos(lat * RAD) > 0.95 * half;
       [lat, lon, z, low] = [m.la[h], m.lo[h], zs[i % zs.length], cost[i]];
       if (!(edge && k < 12)) half *= 0.42;                                      // en iyi düğüm kenardaysa daraltma, kaydır
@@ -98,7 +102,7 @@ export function locate(picks, tab, start = null, depth = null, zmax = 200, pull 
   for (let k = 0; k < 7; k++) {
     m = mesh(best.lat, best.lon, half, 17);
     zz = depth != null ? [best.z] : depths(best.z, 1.5 * half, 15, zmax);
-    [cost, t0] = grid(m, zz, q, tab);
+    [cost, t0] = grid(m, zz, q, tab, deep);
     const low = cost[lowest(cost)];
     ph = new Float64Array(m.x.length); pz = new Float64Array(zz.length);
     cost.forEach((c, i) => { const p = Math.exp(low - c); ph[Math.floor(i / zz.length)] += p; pz[i % zz.length] += p; });
@@ -112,7 +116,7 @@ export function locate(picks, tab, start = null, depth = null, zmax = 200, pull 
   const cxx = mean(ph, i => (m.x[i] - mx) ** 2) + cell, cyy = mean(ph, i => (m.y[i] - my) ** 2) + cell, cxy = mean(ph, i => (m.x[i] - mx) * (m.y[i] - my));
   const zerr = Math.sqrt(mean(pz, i => (zz[i] - mz) ** 2)), mid = (cxx + cyy) / 2, dev = Math.hypot((cxx - cyy) / 2, cxy), turn = Math.atan2(2 * cxy, cxx - cyy) / 2;
   if (depth == null && zerr > 9 && best.z < 45 && descend(best.lat, best.lon, 120, DEFAULT_DEPTH).score < best.score + 3)       // derinliği veri belirlemiyor
-    return locate(picks, tab, [best.lat, best.lon], DEFAULT_DEPTH, zmax, pull);
+    return locate(picks, tab, [best.lat, best.lon], DEFAULT_DEPTH, zmax, pull, deep);
   const i = lowest(lean(cost, m)), h = Math.floor(i / zz.length), lat = m.la[h], lon = m.lo[h], z = zz[i % zz.length], o = t0[i], sg = best.sig;
   const d = Float64Array.from(q.la, (la, j) => dist(lat, lon, la, q.lo[j])), az = Float64Array.from(q.la, (la, j) => azimuth(lat, lon, la, q.lo[j]));
   const res = new Float64Array(n), toff = new Float64Array(n), good = [];

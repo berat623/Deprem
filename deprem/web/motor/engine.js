@@ -10,28 +10,30 @@ import { Learner } from "./learn.js";
 import * as magnitude from "./magnitude.js";
 import * as mechanism from "./mechanism.js";
 import * as moment from "./moment.js";
+import { SURE, WEAK, echo } from "./twin.js";
 import { records } from "./mseed.js";
 import { peaks } from "./picker.js";
-import { P, SG, XMAX, buildTable, lookup } from "./ttimes.js";
+import { P, SG, XMAX, buildTable, lookup, takeoff } from "./ttimes.js";
 import { Waves } from "./waves.js";
 
 /* region: yayımlanan bölge (enlem, boylam sınırları); lag: arşivlerin olağan gecikmesi (s) */
 export const config = { region: [33.5, 43.5, 23.5, 46.5], lag: 300 };
+export const REV = 1;                                                           // hız modeli, istasyon düzeltmeleri ve büyüklük formülünün sürümü: değişince saklı depremler açılışta yeniden çözülür (revise)
 const SPAN = 30.01, WORK = 4, QUEUE = 2000;                                     // seçici penceresi (s); bir adımda en çok pencere; bekleyen çağrı sınırı (açılışta arşivin 10 dakikası birden gelir)
 const AHEAD = 60;                                                               // s; bilgisayarın saati de biraz yanlış olabilir
 const POOL = 1800, ACTIVE = 1500, YOUNG = 180;                                  // s; pikler bu kadar saklanır; deprem bu kadar güncellenir; bu yaştan sonra seyrek baştan ilişkilendirilir
-const CLIP = 7.4e6, MT_MIN = 3.4, BAND = butter(2, [2, 12], 100);               // 24 bit sayısallaştırıcıda kırpılma sınırı (sayım); moment tensörü denenecek en küçük büyüklük
+const CLIP = 7.4e6, MT_MIN = 2.95, BAND = butter(2, [2, 12], 100);              // 24 bit sayısallaştırıcıda kırpılma sınırı (sayım); moment tensörü denenecek en küçük büyüklük
 const AFTER = [1.2, 3, 7, 14, 24], LATE = [4, 24];                              // s; tetikten sonra seçicinin çalıştığı anlar: canlıda, toplu gelen kayıtta
 const AIM = [4, 9, 14];                                                         // s; dalganın beklendiği yere bakan pencereler: seçici aynı dalgayı bir pencerede görür, ötekinde görmez
 const KEEP = { live: 720, archive: 1260 };                                      // s; ham kaydın en uzun saklanma süresi (arşivden tek istekte 1200 s gelebilir); sakin zamanda QUIET kadarı durur (tidy)
 const QUIET = { live: 600, flat: 300, strong: 120, archive: 400 }, BUDGET = 24e6;                                // s; canlı düşey, canlı yatay, hız ölçeri olan istasyonun ivmeölçeri, arşiv; bayt
 
 export const makeEvent = (sol, members, q, born) => ({
-  id: "", sol, members, q, born, sta: new Map(), ml: null, early: true, fm: null, rows: "", mt: null, mtAt: 0, mtN: 0, asked: new Set(), history: [], first: null,
+  id: "", sol, members, q, born, sta: new Map(), ml: null, early: true, fm: null, rows: "", wave: null, mt: null, mtAt: 0, mtN: 0, asked: new Set(), history: [], first: null,
   weak: null, dirty: true, checked: 0, thought: 0, stirred: false, shown: null, floor: 0, drawn: 0, plots: new Map() });
 /* [değer, tür, belirsizlik, istasyon sayısı] */
 export function magOf(ev) {
-  if (ev.mt && (ev.mt.quality < "C" || !ev.ml || ev.ml[0] >= 4.5)) return [ev.mt.mw, "Mw", 0.1, ev.mt.used.length];        // küçük depremde kaba Mw gürültüyle şişer
+  if (ev.mt && (!ev.ml || ev.ml[0] >= (ev.mt.quality < "C" ? 3.4 : 4.5))) return [ev.mt.mw, "Mw", 0.1, ev.mt.used.length];           // küçük depremde kaba Mw gürültüyle şişer; kurumlar da küçükte ML verir
   return ev.ml ? [ev.ml[0], ev.early ? "MLp" : "ML", ev.ml[1], ev.ml[2]] : [null, "", null, 0];
 }
 const round = (x, n = 0) => +x.toFixed(n) + 0, ints = a => Array.from(a, v => Math.round(v) + 0), stamp = t => new Date(t * 1000).toISOString();
@@ -40,9 +42,9 @@ const both = m => { const s = keysOf(m.filter(p => p.ph)); return [...keysOf(m.f
 const quarter = (v, marks) => { const k = marks.findIndex(m => v <= m); return k < 0 ? marks.length : k; };
 
 export class Engine {
-  constructor({ inv, delays = {}, places, picker, table = buildTable(), clock = () => Date.now() / 1000, notify = () => {}, known = () => null, info = () => {}, warn = console.warn }) {
-    Object.assign(this, { inv, places, picker, clock, notify, known, info, warn, tab: table });
-    this.learned = new Learner(table, delays);
+  constructor({ inv, calibration = {}, places, picker, table = buildTable(), clock = () => Date.now() / 1000, notify = () => {}, known = () => null, info = () => {}, warn = console.warn }) {
+    Object.assign(this, { inv, places, picker, clock, notify, known, info, warn, tab: table, sites: calibration.stations ?? {} });
+    this.learned = new Learner(table, calibration);
     this.assoc = new Associator(inv, table, this.learned);
     this.kind = Object.fromEntries(Object.entries(inv).map(([k, s]) => [k, "vel" in s ? "vel" : "acc"]));
     this.waves = new Waves(inv, key => "live" in inv[key] ? KEEP.live : KEEP.archive, (...a) => this.listen(...a));
@@ -233,10 +235,11 @@ export class Engine {
     for (const ev of [...this.events].sort((a, b) => b.q - a.q)) for (let k = 0, s = ev.sol; k < 2; k++) {
       const m = this.assoc.witnesses(s, this.assoc.match(s, this.pooled(p => (!p.ev || p.ev === ev) && s.t0 - 4 < p.t && p.t < s.t0 + 260)), this.sees);
       if (keysOf(m).size < 3 || m.length === ev.members.length && m.every(p => ev.members.includes(p)) && !ev.dirty) break;
-      s = this.assoc.solve(m, [s.lat, s.lon]);
+      s = this.assoc.solve(m, [s.lat, s.lon], null, this.sound(ev));
       this.assign(ev, s, m);
     }
   }
+  sound(ev) { return ev.mt?.quality < "C" ? ev.mt : null; }
   assign(ev, sol, members) {
     for (const p of ev.members) p.ev = null;
     for (const p of members) p.ev = ev;
@@ -253,7 +256,7 @@ export class Engine {
       const rivals = this.events.filter(e => e !== ev && Math.abs(e.sol.t0 - s.t0) < 40 && now - e.born < YOUNG && dist(e.sol.lat, e.sol.lon, s.lat, s.lon) < 350), free = [null, ev, ...rivals];
       const [best] = this.assoc.run(this.pooled(p => free.includes(p.ev) && s.t0 - 30 < p.t && p.t < s.t0 + 200), this.sees, { limit: 1, fresh: ev.members });
       if (!best || best[2] < 1.05 * Math.max(...[ev, ...rivals].map(e => this.assoc.quality(e.sol, e.members, this.sees))) + 0.1) continue;
-      const [sol, members] = best;
+      const [, members] = best, sol = this.sound(ev) ? this.assoc.solve(members, [best[0].lat, best[0].lon], null, this.sound(ev)) : best[0];
       const kept = members.filter(p => p.ev === ev).length, sure = both(members) >= Math.max(2, both(ev.members) + 1);              // S−P farkı, yalnız P'den güçlü kanıttır
       if (kept < (sure ? 3 : ev.members.length / 2) || !sure && keysOf(members).size < keysOf(ev.members).size) continue;          // başka bir deprem ya da daha az tanık
       this.assign(ev, sol, members);
@@ -262,7 +265,7 @@ export class Engine {
         if (rest.length === e.members.length) continue;
         e.members = rest;
         if (keysOf(rest).size >= 3) {
-          this.assign(e, this.assoc.solve(rest, [e.sol.lat, e.sol.lon]), rest);
+          this.assign(e, this.assoc.solve(rest, [e.sol.lat, e.sol.lon], null, this.sound(e)), rest);
           if (this.assoc.check(e.sol, rest, this.sees)) continue;
         }
         this.withdraw(e);
@@ -362,7 +365,7 @@ export class Engine {
     }
     if (now - ev.sol.t0 > ACTIVE && age > 300) {
       this.drop(ev);
-      if (ev.shown) { const e = this.view(ev, "kesin"); this.learned.add(e); this.notify("final", e); }
+      if (ev.shown) for (const e of this.views(ev, "kesin")) { this.learned.add(e); this.notify("final", e); }
     }
   }
 
@@ -380,7 +383,7 @@ export class Engine {
   /* Olayı listeden çıkarır. Pikleri olayda kalır: aynı piklerden yeniden deprem kurulmaz */
   drop(ev) { this.events.splice(this.events.indexOf(ev), 1); }
   /* Yayından çeker. Okumaları serbest kalır: yeni bir okumayla birlikte yine inandırıcı olurlarsa deprem geri gelir */
-  withdraw(ev) { this.drop(ev); for (const p of ev.members) if (p.ev === ev) p.ev = null; if (ev.shown) { this.info(`geri çekildi: ${ev.id}`); this.notify("cancel", { id: ev.id }); } }
+  withdraw(ev) { this.drop(ev); for (const p of ev.members) if (p.ev === ev) p.ev = null; if (ev.shown) { this.info(`geri çekildi: ${ev.id}`); this.notify("cancel", { id: ev.id }); this.single(ev); } }
 
   /* [bütün istasyonların uzaklığı, yakından uzağa sıraları] */
   around(s) {
@@ -404,7 +407,7 @@ export class Engine {
       const flat = ends.slice(1).filter(e => e > tp - 10), secs = Math.min(ends[0], ts - 0.5) - tp;
       let end = flat.length ? Math.min(...flat) : ends[0];
       if (end < ts + 3 && (secs < 2 || !picked.has(`${key}|0`))) continue;
-      const rec = { d, final: end >= stop, hp, stage: "S", ml: null, stop, n: ends.filter(e => e >= stop).length, town: !this.assoc.sensitive[i] };
+      const town = !this.assoc.sensitive[i], [fix, err] = magnitude.site(this.sites[key]?.ml, town), rec = { d, final: end >= stop, hp, stage: "S", ml: null, stop, n: ends.filter(e => e >= stop).length, town, err };
       if (this.waves.peak(key, tp, Math.max(Math.min(end, stop), tp + 2), kind) > CLIP && !key.startsWith("IU.")) {
         const strong = kind === "vel" && "acc" in this.inv[key] ? Math.min(...this.waves.ends(key, "acc")) : 0;
         if (strong < ts + 3) { ev.sta.set(key, { ...rec, stage: "clip" }); continue; }
@@ -412,40 +415,38 @@ export class Engine {
       }
       const until = Math.min(end, stop), ip = 2000, r = Math.hypot(d, s.depth), [x, ok] = this.waves.window(key, tp - 20, Math.max(until, tp + 2.5), kind);
       if (!ok[0]) continue;
-      if (end < ts + 3) { rec.stage = "P"; rec.ml = magnitude.pMl(x[0], kind, ip, secs, hp, r); }
+      rec.err = Math.hypot(err, 0.0008 * r);
+      if (end < ts + 3) { rec.stage = "P"; const m = magnitude.pMl(x[0], kind, ip, secs, hp, r); rec.ml = m && m + fix; }
       else {
         const a = Math.max(ip, Math.trunc((ts - tp + 19) * 100)), b = Math.trunc((until - tp + 20) * 100), [amp, clear] = magnitude.waAmplitude(x, kind, ip, a, b, hp, ok);
-        if (clear > magnitude.SNR) { rec.ml = magnitude.ml(amp, r); if (ok[1] && ok[2]) this.motion(rec, x, kind, ip, a, b); }
-        else rec.cap = magnitude.ml(amp, r);                                    // S seçilmiyor: deprem en çok bu büyüklükte olabilir
+        if (clear > magnitude.SNR) { rec.ml = magnitude.ml(amp, r) + fix; if (ok[1] && ok[2]) this.motion(rec, x, kind, ip, a, b); }
+        else rec.cap = magnitude.ml(amp, r) + fix;                              // S seçilmiyor: deprem en çok bu büyüklükte olabilir
       }
       ev.sta.set(key, rec);
       fresh ||= rec.final;
     }
     const all = [...ev.sta.values()];
     for (const r of all) r.stray = r.stage === "S" && r.ml !== null && magnitude.stray(r, all);
-    const sw = magnitude.chosen(all), pw = all.filter(r => r.stage === "P" && r.ml !== null && !r.stray).map(r => [r.d, r.ml]), caps = all.filter(r => "cap" in r).map(r => [r.d, r.cap]);
+    const sw = magnitude.chosen(all), pw = all.filter(r => r.stage === "P" && r.ml !== null && !r.stray).map(r => [r.d, r.ml, r.err]), caps = all.filter(r => "cap" in r).map(r => [r.d, r.cap]);
     if (!sw.length && caps.length >= (pw.length ? 3 : 2)) { ev.early = false; ev.ml = magnitude.ceiling(caps); }
     else if (sw.length || pw.length) { ev.early = sw.length < 3 && pw.length > sw.length; ev.ml = magnitude.network(ev.early ? pw : sw); }
     if (first && ev.ml && magnitude.corner(ev.ml[0]) !== hp) return this.measure(ev) || fresh;                                   // büyüklük bilinmeden seçilen süzgeç yanlış çıktı: yayından önce doğrusuyla ölç
     return fresh;
   }
 
-  /* En büyük yatay ivme (cm/s²) ve hız (cm/s), aletsel şiddet, S/P genlik oranı (log10) */
+  /* En büyük yatay ivme (cm/s²) ve hız (cm/s), aletsel şiddet */
   motion(rec, x, kind, ip, a, b) {
     const y = x.map(c => magnitude.highpass(c, 0.1)), slope = c => c.map((v, i) => i ? (v - c[i - 1]) * 100 : 0), area = c => { let s = 0; return c.map(v => (s += v) * 0.01); };
     const [v, acc] = kind === "vel" ? [y, y.map(slope)] : [y.map(area), y], top = c => Math.max(absmax(c[1], Math.max(ip, a - 300), b), absmax(c[2], Math.max(ip, a - 300), b)) * 100;
     rec.pga = top(acc); rec.pgv = top(v); rec.mmi = intensity.fromMotion(rec.pga, rec.pgv);
-    if (kind === "vel" && a - ip > 150) {
-      const z = x.map(c => magnitude.highpass(c, 1)), pa = absmax(z[0], ip - 20, ip + Math.min(200, a - ip - 50));
-      let sa = 0;
-      for (let i = a; i < Math.min(a + 500, z[1].length); i++) sa = Math.max(sa, Math.hypot(z[1][i], z[2][i]));
-      if (pa > 4 * absmax(z[0], 500, ip - 50)) rec.sp = Math.log10(sa / pa);
-    }
   }
 
+  /* rows: [azimut, çıkış açısı, yön, yanlış okunma olasılığı, uzaklık]. Uzak istasyonların Pn ışınları benzer açıyla çıkar, dalga biçimi yoksa fay düzlemini bağlamaz */
+  focal(rows, wave = null) { return wave || rows.filter(r => r[2] && r[4] < 150).length >= mechanism.MIN_POL / 2 ? mechanism.firstMotion(rows, wave) : null; }
+
+  /* İlk hareket yönleri (varsa dalga biçimleriyle birlikte) ile fay düzlemi */
   firstMotion(ev) {
     const rows = [];
-    let near = 0;
     ev.members.forEach((p, i) => {
       const d = ev.sol.dist[i];
       if (p.ph || d >= 400 || this.kind[p.key] !== "vel") return;
@@ -454,18 +455,16 @@ export class Engine {
         if (this.waves.ends(p.key)[0] < p.t + 1) return;
         this.polar.set(k, mechanism.polarity(this.waves.window(p.key, p.t - 4, p.t + 1)[0][0], 400));
       }
-      const [pol, w] = this.polar.get(k);
+      const [pol, doubt] = this.polar.get(k);
       if (!ev.sta.has(p.key)) ev.sta.set(p.key, { d, final: false, hp: 0, stage: "", ml: null });
-      const sta = ev.sta.get(p.key);
-      sta.pol = pol;
-      rows.push([ev.sol.az[i], ev.sol.toff[i], pol, w, d < 150 ? sta.sp ?? NaN : NaN]);
-      near += d < 150 && pol !== 0;
+      ev.sta.get(p.key).pol = pol;
+      rows.push([ev.sol.az[i], ev.sol.toff[i], pol, doubt, d]);
     });
-    const id = JSON.stringify(rows.map(r => r.map(v => round(v, 1))));          // değişmeyen veriyle pahalı arama yinelenmez
+    const id = JSON.stringify([ev.wave?.n, rows.map(r => r.map(v => round(v, 2)))]);              // değişmeyen veriyle arama yinelenmez
     if (id === ev.rows) return;
     ev.rows = id;
-    /* Uzak istasyonların Pn ışınları benzer açıyla çıkar, tek başına fay düzlemini bağlamaz */
-    ev.fm = rows.length >= mechanism.MIN_POL && near >= mechanism.MIN_POL / 2 ? mechanism.firstMotion(rows) : null;
+    ev.fm = this.focal(rows, ev.wave?.fit);
+    if (ev.fm && ev.wave) ev.fm.waves = ev.wave.n;
   }
 
   /* Yeterli uzun periyot verisi birikince moment tensörü; yeni istasyon ya da bileşen geldikçe yinelenir. Hesap `slice` ile dilim dilim ilerler */
@@ -496,18 +495,22 @@ export class Engine {
       }
       yield;
     }
-    return yield* moment.invert(recs, s.depth, mag);
+    return yield* moment.invert(recs, s.depth, mag, s.zerr);
   }
   slice() {
     const { ev, work } = this.task;
     let got;
-    try { got = work.next(); } catch (e) { this.warn(`${ev.id} moment tensörü: ${e.stack}`); got = { done: true, value: null }; }
+    try { got = work.next(); } catch (e) { this.warn(`${ev.id} moment tensörü: ${e.stack}`); got = { done: true, value: {} }; }
     if (!got.done) return;
     this.task = null;
-    const mt = got.value, mag = ev.ml ? ev.ml[0] : 0;
-    if (!mt || mt.quality === "D" || mt.mw - mag > 0.8 && mag < 5) return;      // küçük depremde uzun periyot gürültüsü Mw'yi şişirir
+    if (!this.events.includes(ev)) return;                                      // hesap sürerken geri çekildi
+    const { mt, wave } = got.value, mag = ev.ml ? ev.ml[0] : 0;
+    if (wave) { ev.wave = wave; ev.rows = ""; ev.checked = 0; this.firstMotion(ev); }
+    if (!mt || mt.quality === "D" || mag < 4.5 && (mt.quality === "C" && mt.used.length < 5 || Math.abs(mt.mw - mag) > 0.6)) return;             // küçük depremde az istasyonlu kaba çözüm ve gürültünün şişirdiği Mw güvenilmez
     if (!ev.mt || mt.quality <= ev.mt.quality || mt.used.length >= 1.5 * ev.mt.used.length) {
-      ev.mt = mt; ev.checked = 0;
+      ev.mt = mt;
+      if (mt.quality < "C") ev.wave = null;
+      this.assign(ev, this.assoc.solve(ev.members, [ev.sol.lat, ev.sol.lon], null, this.sound(ev)), ev.members);               // konum, moment tensörünün derinliğiyle yenilenir
       this.info(`${ev.id} moment tensörü: Mw ${mt.mw.toFixed(1)}, ${mt.quality}, uyum %${mt.vr.toFixed(0)}, ${mt.used.length} istasyon`);
     }
   }
@@ -554,12 +557,28 @@ export class Engine {
   /* Depreme kimlik verir; motor yeniden başlayınca kayıtlı deprem eski kimliğiyle sürer. İlk konum yanlışsa kayıtlı deprem ancak konum düzelince tanınır: o zaman yeni kayıt silinir */
   name(ev) {
     if (ev.floor) return;                                                       // kayıtlı bir depremi sürdürüyor
-    const { t0, lat, lon } = ev.sol, old = this.known(t0, lat, lon, ev.id ? this.named : new Set(this.events.map(e => e.id)));
+    const { t0, lat, lon } = ev.sol, old = this.known(t0, lat, lon, ev.id ? this.named : new Set(this.events.flatMap(e => [e.id, e.mate])));
     if (ev.id && !old) return;
     if (ev.shown) { this.notify("cancel", { id: ev.id }); ev.shown = null; ev.drawn = 0; }
-    [ev.id, ev.floor] = old ?? [stamp(t0).replace(/\D/g, "").slice(0, 14), 0];
-    while (this.events.some(e => e !== ev && e.id === ev.id)) ev.id += "b";
+    [ev.id, ev.floor, ev.mate = ev.mate] = old ?? [this.label(t0, ev), 0];
     this.named.add(ev.id);
+  }
+  label(t0, ev) { let id = stamp(t0).replace(/\D/g, "").slice(0, 14); while (this.events.some(e => e !== ev && (e.id === id || e.mate === id)) || ev.twin && ev.id === id) id += "b"; return id; }
+
+  /* Aynı yerde saniyeler sonra ikinci bir deprem varsa kendi kimliğiyle ayrı listelenir. Kırılma süresinin iki katından kısa gecikme, tek bir depremin kendi iniş çıkışıdır */
+  pair(ev, plots) {
+    const found = echo(plots, (ev.mate ? 2 : 2.6) * 10 ** (0.5 * ((magOf(ev)[0] ?? 3) - 5)));                   // ilan edilmiş ikiz, büyüklük biraz artınca kaybolmaz
+    if (!found) return;
+    if (found.top > (ev.mate ? WEAK : SURE)) { ev.twin = found; this.named.add(ev.mate ??= this.label(ev.sol.t0 + found.lag, ev)); }
+    else this.single(ev);
+  }
+  single(ev) { if (ev.mate) { this.notify("cancel", { id: ev.mate }); ev.twin = ev.mate = null; ev.shown &&= " "; } }
+  /* Yayımlanan görünümler: deprem ve varsa ikizi. Kayıttaki en büyük genlik büyüğündür; küçüğün büyüklüğü genlik payından çıkar */
+  views(ev, status) {
+    const e = this.view(ev, status);
+    if (!ev.twin) return [e];
+    const { lag, share, late } = ev.twin, less = round(e.mag + Math.log10(share), 1), first = { ...e, twin: ev.mate, ...late && { mag: less, intensity: this.shaking(ev.sol, less) } };
+    return [first, { ...first, id: ev.mate, twin: ev.id, t0: round(e.t0 + lag, 2), mag: late ? e.mag : less, stations: [], history: [], mech: [], intensity: this.shaking(ev.sol, late ? e.mag : less) }];
   }
 
   publish(ev, now) {
@@ -567,8 +586,8 @@ export class Engine {
     if (mag === null || !(a <= s.lat && s.lat <= b && c <= s.lon && s.lon <= d) || !ev.shown && !this.felt(ev)) return;
     this.name(ev);
     if (ev.members.length < ev.floor) return;
-    if (now - ev.drawn > (now - ev.born < 180 ? 12 : 90)) { ev.drawn = now; const data = this.snapshot(ev); if (data) this.notify("waves", { id: ev.id, data }); }
-    const best = ev.mt ?? ev.fm, shown = JSON.stringify([round(s.lat, 2), round(s.lon, 2), round(s.depth), round(mag, 1), kind, ev.members.length, [...ev.sta.values()].reduce((n, r) => n + (r.ml !== null) + ("pga" in r), 0), best && ints(best.plane1)]);
+    if (now - ev.drawn > (now - ev.born < 180 ? 12 : 90)) { ev.drawn = now; const data = this.snapshot(ev); if (data) { this.pair(ev, data); this.notify("waves", { id: ev.id, data }); } }
+    const shown = JSON.stringify([round(s.lat, 2), round(s.lon, 2), round(s.depth), round(mag, 1), kind, ev.members.length, [...ev.sta.values()].reduce((n, r) => n + (r.ml !== null) + ("pga" in r), 0), [ev.mt, ev.fm].map(m => m && m.quality < "D" && [m.quality, ...ints(m.plane1)]), ev.twin && [round(ev.twin.lag, 1), round(Math.log10(ev.twin.share), 1), ev.twin.late]]);
     if (shown === ev.shown) return;
     ev.shown = shown;
     if (!ev.first) {
@@ -577,7 +596,7 @@ export class Engine {
     }
     const h = ev.history.at(-1);
     if (!h || dist(h.lat, h.lon, s.lat, s.lon) > 1 || Math.abs(h.mag - mag) >= 0.1 || h.type !== kind) ev.history.push({ t: round(now, 1), lat: round(s.lat, 3), lon: round(s.lon, 3), z: round(s.depth, 1), mag: round(mag, 2), type: kind, n: ev.members.length });
-    this.notify("event", this.view(ev));
+    for (const e of this.views(ev)) this.notify("event", e);
   }
 
   grade(ev) {
@@ -593,11 +612,30 @@ export class Engine {
     for (const r of rows.values()) { r.lat = this.inv[r.key].lat; r.lon = this.inv[r.key].lon; }
     const out = { id: ev.id, t0: round(s.t0, 2), lat: round(s.lat, 4), lon: round(s.lon, 4), depth: round(s.depth, 1), fixed: s.fixed, zerr: round(s.zerr, 1), smaj: round(s.smaj, 1), smin: round(s.smin, 1), saz: round(s.saz), gap: round(s.gap), dmin: round(s.dmin, 1), rms: round(s.rms, 2),
       nsta: keysOf(ev.members).size, npick: ev.members.length, mag: round(mag, 1), magtype: kind, magerr: round(err, 2), nmag, grade: this.grade(ev), status: status ?? (ev.early ? "ilk" : "otomatik"), born: round(ev.born, 1), updated: round(this.clock(), 1),
-      first: ev.first, history: ev.history, stations: [...rows.values()].sort((a, b) => a.d - b.d), place: this.places.describe(s.lat, s.lon) };
+      rev: REV, first: ev.first, history: ev.history, stations: [...rows.values()].sort((a, b) => a.d - b.d), place: this.places.describe(s.lat, s.lon) };
     if (ev.ml) out.ml = { value: round(ev.ml[0], 2), err: round(ev.ml[1], 2), n: ev.ml[2] };
     out.intensity = this.shaking(s, mag);
     out.mech = [ev.mt && this.mtView(ev.mt), ev.fm && this.fmView(ev.fm)].filter(m => m);
     return out;
+  }
+
+  /* Saklanan depremi (view) bugünkü model ve istasyon düzeltmeleriyle yeniden yerine koyar, büyüklüğünü ve ilk hareketlerden fay düzlemini yeniden hesaplar. Okumalar ve nitelikli moment tensörü aynı kalır.
+     shortcut: büyüklükler yalnız ilk biçimden (rev yok; azalım 0,00189, düzeltmesiz) çevrilir, REV bir daha artarsa buradaki dönüşüm de değişmeli */
+  revise(e) {
+    const rows = e.stations.filter(r => this.assoc.idx.has(r.key)), picks = rows.flatMap(r => [0, 1].filter(ph => r["ps"[ph]]).map(ph => ({ key: r.key, ph, t: r["ps"[ph]], prob: r["ps"[ph] + "prob"] ?? 0.5, snr: 0 })));
+    if (keysOf(picks).size < 3 || e.twin) return { ...e, rev: REV };
+    const tensors = e.mech.filter(m => m.kind === "mt" && (m.quality < "C" || (e.ml?.value ?? 0) >= 4.5)), sol = this.assoc.solve(picks, [e.lat, e.lon], null, tensors.find(m => m.quality < "C")), ev = { ...makeEvent(sol, picks, 0, e.born), id: e.id, first: e.first, history: e.history, early: e.magtype === "MLp" };
+    for (const r of rows) {
+      const i = this.assoc.idx.get(r.key), d = this.assoc.gap(sol, i), town = !this.assoc.sensitive[i], [fix, err] = magnitude.site(this.sites[r.key]?.ml, town), far = Math.hypot(d, sol.depth), old = Math.hypot(r.d, e.depth);
+      ev.sta.set(r.key, { ...r, d, stage: "S", town, err: Math.hypot(err, 0.0008 * far), ml: r.ml == null ? null : r.ml + fix + magnitude.ml(1, far) - magnitude.ml(1, old) + 0.00081 * (old - 100) });
+    }
+    const sw = magnitude.chosen([...ev.sta.values()]);
+    ev.ml = sw.length ? magnitude.network(sw) : [e.ml?.value ?? e.mag, e.ml?.err ?? e.magerr, e.ml?.n ?? e.nmag];
+    ev.fm = this.focal(rows.filter(r => r.p && r.pol).map(r => { const i = this.assoc.idx.get(r.key), d = this.assoc.gap(sol, i); return [azimuth(sol.lat, sol.lon, r.lat, r.lon), takeoff(this.tab, d, sol.depth, P), r.pol, 0.2, d]; }));            // eski okumaların güveni saklanmamış
+    const out = this.view(ev, e.status);
+    out.mech.unshift(...tensors);
+    if (e.magtype === "Mw") for (const k of ["mag", "magtype", "magerr", "nmag"]) out[k] = e[k];
+    return { ...out, intensity: this.shaking(sol, out.mag) };
   }
 
   /* Çizim için en yakın istasyonların 20 Hz kayıtları (bileşenler kendi en büyük genliğine göre −999…999). Tamamlanan kayıt yeniden okunmaz; değişen yoksa null */
@@ -650,10 +688,10 @@ export class Engine {
   mtView(m) {
     const [[xx, xy, xz], [, yy, yz], [, , zz]] = m.m, six = [xx, yy, zz, xy, xz, yz], u = Math.max(...six.map(Math.abs));
     const one = (c, ref) => { const top = Math.max(...ref.map(v => absmax(v))) + 1e-30; return c.map(v => ints(v.map(x => x / top * 100))); };
-    return { ...this.planes(m), kind: "mt", m: six.map(v => round(v / u, 4)), scale: u, mw: round(m.mw, 2), depth: m.depth, dc: round(m.dc), vr: round(m.vr), shift: m.shift, gap: round(m.gap), curve: m.curve.map(([z, v]) => [z, round(v)]),
+    return { ...this.planes(m), kind: "mt", m: six.map(v => round(v / u, 4)), scale: u, mw: round(m.mw, 2), depth: m.depth, dc: round(m.dc), vr: round(m.vr), n: m.used.length, shift: m.shift, gap: round(m.gap), curve: m.curve.map(([z, v]) => [z, round(v)]),
       fits: m.fits.map(f => ({ key: f.key, d: round(f.d), az: round(f.az), vr: round(f.vr), lag: f.lag, data: one(f.data, f.data), syn: one(f.syn, f.data) })) };
   }
-  fmView(m) { const [[xx, xy, xz], [, yy, yz], [, , zz]] = m.m; return { ...this.planes(m), kind: "fm", m: [xx, yy, zz, xy, xz, yz].map(v => round(v, 4)), n: m.n, misfit: round(m.misfit, 2) }; }
+  fmView(m) { const [[xx, xy, xz], [, yy, yz], [, , zz]] = m.m; return { ...this.planes(m), kind: "fm", m: [xx, yy, zz, xy, xz, yz].map(v => round(v, 4)), n: m.n, waves: m.waves ?? 0, misfit: round(m.misfit, 2) }; }
 }
 
 /* P'nin ilk 3 saniyesinin, öncesindeki gürültüye oranı; y: süzülmüş düşey kaydın mutlak değeri */

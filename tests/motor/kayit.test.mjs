@@ -57,6 +57,9 @@ test("liste bellekten gelir: sayfa açılışı ve rapor tabloyu okumaz, ücrets
   s.save(quake("yeni", NOW + 60, 1.2)); s.save(quake("b", NOW - 2 * day, 3.3)); s.cancel("a");
   assert.deepEqual([ids(NOW - 7 * day), s.recent(NOW - 7 * day)[1].mag, reads], [["yeni", "b"], 3.3, 0]);
   assert.deepEqual(ids(0), ["yeni", "b", "c", "cok-eski"]);                    // eskiler istenirse tablodan
+  const before = (...a) => s.before(...a).map(e => e.id); reads = 0;
+  assert.deepEqual([before(NOW, 2), before(NOW + 99, 1), reads], [["b", "c"], ["yeni"], 0]);                                               // listenin devamı da bellekten, bitince tablodan
+  assert.deepEqual([before(NOW, 9), before(NOW - 50 * day, 9), before(NOW - 70 * day, 9)], [["b", "c", "cok-eski"], ["cok-eski"], []]);
 });
 test("etkin depremin değişen çözümü ve çizimi gittikçe seyrek yazılır, arada bellektekiler geçerlidir: büyük bir artçı dizisinde günlük yazma sınırı dolmaz", async () => {
   let t = NOW, n = 0; const sql = limited(), s = open(sql, { clock: () => t }), at = [];
@@ -101,8 +104,9 @@ test("aynı depremin yeniden başlatmadan kalan ikinci kaydı açılışta silin
   const sql = db(), s = open(sql), rhodes = (id, t0, lon, npick = 17) => quake(id, t0, 2.4, { lat: 35.965, lon, npick });
   s.save(rhodes("161719", NOW - 900.9, 28.35)); s.save(rhodes("161733", NOW - 900, 28.416)); await s.saveWaves("161719", [1]);
   s.save(rhodes("artci", NOW - 892, 28.4)); s.save(rhodes("baska", NOW - 900, 30)); s.save(rhodes("yoksul", NOW - 899, 28.41, 9));
+  s.save(quake("ilk", NOW - 500, 2, { twin: "ikiz" })); s.save(quake("ikiz", NOW - 498, 1.8, { twin: "ilk" }));                                // motorun ayırdığı iki deprem
   const again = open(sql);
-  assert.deepEqual(again.recent(0).map(e => e.id).sort(), ["161733", "artci", "baska"]); assert.equal(again.waves("161719"), null);
+  assert.deepEqual(again.recent(0).map(e => e.id).sort(), ["161733", "artci", "baska", "ikiz", "ilk"]); assert.deepEqual(again.known(NOW - 500, 38, 39), ["ilk", 9, "ikiz"]); assert.equal(again.waves("161719"), null);
 });
 
 test("yeniden açılışta kayıtlar ve çizimler durur", async () => {

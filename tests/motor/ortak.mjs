@@ -10,7 +10,7 @@ import { Places } from "../../deprem/web/motor/places.js";
 import { buildTable } from "../../deprem/web/motor/ttimes.js";
 
 const at = p => new URL(`../../${p}`, import.meta.url), unzip = p => JSON.parse(zlib.gunzipSync(fs.readFileSync(at(p))));
-export const INV = unzip("deprem/data/stations.json.gz"), DELAYS = JSON.parse(fs.readFileSync(at("deprem/data/delays.json"))), TABLE = buildTable();
+export const INV = unzip("deprem/data/stations.json.gz"), CALIBRATION = unzip("deprem/data/calibration.json.gz"), TABLE = buildTable();
 export const PLACES = new Places(unzip("deprem/data/places.json.gz")), PICKER = new Picker(Object.fromEntries(["instance", "geofon", "stead"].map(k => [k, new Uint8Array(fs.readFileSync(at(`deprem/data/${k}.onnx`)))])));
 export const json = name => JSON.parse(fs.readFileSync(at(`tests/data/${name}.json`)));
 
@@ -21,7 +21,7 @@ export function load(name) {
   return [...records(b)].map(r => { const bytes = b.slice(i, i += r.size); return { key: r.key, cha: r.cha, t0: r.t0, end: r.t0 + r.n / r.sps, bytes }; });
 }
 export const subset = list => { const k = new Set(list.map(r => r.key)); return Object.fromEntries(Object.entries(INV).filter(([key]) => k.has(key))); };
-export const motor = (inv = INV, more = {}) => new Engine({ inv, delays: DELAYS, places: PLACES, picker: PICKER, table: TABLE, ...more });
+export const motor = (inv = INV, more = {}) => new Engine({ inv, calibration: CALIBRATION, places: PLACES, picker: PICKER, table: TABLE, ...more });
 
 export class Sim {
   constructor(inv, more = {}) {

@@ -2,9 +2,9 @@
 import { RAD } from "./geo.js";
 
 const R = 6371, CRUST = 20;                             // km; Pg/Sg CRUST'tan derine inmez
-/* derinlik (km), Vp, Vs (km/s); aynı derinliğin tekrarı süreksizliktir */
-export const MODEL = [[0, 5.20, 2.93], [5, 5.75, 3.24], [20, 6.25, 3.52], [39, 6.55, 3.69], [39, 7.80, 4.38], [90, 8.00, 4.48], [210, 8.30, 4.52], [410, 9.03, 4.87],
-  [410, 9.36, 5.08], [660, 10.2, 5.61], [660, 10.79, 5.96], [760, 11.06, 6.21]];
+/* derinlik (km), Vp, Vs (km/s); aynı derinliğin tekrarı süreksizliktir. Kabuk ve Moho, Türkiye ve çevresindeki 14.800 depremin 1,16 milyon okumasıyla (ISC bülteni) istasyon gecikmeleriyle birlikte çözüldü */
+export const MODEL = [[0, 5.32, 2.64], [4, 5.91, 3.32], [8, 5.90, 3.43], [13, 6.02, 3.48], [20, 6.27, 3.66], [30, 6.86, 3.79], [38.3, 6.96, 3.88], [38.3, 7.87, 4.43], [90, 8.05, 4.51],
+  [210, 8.30, 4.52], [410, 9.03, 4.87], [410, 9.36, 5.08], [660, 10.20, 5.61], [660, 10.79, 5.96], [760, 11.06, 6.21]];
 export const XMAX = 1600, P = 0, S = 1, PG = 2, SG = 3, TOFF = 4;
 const NX = XMAX + 1, NZ = 91, depth = i => i <= 50 ? i : 50 + 5 * (i - 50), level = z => Math.min(Math.max(z <= 50 ? z : 50 + (z - 50) / 5, 0), NZ - 1.001);
 const flat = z => R * Math.log(R / (R - z));

@@ -1,10 +1,10 @@
-/* Odak mekanizması: fay düzlemleri, ilk hareket yönü ve S/P genlik oranından çözüm. Eksenler: x = kuzey, y = doğu, z = aşağı. Python sürümü: deprem/mechanism.py */
+/* Odak mekanizması: fay düzlemleri; ilk hareket yönleri ve dalga biçimlerinden olasılıklı çözüm. Eksenler: x = kuzey, y = doğu, z = aşağı */
 import { RAD } from "./geo.js";
 import { absmax, eigen, mean, std } from "./dsp.js";
 
-const VP3VS3 = 5.2, STEP = 5;                                                   // uzak alan S/P genlik çarpanı, (Vp/Vs)³; ızgara adımı (°)
+const GRADES = [18, 27, 38];                                                    // beklenen hata (°): A, B, C; fazlası D, gösterilmez
 export const MIN_POL = 8;
-const { sin, cos, atan2, abs, sqrt, hypot } = Math, clip = v => Math.min(1, Math.max(-1, v));
+const { sin, cos, atan2, abs, sqrt } = Math, clip = v => Math.min(1, Math.max(-1, v));
 
 /* [xx, yy, zz, xy, xz, yz] */
 function tensor6(s, d, r) {
@@ -32,10 +32,11 @@ export function plunge(v) { const w = v[2] < 0 ? v.map(x => -x) : v; return [(at
 
 const basis = q => { const { p, t } = axes(tensor(...q)); return [t, p, [t[1] * p[2] - t[2] * p[1], t[2] * p[0] - t[0] * p[2], t[0] * p[1] - t[1] * p[0]]]; };
 /* İki çift-kuvvet çözümü arasındaki en küçük dönme açısı (°) */
-export function kagan(a, b) {
-  const x = basis(a), y = basis(b), r = x.map((u, i) => u.reduce((s, v, k) => s + v * y[i][k], 0));
-  return Math.min(...[[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]].map(d => Math.acos(clip((r[0] * d[0] + r[1] * d[1] + r[2] * d[2] - 1) / 2)) / RAD));
+function turn(x, y) {
+  const [a, b, c] = x.map((u, i) => u[0] * y[i][0] + u[1] * y[i][1] + u[2] * y[i][2]);
+  return Math.acos(clip((Math.max(a + b + c, a - b - c, b - a - c, c - a - b) - 1) / 2)) / RAD;
 }
+export const kagan = (a, b) => turn(basis(a), basis(b));
 
 /* Fay türü, en dik eksene göre */
 export function style(m) {
@@ -44,46 +45,47 @@ export function style(m) {
   return (P > T ? "Normal" : "Ters") + (B < 0.5 ? "" : " (yanal bileşenli)");
 }
 
-/* Düşey hız kaydında ilk hareketin yönü (+1 yukarı, −1 aşağı) ve güveni (0–1) */
+/* Düşey hız kaydında (100 Hz) seçilen P'nin çevresindeki ilk hareket: yönü (+1 yukarı, −1 aşağı, 0 okunamadı) ve yanlış okunmuş olma olasılığı.
+   Olasılık, fay düzlemi bilinen depremlerde ölçüldü: gürültünün çok üstünde ve seçilen ana yakın olan okuma güvenilirdir */
 export function polarity(x, i) {
-  if (i < 330 || i + 60 > x.length) return [0, 0];
-  const n = x.slice(i - 300, i - 30), m = mean(n), sd = std(n) + 1e-30, y = Array.from(x.slice(i - 25, i + 45), v => (v - m) / sd);
-  for (let j = 0; j < y.length - 3; j++) if (abs(y[j]) > 4 && Math.sign(y[j + 1]) === Math.sign(y[j]) && Math.sign(y[j + 2]) === Math.sign(y[j])) {
+  if (i < 330 || i + 60 > x.length) return [0, 0.5];
+  const n = x.slice(i - 300, i - 30), m = mean(n), sd = std(n) + 1e-30, y = Array.from(x.slice(i - 25, i + 60), v => (v - m) / sd);
+  for (let j = 0; j < 70; j++) {
+    const s = Math.sign(y[j]);
+    if (abs(y[j]) < 5 || y[j + 1] * s < 2.5 || y[j + 2] * s < 2.5) continue;
     let k = j;
-    while (k < y.length && y[k] * y[j] > 0) k++;
-    return [Math.sign(y[j]), Math.min(1, Math.max(0, (absmax(y, j, k) - 4) / 14))];
+    while (k < y.length && y[k] * s > 0) k++;
+    return [s, Math.min(0.42, 0.03 + 1 / absmax(y, j, k) + (j < 13 || j > 45 ? 0.15 : 0))];
   }
-  return [0, 0];
+  return [0, 0.5];
 }
 
-const R = 360 / STEP, D = 90 / STEP, TRIALS = R * D * R;                        // denenen düzlemler; tensörleri saklanmaz (17 MB tutar), her aramada hesaplanır
-const trial = n => [Math.floor(n / (D * R)) * STEP, (Math.floor(n / R) % D + 1) * STEP, n % R * STEP - 180];
-/* rows: [azimut, çıkış açısı, yön, ağırlık, log10 S/P ya da NaN]. Yetersiz veride null */
-export function firstMotion(rows) {
-  rows = rows.filter(r => r[2] && r[3] > 0.05);
-  if (rows.length < MIN_POL) return null;
-  const rays = rows.map(([az, ih, pol, w, sp]) => { const a = az * RAD, i = ih * RAD; return { g: [sin(i) * cos(a), sin(i) * sin(a), cos(i)], v: [cos(i) * cos(a), cos(i) * sin(a), -sin(i)], h: [-sin(a), cos(a)], pol, w, sp }; });
-  const wt = rows.reduce((s, r) => s + r[3], 0), nsp = rows.filter(r => r[4] === r[4]).length, cost = new Float64Array(TRIALS);
-  let low = Infinity;
+/* Denenen düzlemler: 10°'lik ızgara. Kayma açısı −90…90: her çift-kuvvetin iki düzleminden biri bu aralıktadır */
+export const TRIALS = 36 * 9 * 19, trial = n => [Math.floor(n / 171) * 10, (Math.floor(n / 19) % 9 + 1) * 10, n % 19 * 10 - 90];
+export const TENSORS = Float64Array.from({ length: 6 * TRIALS }, ((q, last) => (_, i) => { const n = Math.floor(i / 6); if (n !== last) { last = n; q = tensor6(...trial(n)); } return q[i % 6]; })(null, -1));
+const SOFT = 0.12;                                                              // düğüm düzlemine bu kadar yakın ışında yön belirsizdir (hız modeli ve derinlik hatası)
+
+/* rows: [azimut, çıkış açısı, yön, yanlış okunma olasılığı]; wave: her deneme için dalga biçiminin log olabilirliği (moment.js) ya da null. Yetersiz veride null.
+   Her düzlemin olasılığı, yönlere ve dalgalara uyumundan gelir. Sonuç, öteki olası düzlemlere en yakın olandır; `spread` onlara olasılıkla ağırlıklı uzaklığıdır (°), yani beklenen hata.
+   S/P genlik oranı kullanılmaz: çözümü bilinen depremlerde beklenen değerle ilişkisi yok denecek kadar azdı (0,1), çözümü bozuyordu */
+export function firstMotion(rows, wave = null) {
+  rows = rows.filter(r => r[2]);
+  if (!wave && rows.length < MIN_POL) return null;
+  const rays = rows.map(([az, ih, pol, e]) => { const a = az * RAD, i = ih * RAD, x = sin(i) * cos(a), y = sin(i) * sin(a), z = cos(i); return [x * x, y * y, z * z, 2 * x * y, 2 * x * z, 2 * y * z, pol, e]; });
+  const amp = (r, k) => r[0] * TENSORS[k] + r[1] * TENSORS[k + 1] + r[2] * TENSORS[k + 2] + r[3] * TENSORS[k + 3] + r[4] * TENSORS[k + 4] + r[5] * TENSORS[k + 5];
+  const score = new Float64Array(TRIALS);
+  let top = -Infinity;
   for (let n = 0; n < TRIALS; n++) {
-    const [m0, m1, m2, m3, m4, m5] = tensor6(...trial(n));
-    let e = 0, q = 0;
-    for (const { g, v, h, pol, w, sp } of rays) {
-      const t0 = m0 * g[0] + m3 * g[1] + m4 * g[2], t1 = m3 * g[0] + m1 * g[1] + m5 * g[2], t2 = m4 * g[0] + m5 * g[1] + m2 * g[2], p = g[0] * t0 + g[1] * t1 + g[2] * t2;
-      if (pol * p < 0) e += w * Math.min(1, 0.25 + 1.5 * abs(p));               // düğüm düzlemine yakın hata hoş görülür
-      if (sp === sp) q += Math.min(1, abs(sp - Math.log10((hypot(v[0] * t0 + v[1] * t1 + v[2] * t2, h[0] * t0 + h[1] * t1) * VP3VS3 + 0.05) / (abs(p) + 0.05))));
-    }
-    cost[n] = e / wt + (nsp ? 0.35 * q / nsp : 0);
-    if (cost[n] < low) low = cost[n];
+    let l = Math.log(sin((Math.floor(n / 19) % 9 + 1) * 10 * RAD)) + (wave ? wave[n] : 0);
+    for (const r of rays) l += Math.log(r[7] + (1 - 2 * r[7]) * 0.5 * (1 + Math.tanh(r[6] * amp(r, 6 * n) / SOFT)));
+    score[n] = l;
+    if (l > top) top = l;
   }
-  const ok = [];
-  cost.forEach((c, n) => { if (c <= low + 0.04) ok.push(n); });
-  const sols = ok.sort((a, b) => cost[a] - cost[b]).slice(0, 600).map(trial), sum = [0, 0, 0, 0, 0, 0];
-  for (const q of sols) tensor6(...q).forEach((v, i) => { sum[i] += v; });
-  const [plane1, plane2] = planes(full(sum)), skip = Math.max(1, Math.floor(sols.length / 150)), m = tensor(...plane1);
-  const spread = sqrt(mean(sols.filter((_, i) => i % skip === 0).map(q => kagan(plane1, q) ** 2)));
-  const wrong = rays.reduce((s, { g, pol, w }) => s + (pol * g.reduce((a, x, i) => a + x * (m[i][0] * g[0] + m[i][1] * g[1] + m[i][2] * g[2]), 0) < 0 ? w : 0), 0) / wt;
-  const az = rows.map(r => r[0]).sort((a, b) => a - b), gap = Math.max(...az.map((a, i) => (az[i + 1] ?? az[0] + 360) - a)), n = rows.length;
-  const rank = Math.max(spread <= 25 && wrong <= .15 ? 0 : spread <= 35 && wrong <= .2 ? 1 : spread <= 45 && wrong <= .3 ? 2 : 3, gap <= 110 ? 0 : gap <= 150 ? 1 : gap <= 210 ? 2 : 3, n >= 14 ? 0 : n >= 10 ? 1 : 2);
-  return { plane1, plane2, m, misfit: wrong, spread, quality: "ABCD"[rank], n };
+  const thin = (a, n) => { const k = Math.max(1, Math.floor(a.length / n)); return a.filter((_, i) => i % k === 0); };
+  const list = [...score.keys()].filter(n => score[n] > top - 7).sort((a, b) => score[b] - score[a]), pick = thin(list, 400).map(n => ({ w: Math.exp(score[n] - top), n, b: basis(trial(n)) })), wide = pick.reduce((s, t) => s + t.w, 0);
+  const near = b => pick.reduce((s, t) => s + t.w * Math.min(60, turn(b, t.b)), 0), best = thin(list.slice(0, 240), 48).map(n => { const b = basis(trial(n)); return [near(b), b]; }).sort((a, b) => a[0] - b[0])[0][1], sum = [0, 0, 0, 0, 0, 0];
+  for (const t of pick) if (turn(best, t.b) < 30) for (let i = 0; i < 6; i++) sum[i] += t.w * TENSORS[6 * t.n + i];
+  const [plane1, plane2] = planes(full(sum)), six = tensor6(...plane1), b = basis(plane1), spread = sqrt(pick.reduce((s, t) => s + t.w * turn(b, t.b) ** 2, 0) / wide + 144);            // 12°: hız modeli ve derinlik hatasının bütün ışınlardaki ortak payı
+  const sure = rays.reduce((s, r) => s + 1 - 2 * r[7], 0), wrong = rays.reduce((s, r) => s + (r[6] * six.reduce((p, v, i) => p + v * r[i], 0) < 0 ? 1 - 2 * r[7] : 0), 0) / (sure || 1);
+  return { plane1, plane2, m: full(six), misfit: wrong, spread, quality: "ABCD"[GRADES.filter(g => spread > g).length], n: rows.length };
 }

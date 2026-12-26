@@ -2,13 +2,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Associator } from "../../deprem/web/motor/associate.js";
-import { makeEvent } from "../../deprem/web/motor/engine.js";
+import { REV, makeEvent } from "../../deprem/web/motor/engine.js";
 import { RAD, azimuth, dist } from "../../deprem/web/motor/geo.js";
 import { Learner } from "../../deprem/web/motor/learn.js";
+import { sigma } from "../../deprem/web/motor/locate.js";
+import { ml } from "../../deprem/web/motor/magnitude.js";
 import { Service } from "../../deprem/web/motor/service.js";
 import { Memory } from "../../deprem/web/motor/store.js";
 import { P, SG, lookup } from "../../deprem/web/motor/ttimes.js";
-import { DELAYS, INV, PICKER, PLACES, TABLE, km, motor, near } from "./ortak.mjs";
+import { CALIBRATION, INV, PICKER, PLACES, TABLE, km, motor, near } from "./ortak.mjs";
 
 const T0 = 1797859988, VAN = { lat: 38.9, lon: 43.5 }, AROUND = Object.keys(INV).filter(k => INV[k].vel?.codes.length === 3 && dist(VAN.lat, VAN.lon, INV[k].lat, INV[k].lon) < 260);
 /* İstasyonların modele göre gecikmesi (s). late: tek istasyon; crust: doğuda yavaş, batıda hızlı kabuk */
@@ -24,9 +26,30 @@ const swarm = (n, make) => Array.from({ length: n }, (_, i) => make(VAN.lat + 0.
 const taught = events => { const l = new Learner(TABLE); for (const e of events) l.add(e); return l; };
 const picks = (e, keys, delay = crust) => keys.map((key, id) => ({ id, key, ph: 0, t: arrival(e, key, 0) + delay(key, 0), prob: 0.9, snr: 20, ev: null }));
 
+test("başlangıç kalibrasyonu hemen kullanılır; bilinmeyen yolun okumasına daha geniş pay verilir", () => {
+  const l = new Learner(TABLE, { stations: { "KO.AKDM": { p: [77087, 90, 5, 60050, 0, 5], s: [77087, 150, 5] } } }), at = [VAN.lat, VAN.lon];       // hücre: 38,5–39 K, 43,5–44 D
+  near(l.delay("KO.AKDM", 0, ...at), 0.85, 0.1); near(l.delay("KO.AKDM", 1, ...at), 1.45, 0.1); assert.equal(l.delay("KO.VANB", 0, ...at), 0);
+  assert.ok(l.path("KO.AKDM", 0, ...at)[1] < 0.35 && l.path("KO.AKDM", 0, 37, 29)[1] > 0.95 && l.path("KO.VANB", 0, ...at)[1] === 1);
+  assert.ok(sigma(50, 0, 1) > 1.4 * sigma(50, 0, 0.1));
+});
+
+test("istasyonlar uzaksa derinliği yörenin depremleri, tepede istasyon varsa okumalar belirler", () => {
+  const quakes = Array.from({ length: 40 }, (_, i) => [3870 + i % 9, 4340 + i % 7, 14 + i % 3]).flat(), known = new Learner(TABLE, { quakes }), e = { t0: T0, lat: 38.55, lon: 43.42, depth: 6 }, d = k => dist(e.lat, e.lon, INV[k].lat, INV[k].lon);
+  const solve = (keys, noise) => { const p = keys.flatMap((key, i) => [0, 1].map(ph => ({ id: 2 * i + ph, key, ph, t: arrival(e, key, ph) + noise(i, ph), prob: 0.9, snr: 20, ev: null }))); return [new Learner(TABLE), known].map(l => new Associator(INV, TABLE, l).solve(p, [38.6, 43.3])); };
+  const far = AROUND.filter(k => d(k) > 60).sort((a, b) => d(a) - d(b)).slice(0, 5), [plain, tied] = solve(far, (i, ph) => (i % 2 ? 0.25 : -0.25) * (1 + ph));
+  near(tied.depth, 15, 3, "uzak istasyonlar"); assert.ok(Math.abs(plain.depth - 15) > 4, `bilgisiz ${plain.depth}`);
+  assert.ok(d("KO.VANB") < 8); for (const s of solve(AROUND, () => 0)) near(s.depth, 6, 1.5, "tepede istasyon");
+});
+
+test("derinlik dağılımına yalnız tepesinde istasyon olan ya da moment tensörü çözülen depremler katılır", () => {
+  const count = more => { const l = new Learner(TABLE); l.add(quake(VAN.lat, VAN.lon, () => 0, { zerr: 1, ...more })); return l.quakes.length / 3; };
+  assert.deepEqual([count({ dmin: 6 }), count({ dmin: 30 }), count({ dmin: 14, depth: 20 }), count({ dmin: 6, zerr: 5 })], [1, 0, 1, 0]);
+  assert.deepEqual(["A", "B", "C"].map(quality => count({ dmin: 30, mech: [{ kind: "mt", quality }] })), [1, 1, 0]); assert.equal(count({ dmin: 30, mech: [{ kind: "fm", quality: "A" }] }), 0);
+  assert.equal(count({ dmin: 6, twin: "b" }), 0, "ikizlerin okumaları karışıktır");
+});
+
 test("yinelenen gecikme öğrenilir ve yalnız o bölgenin depremlerinde geçerlidir", () => {
-  const l = new Learner(TABLE, { "KO.AKDM": [0.3, 0.5] }), WEST = [38.6, 42.2], at = [VAN.lat, VAN.lon];
-  near(l.delay("KO.AKDM", 0, ...at), 0.3, 1e-9, "öğrenmeden");
+  const l = new Learner(TABLE, { stations: { "KO.AKDM": { p: [77087, 30, 1] } } }), WEST = [38.6, 42.2], at = [VAN.lat, VAN.lon];
   for (const e of swarm(12, (a, b) => quake(a, b, late(1.2)))) l.add(e);
   for (const e of swarm(12, (a, b) => quake(a + WEST[0] - VAN.lat, b + WEST[1] - VAN.lon, late(-0.6)))) l.add(e);
   near(l.delay("KO.AKDM", 0, ...at), 1.2, 0.2, "Van");
@@ -71,7 +94,7 @@ test("yoğunluk haritası Python motorundakiyle aynıdır", () => {
 });
 
 test("kapanan deprem motora öğretilir; yeniden açılışta kayıtlı depremlerden bir kez daha öğrenilir", () => {
-  const eng = motor(INV, { delays: {}, clock: () => T0 + 1600 }), e = quake(VAN.lat, VAN.lon), members = AROUND.flatMap((key, i) => [0, 1].map(ph => ({ id: 2 * i + ph, key, ph, t: arrival(e, key, ph) + late(0.8)(key), prob: 0.9, snr: 20, ev: null })));
+  const eng = motor(INV, { calibration: {}, clock: () => T0 + 1600 }), e = quake(VAN.lat, VAN.lon), members = AROUND.flatMap((key, i) => [0, 1].map(ph => ({ id: 2 * i + ph, key, ph, t: arrival(e, key, ph) + late(0.8)(key), prob: 0.9, snr: 20, ev: null })));
   const ev = makeEvent(eng.assoc.solve(members, [VAN.lat, VAN.lon], 10), members, 5, T0 + 60);
   Object.assign(ev, { id: "1", shown: "x", checked: T0 + 1600, ml: [2.5, 0.1, 5], first: { delay: 60 } });
   eng.events.push(ev);
@@ -79,10 +102,10 @@ test("kapanan deprem motora öğretilir; yeniden açılışta kayıtlı depremle
   assert.equal(eng.events.length, 0);
   assert.ok(eng.learned.delay("KO.AKDM", 0, VAN.lat, VAN.lon) > 0.15, "kapanan depremden öğrendi");
 
-  const store = new Memory(), full = e => ({ ...e, npick: 40, place: { name: "Van", near: "" }, first: { delay: 60 }, mech: [], ml: { value: 2.5, err: 0.1, n: 5 } });
+  const store = new Memory(), full = e => ({ ...e, rev: REV, npick: 40, place: { name: "Van", near: "" }, first: { delay: 60 }, mech: [], ml: { value: 2.5, err: 0.1, n: 5 } });
   swarm(50, (a, b, i) => store.save(full({ ...quake(a, b), id: `g${i}`, t0: T0 - 86400 + 60 * i, stations: quake(a, b, late(0.8)).stations.map(r => ({ ...r, p: r.p - 86400 + 60 * i, s: r.s - 86400 + 60 * i })) })));
   store.save(full({ ...quake(VAN.lat, VAN.lon, () => 9), id: "süren", t0: T0 - 300 }));            // henüz kapanmadı: kapanınca öğretilecek
-  const s = new Service({ inv: INV, delays: {}, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => T0 }), told = [], add = s.engine.learned.add.bind(s.engine.learned);
+  const s = new Service({ inv: INV, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => T0 }), told = [], add = s.engine.learned.add.bind(s.engine.learned);
   s.engine.learned.add = e => { told.push(e.id); return add(e); };
   let turns = 0;
   while (s.recall()) turns++;
@@ -96,10 +119,48 @@ test("kapanan deprem motora öğretilir; yeniden açılışta kayıtlı depremle
 test("iki istasyonun P ve S'si açıksa zayıf bir üçüncüyle deprem sayılır (24.12.2026 Muradiye M1,7 ve M1,8)", () => {
   for (const seen of [[["CLDR", 0, 5.4, 0.92, 67], ["CLDR", 1, 9.7, 0.85, 0], ["VANB", 0, 11.3, 0.41, 3], ["AGRB", 0, 16.4, 0.85, 22], ["AGRB", 1, 28.9, 0.75, 0]],
     [["CLDR", 0, 3, 0.98, 43], ["CLDR", 1, 7.4, 0.87, 0], ["AKDM", 0, 14.7, 0.38, 5], ["AGRB", 0, 14.7, 0.96, 22], ["AGRB", 1, 26.6, 0.73, 0]]]) {
-    const picks = seen.map(([k, ph, t, prob, snr], id) => ({ id, key: `KO.${k}`, ph, t: T0 + t, prob, snr, ev: null })), keys = new Set(picks.map(p => p.key)), a = new Associator(INV, TABLE, new Learner(TABLE, DELAYS)), run = () => a.run(picks, k => keys.has(k));
+    const picks = seen.map(([k, ph, t, prob, snr], id) => ({ id, key: `KO.${k}`, ph, t: T0 + t, prob, snr, ev: null })), keys = new Set(picks.map(p => p.key)), a = new Associator(INV, TABLE, new Learner(TABLE, CALIBRATION)), run = () => a.run(picks, k => keys.has(k));
     const [[s]] = run();
     assert.ok(dist(s.lat, s.lon, 38.97, 43.69) < 25);
     for (const p of picks) p.prob = Math.min(p.prob, 0.55);                     // açık değilse rastlantı olabilir
     assert.equal(run().length, 0);
   }
+});
+
+test("saklanan deprem bugünkü model ve istasyon düzeltmeleriyle yeniden çözülür; kimliği ve nitelikli moment tensörü aynı kalır", () => {
+  const eng = motor(INV, { calibration: { stations: { "KO.AKDM": { ml: 0.4 } } }, clock: () => T0 + 1600 }), e = quake(VAN.lat, VAN.lon), members = AROUND.flatMap((key, i) => [0, 1].map(ph => ({ id: 2 * i + ph, key, ph, t: arrival(e, key, ph), prob: 0.9, snr: 20, ev: null })));
+  const ev = makeEvent(eng.assoc.solve(members, [VAN.lat, VAN.lon]), members, 5, T0 + 60), first = { delay: 60 };
+  Object.assign(ev, { id: "1", ml: [2.5, 0.1, 5], first });
+  const past = { ...eng.view(ev, "kesin"), rev: undefined, depth: 25, lat: VAN.lat + 0.1, mech: [{ kind: "mt", quality: "B", curve: [[2, 50], [10, 60], [20, 50]] }, { kind: "fm", quality: "B" }] };
+  for (const r of past.stations) r.ml = 2.5 + 1.11 * Math.log10(Math.hypot(r.d, 25) / 100) + 0.00189 * (Math.hypot(r.d, 25) - 100) - ml(1, Math.hypot(r.d, e.depth)) + 3;             // eski azalımla yazılmış, gerçekte 2,5
+  const now = eng.revise(past);
+  near(now.depth, e.depth, 2); assert.ok(km(now, VAN.lat, VAN.lon) < 2); assert.deepEqual([now.id, now.first, now.mech, now.status], ["1", first, past.mech.slice(0, 1), "kesin"]);                      // eski yöntemin ilk hareket çözümü kalkar
+  near(now.stations.find(r => r.key === "KO.AKDM").ml, 2.9, 0.05); near(now.stations.find(r => r.key !== "KO.AKDM").ml, 2.5, 0.05); near(now.mag, 2.6, 0.11);
+  assert.equal(now.rev, REV); assert.equal(eng.view(ev).rev, REV);
+  assert.equal(eng.revise({ ...past, magtype: "Mw", mag: 4.1 }).mag, 4.1); assert.deepEqual(eng.revise({ ...past, twin: "2" }), { ...past, twin: "2", rev: REV });
+});
+/* eng'in çözdüğü, kaydedilmiş tam bir deprem */
+const full = (eng, id, t0, more) => { const e = quake(VAN.lat, VAN.lon), members = AROUND.flatMap((key, i) => [0, 1].map(ph => ({ id: 2 * i + ph, key, ph, t: arrival(e, key, ph) + t0 - T0, prob: 0.9, snr: 20, ev: null }))), ev = makeEvent(eng.assoc.solve(members, [VAN.lat, VAN.lon]), members, 5, t0 + 60); Object.assign(ev, { id, ml: [2.5, 0.1, 5], first: { delay: 60 } }); return { ...eng.view(ev, "kesin"), ...more }; };
+
+test("eski çözümler açılışta birer birer yenilenir, kaydedilir ve öğretilir; bozuk kayıt ötekileri durdurmaz", () => {
+  const store = new Memory(), eng = motor(INV, { calibration: {}, clock: () => T0 }), sent = [];
+  store.save(full(eng, "eski", T0 - 9000, { rev: undefined, depth: 30 })); store.save({ ...full(eng, "bozuk", T0 - 8000, { rev: undefined }), stations: null }); store.save(full(eng, "yeni", T0 - 7000, { depth: 31 }));
+  const s = new Service({ inv: INV, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => T0, warn: () => {}, send: m => sent.push(m) }), told = [], add = s.engine.learned.add.bind(s.engine.learned);
+  s.engine.learned.add = e => { told.push(e.id); add(e); };
+  let turns = 0;
+  while (s.recall()) turns++;
+  assert.deepEqual([told, turns], [["eski", "yeni"], 3]);
+  near(store.get("eski").depth, quake(VAN.lat, VAN.lon).depth, 2); assert.equal(store.get("yeni").depth, 31);                                    // bugünkü sürümle çözülmüşe dokunulmaz
+  assert.deepEqual(sent.map(m => [m.type, m.event.id]), [["event", "eski"]]);
+});
+
+test("açılışta yeniden çözülen depremin raporu da yenilenir, yeni hak edeninki hazırlanır; oluş zamanı kayan deprem aradakini atlatmaz", async () => {
+  const store = new Memory(), eng = motor(INV, { calibration: {}, clock: () => T0 }), old = { rev: undefined }, printed = [], FM = { kind: "fm", quality: "B", style: "Ters", planes: [[0, 45, 90], [180, 45, 90]] }, MT = { ...FM, kind: "mt", curve: [[5, 50], [10, 60], [15, 50]] };
+  store.save({ ...full(eng, "a", T0 - 9000, old), t0: T0 - 9001.5, mag: 3.4, mech: [FM] }); store.saveReport("a", { name: "eski.pdf", data: Uint8Array.of(9) }, T0 - 4000);
+  store.save({ ...full(eng, "b", T0 - 9000.6, old), t0: T0 - 9000.6 });
+  const c = { ...full(eng, "c", T0 - 8000, old), mag: 2.9, mech: [MT] }; for (const r of c.stations) r.ml = 3.4; store.save(c);
+  const s = new Service({ inv: INV, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => T0, warn: assert.fail, format: T0 - 5000, print: async e => { printed.push(e.id); return { name: e.id, data: Uint8Array.of(1) }; } });
+  while (s.recall());
+  for (let i = 0; i < 4; i++) await s.prints();
+  assert.deepEqual(["a", "b", "c"].map(id => store.get(id).rev), [REV, REV, REV]); assert.deepEqual(printed, ["c"]); assert.equal(store.report("a"), null); assert.ok(store.report("c"));
 });
