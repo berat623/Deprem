@@ -80,7 +80,9 @@ export class Service {
       this.past = e.t0;
       try {
         if (e.rev !== REV) {
-          e = this.engine.revise(e); this.store.save(e);
+          const now = this.engine.revise(e);
+          if (!now) { this.publish("cancel", { id: e.id }); continue; }
+          this.store.save(e = now);
           if (e.t0 > this.past) this.moved.add(e.id);                           // oluş zamanı ileri kaydı: bir daha karşılaşılınca atlanır
           if (this.done.has(e.id)) this.due.set(e.id, { t: 0, near: true });
           else if (this.print && e.t0 > this.born - 7 * 86400) if (reported(e)) this.due.set(e.id, { t: 0 }); else this.due.delete(e.id);

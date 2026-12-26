@@ -7,7 +7,7 @@ import { P, SG, XMAX, at, interp, lookup, row } from "./ttimes.js";
 
 /* Orta derinlikte (45 km'den derin) deprem üreten kuşaklar: Helen yayı, Kıbrıs yayı/Antalya, Vrancea */
 const DEEP = [[34, 38, 22.5, 30], [34.4, 37.6, 29.5, 33.5], [45, 46.5, 26, 27.6]], SHALLOW = 45, GRID = [31.5, 45.5, 20, 50];
-export const QMIN = 1.3, SNR3 = 6, VAGUE = 100, FAR = [900, 350];                            // inandırıcılık eşiği; az pikli olayda en güçlü üçüncü P'nin sinyal/gürültü alt sınırı; sekizden az pikli olayda konum belirsizliğinin üst sınırı (km; gerçek depremlerin ilk çözümünde 4–36); bir P, S pikinin bağlanabileceği en büyük uzaklık (km)
+export const QMIN = 1.3, SNR3 = 6, VAGUE = 100, FAR = [900, 350];                            // inandırıcılık eşiği; az pikli olayda en güçlü üçüncü P'nin sinyal/gürültü alt sınırı; on ikiden az pikli olayda konum belirsizliğinin üst sınırı (km; gerçek depremlerin ilk çözümünde 4–36); bir P, S pikinin bağlanabileceği en büyük uzaklık (km)
 const WIDE = 2.2 + 0.006 * FAR[0], CELL = WIDE / 2, REACH = 135 + 2 * WIDE, R = 6371;                        // s; aramada pikler arası en büyük oluş zamanı farkı, eleme dilimi, aynı depremin pikleri arasındaki en büyük süre
 
 const deepZone = (lat, lon) => DEEP.some(([a, b, c, d]) => a <= lat && lat <= b && c <= lon && lon <= d);
@@ -145,7 +145,7 @@ export class Associator {
 
   /* Çözüm yayımlanabilecek kadar inandırıcı mı? → kalite puanı ya da 0 */
   check(s, members, alive) {
-    if (!this.enough(members) || s.rms > 1.4 || s.dmin >= 80 && keysOf(members).size < 4 || members.length < 8 && s.smaj > VAGUE) return 0;
+    if (!this.enough(members) || s.rms > 1.4 || s.dmin >= 80 && keysOf(members).size < 4 || members.length < 12 && s.smaj > VAGUE) return 0;
     const q = this.quality(s, members, alive);
     return q >= QMIN && !this.isTeleseism(s, members) ? q : 0;
   }

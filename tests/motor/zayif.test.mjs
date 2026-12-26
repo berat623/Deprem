@@ -114,6 +114,7 @@ test("uzaktaki bozuk istasyon küçük depremi M5 yapmaz: yakındakilerin görme
   near(magnitude([...kea, ...noise]), 1.1, 0.15);                                                                                      // Kea M1,1: beş uzak istasyonun gürültüsü birbirini doğrulamış, listede M2,8 yazmıştı
   near(magnitude([[30, null, 0.7], [36, null, 1], [40, null, 0.7], [45, null, 1], [60, null, 1.2], [67, null, 1.2], [105, 1.9], [242, 2.6], [250, 2.5], [260, 2.4]]), 0.9, 0.2);         // Ayvacık M1: uzaktakiler, daha yakındaki gürültüyü destekleyemez
   near(magnitude([[230, 2.5], [260, 2.45], [300, null, 2.9]]), 2.48, 0.05);                                                             // yakınında istasyon olmayan gerçek deprem
+  near(magnitude([[60, null, 2.9], [80, null, 3], [200, 2.3], [210, 2.25], [230, 2.35]]), 2.3, 0.05);                                   // yakındaki gürültülü istasyonların gevşek sınırı bu ölçümü yalanlamaz
 });
 
 test("uzaktaki çok sayıda istasyon büyüklüğü aşağı çekmez: en yakın on ikisi sayılır (Muradiye, Kandilli 3,3)", () => {

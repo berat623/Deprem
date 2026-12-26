@@ -17,7 +17,7 @@ import { Store, inflate } from "./kayit.js";
 import { FORMAT, filename, report, unzip } from "./rapor.js";
 
 const BEAT = 10000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı
-const SITE = "https://berat623.github.io/Deprem/", PAST = "https://raw.githubusercontent.com/berat623/Deprem/veri/";
+const SITE = "https://berat623.github.io/Deprem/";
 const HEADERS = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" };
 const AGENT = { "User-Agent": "seismic-monitor/1.0" };
 
@@ -44,7 +44,6 @@ async function* get(url, body) {
 export class Motor extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.past = [];
     ctx.blockConcurrencyWhile(async () => {
       await this.wake();
       const json = async f => JSON.parse(await inflate(f)), [inv, towns, known] = await Promise.all([stations, places, calibration].map(json));
@@ -55,7 +54,6 @@ export class Motor extends DurableObject {
       this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
         store: this.store, open, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
       this.service.start();
-      this.history();
     });
   }
   /* Günlük yazma sınırı dolduysa uyanma kurulamaz: motor durmasın, dakikada bir gelen nabızda (scheduled) yeniden denensin */
@@ -65,21 +63,10 @@ export class Motor extends DurableObject {
     for (const ws of this.ctx.getWebSockets()) try { ws.send(text); } catch { /* sayfa kapanıyor */ }
   }
 
-  /* Bu motordan önce sitede yayımlanmış depremler de listede kalsın: her vuruşta birkaçı alınır (istek başına 50 bağlantı sınırı) */
-  async history() {
-    try { this.past = (await (await fetch(PAST + "ozet.json", { headers: AGENT })).json()).events.filter(e => !this.store.known(e.t0, e.lat, e.lon)); } catch (e) { console.warn(`geçmiş alınamadı: ${e.message}`); }
-  }
-  async adopt(e) {
-    const file = async kind => { const r = await fetch(`${PAST}${kind}/${e.id}-${Math.round(e.updated * 10)}.json`, { headers: AGENT }); return r.ok ? r.json() : (await r.body?.cancel(), null); };
-    const full = await file("deprem"), waves = full && await file("dalga");
-    if (full && !this.store.known(e.t0, e.lat, e.lon)) this.store.save(full);
-    if (waves?.length) await this.store.saveWaves(e.id, waves);
-  }
   async alarm() {
     await this.wake();
     this.store.flush();
     await pulse(this.env).catch(e => console.warn(`nabız: ${e.message}`));
-    for (const e of this.past.splice(0, 4)) try { await this.adopt(e); } catch (err) { console.warn(`geçmişteki deprem alınamadı: ${err.message}`); }
   }
 
   async fetch(req) {

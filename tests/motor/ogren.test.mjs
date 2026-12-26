@@ -6,7 +6,6 @@ import { REV, makeEvent } from "../../deprem/web/motor/engine.js";
 import { RAD, azimuth, dist } from "../../deprem/web/motor/geo.js";
 import { Learner } from "../../deprem/web/motor/learn.js";
 import { sigma } from "../../deprem/web/motor/locate.js";
-import { ml } from "../../deprem/web/motor/magnitude.js";
 import { Service } from "../../deprem/web/motor/service.js";
 import { Memory } from "../../deprem/web/motor/store.js";
 import { P, SG, lookup } from "../../deprem/web/motor/ttimes.js";
@@ -127,24 +126,24 @@ test("iki istasyonun P ve S'si açıksa zayıf bir üçüncüyle deprem sayılı
   }
 });
 
-test("saklanan deprem bugünkü model ve istasyon düzeltmeleriyle yeniden çözülür; kimliği ve nitelikli moment tensörü aynı kalır", () => {
+test("saklanan deprem bugünkü modelle yeniden çözülür; kimliği, ölçümleri ve nitelikli moment tensörü aynı kalır", () => {
   const eng = motor(INV, { calibration: { stations: { "KO.AKDM": { ml: 0.4 } } }, clock: () => T0 + 1600 }), e = quake(VAN.lat, VAN.lon), members = AROUND.flatMap((key, i) => [0, 1].map(ph => ({ id: 2 * i + ph, key, ph, t: arrival(e, key, ph), prob: 0.9, snr: 20, ev: null })));
   const ev = makeEvent(eng.assoc.solve(members, [VAN.lat, VAN.lon]), members, 5, T0 + 60), first = { delay: 60 };
   Object.assign(ev, { id: "1", ml: [2.5, 0.1, 5], first });
   const past = { ...eng.view(ev, "kesin"), rev: undefined, depth: 25, lat: VAN.lat + 0.1, mech: [{ kind: "mt", quality: "B", curve: [[2, 50], [10, 60], [20, 50]] }, { kind: "fm", quality: "B" }] };
-  for (const r of past.stations) r.ml = 2.5 + 1.11 * Math.log10(Math.hypot(r.d, 25) / 100) + 0.00189 * (Math.hypot(r.d, 25) - 100) - ml(1, Math.hypot(r.d, e.depth)) + 3;             // eski azalımla yazılmış, gerçekte 2,5
+  for (const r of past.stations) r.ml = 2.7;
   const now = eng.revise(past);
   near(now.depth, e.depth, 2); assert.ok(km(now, VAN.lat, VAN.lon) < 2); assert.deepEqual([now.id, now.first, now.mech, now.status], ["1", first, past.mech.slice(0, 1), "kesin"]);                      // eski yöntemin ilk hareket çözümü kalkar
-  near(now.stations.find(r => r.key === "KO.AKDM").ml, 2.9, 0.05); near(now.stations.find(r => r.key !== "KO.AKDM").ml, 2.5, 0.05); near(now.mag, 2.6, 0.11);
+  assert.ok(now.stations.every(r => r.ml === 2.7)); assert.deepEqual([now.mag, now.ml], [2.5, past.ml]);
   assert.equal(now.rev, REV); assert.equal(eng.view(ev).rev, REV);
   assert.equal(eng.revise({ ...past, magtype: "Mw", mag: 4.1 }).mag, 4.1); assert.deepEqual(eng.revise({ ...past, twin: "2" }), { ...past, twin: "2", rev: REV });
 });
-test("uzaktaki gürültüden büyük görünmüş saklı deprem küçülür: yakınındaki okuyan istasyonlar ölçememişse o büyüklükte olamaz", () => {
-  const eng = motor(INV, { calibration: {}, clock: () => T0 + 1600 }), past = full(eng, "1", T0, { mag: 2.6, ml: { value: 2.6, err: 0, n: 1 }, rev: 1 }), far = { key: "KO.AYDB", d: 1290, ml: 2.6 }, last = (mag, more = {}) => ({ ...past, ...more, stations: [...past.stations, far], history: [{ mag, type: "ML" }] });
-  const m = eng.revise(last(2.6)).mag; assert.ok(m > 0.4 && m < 1.3, `${m}`);
-  assert.equal(eng.revise(last(1.2)).mag, 1.2);                                 // son yayımlanan, gerçek sınırlardan hesaplanmıştı: durur
-  const mute = mag => eng.revise({ ...past, mag, ml: { value: mag, err: 0.3, n: 5 }, history: [{ mag, type: "ML" }] }).mag; assert.deepEqual([mute(0.1), mute(1.9)], [0.1, 1.9], "hiç ölçüm saklanmamışsa yayımlanan büyüklük gerçek sınırlardandır");
-  const near = past.stations.map(r => ({ ...r, ml: 2.2 })); assert.ok(Math.abs(eng.revise({ ...past, stations: near }).mag - 2.2) < 0.11, "bugünkü biçimle saklanmış ölçüm yeniden düzeltilmez");
+test("yeniden çözülen depremin büyüklüğü olduğu gibi kalır; P'den kestirim ölçüm gibi saklanmışsa son yayımlanan alınır", () => {
+  const eng = motor(INV, { calibration: {}, clock: () => T0 + 1600 }), past = full(eng, "1", T0, { mag: 2.9, magtype: "ML", ml: { value: 2.95, err: 0.2, n: 4 } }), got = (more, ...history) => { const { mag, magtype, ml } = eng.revise({ ...past, ...more, history }); return [mag, magtype, ml.value]; };
+  assert.deepEqual(got({}), [2.9, "ML", 2.95]);                                 // yuvarlanmış değer bir daha yuvarlanmaz
+  assert.deepEqual(got({}, { mag: 2.3, type: "ML" }), [2.9, "ML", 2.95]);       // bozuk bir istasyonun aşağı çektiği ara değer geri gelmez (22.12.2026 Dmanisi)
+  assert.deepEqual(got({}, { mag: 3, type: "MLp" }, { mag: 1.21, type: "ML" }), [1.2, "ML", 1.21]);
+  assert.deepEqual(got({ mag: 4.8, magtype: "Mw", ml: { value: 5.9, err: 0.1, n: 12 } }, { mag: 5.9, type: "ML" }, { mag: 4.8, type: "Mw" }), [4.8, "Mw", 5.9]);
 });
 /* eng'in çözdüğü, kaydedilmiş tam bir deprem */
 const full = (eng, id, t0, more) => { const e = quake(VAN.lat, VAN.lon), members = AROUND.flatMap((key, i) => [0, 1].map(ph => ({ id: 2 * i + ph, key, ph, t: arrival(e, key, ph) + t0 - T0, prob: 0.9, snr: 20, ev: null }))), ev = makeEvent(eng.assoc.solve(members, [VAN.lat, VAN.lon]), members, 5, t0 + 60); Object.assign(ev, { id, ml: [2.5, 0.1, 5], first: { delay: 60 } }); return { ...eng.view(ev, "kesin"), ...more }; };
@@ -161,12 +160,23 @@ test("eski çözümler açılışta birer birer yenilenir, kaydedilir ve öğret
   assert.deepEqual(sent.map(m => [m.type, m.event.id]), [["event", "eski"]]);
 });
 
+test("yeri belirlenemeyen deprem yayımlanmaz, eskiden yayımlanmışsa açılışta geri çekilir: bütün istasyonları bir yanda (22.12.2026, Shabla M2,8, ±425 km)", () => {
+  const store = new Memory(), sent = [], t0 = T0 - 9000, read = [["CTYL", 38.38, .91, 65.04, .38], ["KLYT", 37.53, .75], ["BGKT", 37.75, .55], ["SLVT", 36.43, .89, 64.61, .83], ["KAVV", 39, .75], ["ISK", 41.53, .4]];
+  const stations = read.map(([k, p, pprob, s, sprob]) => { const { lat, lon } = INV[`KO.${k}`]; return { key: `KO.${k}`, lat, lon, d: dist(43.46, 29.01, lat, lon), p: t0 + p, pprob, ...s && { s: t0 + s, sprob } }; });
+  store.save({ ...full(motor(INV, { calibration: {}, clock: () => T0 }), "sahte", t0, { rev: undefined }), lat: 43.46, lon: 29.01, stations });
+  const s = new Service({ inv: INV, places: PLACES, picker: PICKER, table: TABLE, calibration: CALIBRATION, store, clock: () => T0, warn: assert.fail, send: m => sent.push(m) });
+  const read8 = stations.flatMap((r, i) => [["p", 0], ["s", 1]].filter(([c]) => r[c]).map(([c, ph]) => ({ id: 2 * i + ph, key: r.key, ph, t: r[c], prob: r[c + "prob"], snr: 20, ev: null }))), a = s.engine.assoc; assert.equal(a.check(a.solve(read8, [43.46, 29.01]), read8, k => stations.some(r => r.key === k)), 0);
+  while (s.recall());
+  assert.ok(!store.get("sahte")); assert.deepEqual(sent, [{ type: "cancel", id: "sahte" }]);
+});
+
 test("açılışta yeniden çözülen depremin raporu da yenilenir, yeni hak edeninki hazırlanır; oluş zamanı kayan deprem aradakini atlatmaz", async () => {
   const store = new Memory(), eng = motor(INV, { calibration: {}, clock: () => T0 }), old = { rev: undefined }, printed = [], FM = { kind: "fm", quality: "B", style: "Ters", planes: [[0, 45, 90], [180, 45, 90]] }, MT = { ...FM, kind: "mt", curve: [[5, 50], [10, 60], [15, 50]] };
   store.save({ ...full(eng, "a", T0 - 9000, old), t0: T0 - 9001.5, mag: 3.4, mech: [FM] }); store.saveReport("a", { name: "eski.pdf", data: Uint8Array.of(9) }, T0 - 4000);
   store.save({ ...full(eng, "b", T0 - 9000.6, old), t0: T0 - 9000.6 });
-  const c = { ...full(eng, "c", T0 - 8000, old), mag: 2.9, mech: [MT] }; for (const r of c.stations) r.ml = 3.4; store.save(c);
-  const s = new Service({ inv: INV, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => T0, warn: assert.fail, format: T0 - 5000, print: async e => { printed.push(e.id); return { name: e.id, data: Uint8Array.of(1) }; } });
+  store.save({ ...full(eng, "c", T0 - 8000, old), mag: 3.2 });
+  const s = new Service({ inv: INV, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => T0, warn: assert.fail, format: T0 - 5000, print: async e => { printed.push(e.id); return { name: e.id, data: Uint8Array.of(1) }; } }), solve = s.engine.revise.bind(s.engine);
+  s.engine.revise = e => ({ ...solve(e), ...e.id === "c" && { mech: [MT] } });  // yeniden çözümde fay düzlemi de bulunuyor
   while (s.recall());
   for (let i = 0; i < 4; i++) await s.prints();
   assert.deepEqual(["a", "b", "c"].map(id => store.get(id).rev), [REV, REV, REV]); assert.deepEqual(printed, ["c"]); assert.equal(store.report("a"), null); assert.ok(store.report("c"));

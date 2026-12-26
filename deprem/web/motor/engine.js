@@ -1,7 +1,7 @@
 /* Canlı çözüm motoru: dalga kayıtları → P/S pikleri → deprem → konum, büyüklük, şiddet, fay düzlemi. Python sürümü ve ayrıntılı açıklaması: deprem/engine.py
    Tek iş parçacığında çalışır: `step` kısa bir iş dilimi yapar, sırada iş kaldıysa true döner. Python'dan farkı: yapay zekâ seçici her pencerede değil,
    ön tetikleyicinin (gate.js) uyandığı, bilinen bir depremin dalgasının beklendiği ya da şüphe doğan yerlerde çalışır. Zamanlar epoch saniyesidir. */
-import { Associator, FAR, QMIN, SNR3, keysOf } from "./associate.js";
+import { Associator, FAR, QMIN, SNR3, VAGUE, keysOf } from "./associate.js";
 import { absmax, butter, mean, sosfilt } from "./dsp.js";
 import { Gate } from "./gate.js";
 import { RAD, azimuth, dist } from "./geo.js";
@@ -18,7 +18,7 @@ import { Waves } from "./waves.js";
 
 /* region: yayımlanan bölge (enlem, boylam sınırları); lag: arşivlerin olağan gecikmesi (s) */
 export const config = { region: [33.5, 43.5, 23.5, 46.5], lag: 300 };
-export const REV = 2;                                                           // hız modeli, istasyon düzeltmeleri ve büyüklük formülünün sürümü: değişince saklı depremler açılışta yeniden çözülür (revise)
+export const REV = 3;                                                           // hız modeli, istasyon düzeltmeleri ve büyüklük formülünün sürümü: değişince saklı depremler açılışta yeniden çözülür (revise)
 const SPAN = 30.01, WORK = 4, QUEUE = 2000;                                     // seçici penceresi (s); bir adımda en çok pencere; bekleyen çağrı sınırı (açılışta arşivin 10 dakikası birden gelir)
 const AHEAD = 60;                                                               // s; bilgisayarın saati de biraz yanlış olabilir
 const POOL = 1800, ACTIVE = 1500, YOUNG = 180;                                  // s; pikler bu kadar saklanır; deprem bu kadar güncellenir; bu yaştan sonra seyrek baştan ilişkilendirilir
@@ -619,23 +619,20 @@ export class Engine {
     return out;
   }
 
-  /* Saklanan depremi (view) bugünkü model ve istasyon düzeltmeleriyle yeniden yerine koyar, büyüklüğünü ve ilk hareketlerden fay düzlemini yeniden hesaplar. Okumalar ve nitelikli moment tensörü aynı kalır.
-     İlk biçimdeki (rev yok) büyüklükler azalım 0,00189 iken ve istasyon düzeltmesi yokken ölçülmüştü. Okuduğu hâlde ölçememiş istasyonun sınırı saklanmamıştır, tipik gürültününki konur.
-     shortcut: azalım ya da istasyon düzeltmesi bir daha değişirse buradaki dönüşüm de değişmeli */
+  /* Saklanan depremi (view) bugünkü modelle yeniden yerine koyar, ilk hareketlerden fay düzlemini yeniden hesaplar. Okumalar, ölçülen büyüklükler ve nitelikli moment tensörü aynı kalır. → null: yeri belirlenemiyor
+     shortcut: azalım ya da istasyonların büyüklük düzeltmesi değişirse eski ölçümler buraya eklenecek bir dönüşüm ister (öncekinin dönüşümü 5b2d407'de) */
   revise(e) {
     const rows = e.stations.filter(r => this.assoc.idx.has(r.key)), picks = rows.flatMap(r => [0, 1].filter(ph => r["ps"[ph]]).map(ph => ({ key: r.key, ph, t: r["ps"[ph]], prob: r["ps"[ph] + "prob"] ?? 0.5, snr: 0 })));
     if (keysOf(picks).size < 3 || e.twin) return { ...e, rev: REV };
     const tensors = e.mech.filter(m => m.kind === "mt" && (m.quality < "C" || (e.ml?.value ?? 0) >= 4.5)), sol = this.assoc.solve(picks, [e.lat, e.lon], null, tensors.find(m => m.quality < "C")), ev = { ...makeEvent(sol, picks, 0, e.born), id: e.id, first: e.first, history: e.history, early: e.magtype === "MLp" };
-    for (const r of rows) {
-      const i = this.assoc.idx.get(r.key), d = this.assoc.gap(sol, i), town = !this.assoc.sensitive[i], [fix, err] = magnitude.site(this.sites[r.key]?.ml, town), far = Math.hypot(d, sol.depth), old = Math.hypot(r.d, e.depth);
-      ev.sta.set(r.key, { ...r, d, stage: "S", town, err: Math.hypot(err, 0.0008 * far), ml: r.ml == null ? null : r.ml + magnitude.ml(1, far) - magnitude.ml(1, old) + (e.rev ? 0 : fix + 0.00081 * (old - 100)), ...r.ml == null && !this.inv[r.key].timing && { cap: magnitude.quiet(far) } });
-    }
-    const { ml, heard } = magnitude.overall([...ev.sta.values()]), last = e.history?.at(-1)?.mag ?? e.mag;
-    ev.ml = ml && (heard || rows.some(r => r.ml != null) && last - ml[0] > 0.6) ? ml : [last, e.ml?.err ?? e.magerr, e.ml?.n ?? e.nmag];                // son yayımlanan, gürültüden değil gerçek sınırlardan hesaplanmışsa daha doğrudur
+    if (picks.length < 12 && sol.smaj > VAGUE) return null;
+    for (const r of rows) ev.sta.set(r.key, { ...r, d: this.assoc.gap(sol, this.assoc.idx.get(r.key)), ml: r.ml ?? null });
+    const ml = e.ml ?? { value: e.mag, err: e.magerr, n: e.nmag }, last = e.history?.at(-1)?.mag, guess = e.magtype !== "Mw" && ml.value - last > 1;           // P'den kestirimler bir ara ölçüm gibi saklanmıştı
+    ev.ml = [guess ? last : ml.value, ml.err, ml.n];
     ev.fm = this.focal(rows.filter(r => r.p && r.pol).map(r => { const i = this.assoc.idx.get(r.key), d = this.assoc.gap(sol, i); return [azimuth(sol.lat, sol.lon, r.lat, r.lon), takeoff(this.tab, d, sol.depth, P), r.pol, 0.2, d]; }));            // eski okumaların güveni saklanmamış
     const out = this.view(ev, e.status);
     out.mech.unshift(...tensors);
-    if (e.magtype === "Mw") for (const k of ["mag", "magtype", "magerr", "nmag"]) out[k] = e[k];
+    if (!guess) for (const k of ["mag", "magtype", "magerr", "nmag", "ml"]) out[k] = e[k];
     return { ...out, intensity: this.shaking(sol, out.mag) };
   }
 
