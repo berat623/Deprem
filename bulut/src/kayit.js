@@ -1,40 +1,59 @@
-/* Depremlerin kalıcı kaydı: Durable Object'in SQLite'ı. Arayüzü bellektekiyle aynıdır (deprem/web/motor/store.js); dalga çizimleri sıkıştırılmış saklanır */
-import { dist } from "../../deprem/web/motor/geo.js";
-import { brief, newest } from "../../deprem/web/motor/store.js";
+/* Depremlerin kalıcı kaydı: Durable Object'in SQLite'ı. Arayüzü bellektekiyle aynıdır (deprem/web/motor/store.js); dalga çizimleri sıkıştırılmış saklanır.
+   Ücretsiz planda günde 100 bin satır yazılabilir (dizinin her kaydı da bir satır), 5 milyon satır okunabilir, 1 GB yer vardır */
+import { brief, newest, same } from "../../deprem/web/motor/store.js";
 
 const pipe = (data, through) => new Response(new Response(data).body.pipeThrough(through));
 export const inflate = data => pipe(data, new DecompressionStream("gzip")).text();
+const write = (table, ...columns) => `INSERT INTO ${table} VALUES(${columns.map(() => "?")}) ON CONFLICT(id) DO UPDATE SET ${columns.slice(1).map(c => `${c} = excluded.${c}`)}`;
+const EVENT = write("event", "id", "t0", "lat", "lon", "mag", "npick", "brief", "full"), WAVE = write("wave", "id", "data"), REPORT = write("report", "id", "at", "name", "data"), ATTEMPT = write("attempt", "id", "at");
 
 export class Store {
   /* sync: yazılanın diske ulaşmasını bekler */
-  constructor(sql, now = Date.now() / 1000, sync = null) {
-    Object.assign(this, { sql, sync, list: new Map(), from: now - 31 * 86400 });
+  constructor(sql, { clock = () => Date.now() / 1000, sync = null, warn = console.warn } = {}) {
+    const now = clock();
+    Object.assign(this, { sql, clock, sync, warn, list: new Map(), from: now - 38 * 86400, fresh: new Map(), swept: now, failed: 0, used: { since: Math.round(now), written: 0, read: 0 } });
     sql.exec(`CREATE TABLE IF NOT EXISTS event(id TEXT PRIMARY KEY, t0 REAL, lat REAL, lon REAL, mag REAL, npick INT, brief TEXT, full TEXT);
       CREATE INDEX IF NOT EXISTS event_t0 ON event(t0);
       CREATE TABLE IF NOT EXISTS wave(id TEXT PRIMARY KEY, data BLOB);
       CREATE TABLE IF NOT EXISTS report(id TEXT PRIMARY KEY, at REAL, name TEXT, data BLOB);
       CREATE TABLE IF NOT EXISTS attempt(id TEXT PRIMARY KEY, at REAL);`);
-    for (const { full } of this.run("SELECT full FROM event WHERE brief LIKE '%\"front\"%'")) this.save(JSON.parse(full));                        // önceki sürümün geniş özetleri
+    /* Son 38 günün özetleri bellekte de durur (bir haftalık raporun 30 gün öncesi): tablo her sayfa açılışında ve raporda baştan okunursa büyük bir artçı dizisinde günlük okuma sınırı dolar */
+    for (const { id, brief } of this.run("SELECT id, brief FROM event WHERE t0 >= ?", this.from)) this.list.set(id, JSON.parse(brief));
     /* Yeniden başlatmadan kalan ikinci kayıt: 3 saniye ve 20 km içindeki iki deprem ayırt edilemez, aynısıdır; okuması çok olan, eşitse sonraki kalır */
     for (const { id } of this.run("SELECT DISTINCT a.id FROM event a JOIN event b ON b.t0 BETWEEN a.t0 - 3 AND a.t0 + 3 AND abs(a.lat - b.lat) < .2 AND abs(a.lon - b.lon) < .2 AND (b.npick, b.id) > (a.npick, a.id) WHERE a.t0 > ?", now - 7 * 86400)) this.cancel(id);
-    this.run("DELETE FROM wave WHERE id IN (SELECT id FROM event WHERE t0 < ? AND mag < 4)", now - 30 * 86400);                                    // küçük depremlerin çizimleri 30 gün durur
-    this.run("DELETE FROM report WHERE id NOT IN (SELECT id FROM report ORDER BY at DESC LIMIT 400)");                                           // yaklaşık 350 MB; ücretsiz planın yeri 1 GB
-    /* Son ayın özetleri bellekte de durur: tablo her sayfa açılışında ve raporda baştan okunursa büyük bir artçı dizisinde günlük okuma sınırı (5 milyon satır) dolar */
-    for (const { id, brief } of this.run("SELECT id, brief FROM event WHERE t0 >= ?", this.from)) this.list.set(id, JSON.parse(brief));
   }
-  run(query, ...values) { return this.sql.exec(query, ...values).toArray(); }
+  run(query, ...values) { const c = this.sql.exec(query, ...values), rows = c.toArray(); this.used.written += c.rowsWritten; this.used.read += c.rowsRead; return rows; }
+  /* Motor açılalı yazılan ve okunan satırlar, kaplanan yer */
+  usage() { return { ...this.used, mb: Math.round(this.sql.databaseSize / 1e6) }; }
 
-  save(e) { const b = brief(e); this.run("INSERT OR REPLACE INTO event VALUES(?,?,?,?,?,?,?,?)", e.id, e.t0, e.lat, e.lon, e.mag, e.npick, JSON.stringify(b), JSON.stringify(e)); this.list.set(e.id, b); }
-  cancel(id) { for (const t of ["event", "wave", "report", "attempt"]) this.run(`DELETE FROM ${t} WHERE id = ?`, id); this.list.delete(id); }
+  /* Etkin bir depremin çözümü ve çizimi 25 dakika boyunca durmadan değişir: ilki hemen, sonrakiler 1, 2, 4 ve 8 dakika arayla yazılır.
+     Yazılamayan (günlük sınır dolmuş olabilir) motoru durdurmaz, on dakikada bir yeniden denenir */
+  put(key, ...todo) { this.fresh.set(key, { next: 0, gap: 60, ...this.fresh.get(key), todo }); this.flush(); }
+  flush() {
+    const now = this.clock(), attempt = (f, then) => { try { f(); } catch (e) { then?.(); if (now - this.failed > 600) { this.failed = now; this.warn(`kayıt yazılamadı: ${e.message}`); } } };
+    for (const [key, v] of this.fresh) {
+      if (v.todo && now >= v.next) attempt(() => { this.run(...v.todo); Object.assign(v, { next: now + v.gap, gap: Math.min(2 * v.gap, 600), todo: null }); }, () => { v.next = now + 600; });
+      else if (!v.todo && now > v.next + 1200) this.fresh.delete(key);
+    }
+    for (const [key] of [...this.fresh].filter(([, v]) => v.todo).slice(0, -300)) this.fresh.delete(key);                                          // hiç yazılamıyorsa bellek dolmasın
+    if (now - this.swept > 3600) { this.swept = now; attempt(() => this.sweep()); }
+  }
+  /* Yazılmayı bekleyen, yoksa tablodaki değer. Silinmeyi bekleyen yok sayılır */
+  held(table, column, id) { const todo = this.fresh.get(`${table} ${id}`)?.todo; return todo ? todo[2] && todo.at(-1) : this.run(`SELECT ${column} FROM ${table} WHERE id = ?`, id)[0]?.[column]; }
+  /* Çizimler (deprem başına yaklaşık 125 KB) yer yettikçe durur; azalınca 4.0'dan küçük en eski depremlerinki silinir */
+  sweep() { if (this.sql.databaseSize > 7e8) this.run("DELETE FROM wave WHERE id IN (SELECT w.id FROM event e JOIN wave w ON w.id = e.id WHERE e.mag < 4 ORDER BY e.t0 LIMIT (SELECT count(*) / 20 + 1 FROM wave))"); }
+
+  save(e) { const b = brief(e), key = `event ${e.id}`; this.list.set(e.id, b); if (e.status === "kesin") this.fresh.delete(key); this.put(key, EVENT, e.id, e.t0, e.lat, e.lon, e.mag, e.npick, JSON.stringify(b), JSON.stringify(e)); }
+  cancel(id) { this.list.delete(id); for (const t of ["event", "wave", "report", "attempt"]) { this.fresh.delete(`${t} ${id}`); this.put(`${t} ${id}`, `DELETE FROM ${t} WHERE id = ?`, id); } }
   recent(since, minmag = -9) { return since >= this.from ? newest(this.list, since, minmag) : this.run("SELECT brief FROM event WHERE t0 >= ? AND mag >= ? ORDER BY t0 DESC LIMIT 5000", since, minmag).map(r => JSON.parse(r.brief)); }
-  get(id) { const [r] = this.run("SELECT full FROM event WHERE id = ?", id); return r ? JSON.parse(r.full) : null; }
+  get(id) { const full = this.held("event", "full", id); return full ? JSON.parse(full) : null; }
   between(a, b, n) { return this.run("SELECT full FROM event WHERE t0 > ? AND t0 < ? ORDER BY t0 LIMIT ?", a, b, n).map(r => JSON.parse(r.full)); }
-  async saveWaves(id, data) { this.run("INSERT OR REPLACE INTO wave VALUES(?,?)", id, new Uint8Array(await pipe(JSON.stringify(data), new CompressionStream("gzip")).arrayBuffer())); }
-  waves(id) { const [r] = this.run("SELECT data FROM wave WHERE id = ?", id); return r ? new Uint8Array(r.data) : null; }
-  saveReport(id, file, at) { if (file) this.run("INSERT OR REPLACE INTO report VALUES(?,?,?,?)", id, at, file.name, file.data); else this.run("DELETE FROM report WHERE id = ?", id); }
+  async saveWaves(id, data) { const file = new Uint8Array(await pipe(JSON.stringify(data), new CompressionStream("gzip")).arrayBuffer()); if (this.list.has(id)) this.put(`wave ${id}`, WAVE, id, file); }       // sıkıştırılırken geri çekilmiş olabilir
+  waves(id) { const data = this.held("wave", "data", id); return data ? new Uint8Array(data) : null; }
+  saveReport(id, file, at) { if (file) this.run(REPORT, id, at, file.name, file.data); else this.run("DELETE FROM report WHERE id = ?", id); }
   report(id) { const [r] = this.run("SELECT name, data FROM report WHERE id = ?", id); return r ? { name: r.name, data: new Uint8Array(r.data) } : null; }
-  reports() { return this.run("SELECT r.id, r.at, e.t0, e.lat, e.lon FROM report r JOIN event e ON e.id = r.id").map(r => ({ ...r })); }
-  async attempt(id, at) { if (at) this.run("INSERT OR REPLACE INTO attempt VALUES(?,?)", id, at); else this.run("DELETE FROM attempt WHERE id = ?", id); await this.sync?.(); }
+  reports() { return this.run("SELECT r.id, r.at, e.t0, e.lat, e.lon, e.mag FROM report r JOIN event e ON e.id = r.id").map(r => ({ ...r })); }
+  async attempt(id, at) { if (at) this.run(ATTEMPT, id, at); else this.run("DELETE FROM attempt WHERE id = ?", id); await this.sync?.(); }
   attempts() { return this.run("SELECT id, at FROM attempt").map(r => ({ ...r })); }
-  known(t0, lat, lon, skip) { const r = this.run("SELECT id, lat, lon, npick FROM event WHERE t0 BETWEEN ? AND ? ORDER BY abs(t0 - ?)", t0 - 12, t0 + 12, t0).find(r => !skip?.has(r.id) && dist(lat, lon, r.lat, r.lon) < 100); return r ? [r.id, r.npick] : null; }
+  known(t0, lat, lon, skip) { return same(t0 - 12 >= this.from ? this.list : this.run("SELECT id, t0, lat, lon, npick FROM event WHERE t0 BETWEEN ? AND ?", t0 - 12, t0 + 12), t0, lat, lon, skip); }
 }

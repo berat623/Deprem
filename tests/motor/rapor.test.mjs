@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
+import { region } from "../../bulut/src/bolge.js";
 import { filename, report, reported } from "../../bulut/src/rapor.js";
 import * as intensity from "../../deprem/web/motor/intensity.js";
 import { axes, planes, plunge, style, tensor } from "../../deprem/web/motor/mechanism.js";
@@ -61,10 +62,49 @@ test("her haritanın arkasında logo filigranı vardır", async () => {
 });
 test("bölümler ve değerler: bilgiler, şiddet, tektonik, odak mekanizması, hazırlık, kaynaklar", async () => {
   const text = flat(await read(quake()));
-  for (const s of ["1. Deprem Bilgileri", "2. Depremin Şiddet Dağılımı", "3. Bölgenin Tektoniği, Depremselliği ve Deprem Tehlikesi", "4. Odak Mekanizması Çözümü", "5. Afete Hazırlık", "Kaynaklar", "38.9780° K", "43.7275° D", "22:40:38", "6.7 km", "uzman denetiminden geçmemiştir", "moment tensörü", "85", "Muradiye", "VAN"]) assert.ok(text.includes(s), s);
+  for (const s of ["1. Deprem Bilgileri", "2. Depremin Şiddet Dağılımı", "3. Bölgenin Tektoniği, Depremselliği ve Deprem Tehlikesi", "4. Odak Mekanizması Çözümü", "5. Afete Hazırlık", "Kaynaklar", "38.9780° K", "43.7275° D", "22:40:38", "6.7 km", "moment tensörü", "85", "Muradiye", "VAN"]) assert.ok(text.includes(s), s);
   assert.match(text, /Doğu Anadolu/); assert.match(text, /1976/);                // Çaldıran
   const fm = flat(await read(quake({ kind: "fm" })));
   assert.match(fm, /ilk hareket yön/); assert.doesNotMatch(fm, /moment tensörü ters çözümü/);
+});
+test("raporda sistemi ve yetkili kurumu anlatan uyarı yazısı yoktur", async () => {
+  for (const kind of ["mt", "fm"]) assert.doesNotMatch(flat(await read(quake({ kind }))), /uzman denetim|otomatik olarak üretilmiş|yetkili resmî kurum|değerler değişebilir/);
+});
+test("bölge metni yere uyar, motorun bölgesinde metinsiz yer kalmaz", () => {
+  const spots = { "Kafkasya": [[40.18, 44.51], [39.95, 44.55]], "Kuzeybatı İran": [[38.2, 44.77], [38.55, 44.95], [39.29, 44.5]], "Doğu Anadolu,": [[38.5, 43.38], [39.92, 44.04], [40.6, 43.1], [39.27, 41.57]], "Kıbrıs Yayı'nın etki": [[36.9, 30.7], [36.78, 30.8], [36.92, 31.1]], "Göller Bölgesi": [[37.76, 30.55], [37.72, 30.29], [38.76, 30.54]], "Doğu Anadolu Fay Zonu'nun etki": [[36.92, 34.91], [37.6, 36.9]], "Arap Levhası'nın kuzey": [[35.34, 40.14], [37.16, 38.79]], "Anadolu Levhacığı'nın iç kesim": [[38.81, 37.93], [39.36, 39.21], [39.92, 32.85]], "Ölü Deniz": [[33.51, 36.29]] };
+  for (const [name, list] of Object.entries(spots)) for (const p of list) assert.ok(region(...p)?.slice(0, 190).includes(name), `${name} ${p}: ${region(...p)?.slice(0, 120)}`);
+  for (let lat = 33.5; lat < 43.5; lat += .05) for (let lon = 23.5; lon < 46.5; lon += .05) assert.ok(region(lat, lon), `${lat}, ${lon}`);
+  assert.match(region(38.5, 43.38), /1903 Malazgirt.+1966 Varto/); assert.match(region(38.1, 46.3), /1997 Erdebil/);
+});
+test("67 km derinlikteki deprem sığ sayılmaz, kabuk faylanması gibi anlatılmaz", async () => {
+  const text = flat(await read(quake({ lat: 36.8, lon: 28.2, depth: 67.9, angles: [90, 45, 90] })));
+  assert.match(text, /orta derinlikte odaklı/); assert.doesNotMatch(text, /sığ odaklı depremler sınıfı|yer kabuğunun sıkıştığı/); assert.match(text, /dalan levha olduğunu/);
+});
+test("Mw, genlikten hesaplanmış gibi anlatılmaz", async () => {
+  const text = flat(await read(quake({ mag: 5, magtype: "Mw", magerr: .1, nmag: 25 })));
+  assert.match(text, /Büyüklük \(Mw\), 25 istasyonun uzun periyotlu kayıtlarının ters çözümünden/); assert.doesNotMatch(text, /ölçülen genliklerden hesaplanmıştır/);
+});
+test("açıların belirsizliği, motorun hesapladığından küçük yazılmaz", async () => {
+  const say = async (quality, spread) => { const e = quake({ kind: "fm", quality }); e.mech[0].spread = spread; return flat(await read(e)).match(/açıların belirsizliği (.+?) olarak/)[1]; };
+  assert.deepEqual([await say("A", 24), await say("A", 8), await say("B", 34), await say("C", 44), await say("C", 10)], ["yaklaşık 25°", "yaklaşık 15°", "yaklaşık 35°", "45° ve üzerinde", "30° ve üzerinde"]);
+});
+test("şiddet bağıntılarının geçerli olduğu aralık ve kaynakları yazılır", async () => {
+  const text = flat(await read(quake())); assert.match(text, /5\.0–7\.9 olan sığ kabuk depremleri/); assert.match(text, /Worden, C\. B\., Gerstenberger/); assert.match(text, /Derinlik belirsizliği \(%68\)/);
+});
+test("haritada açıklama kutusu büyük depremi örtmez, depreme adını veren ilçe yazılır", async () => {
+  const doc = await read(quake()), map = doc.pages[1].lines.map(l => l.text); assert.ok(map.some(t => t === "Muradiye"), map.join("|"));
+});
+test("merkez üssü bir yerleşimin içindeyse sıfır uzaklık ve yön yazılmaz", async () => {
+  assert.match(flat(await read(quake({ lat: 38.75, lon: 43.35 }))), /Merkez üssü, \S+ yerleşimine 1 kilometreden yakındır\./); assert.match(flat(await read(quake())), /Merkez üssü, Küçükköy yerleşiminin \d+\.\d km \S+(dadır|dedir)\./);
+});
+test("düşeye yakın eksene yatay bir doğrultu verilmez", async () => {
+  const say = async angles => flat(await read(quake({ angles }))).match(/Basınç \(P\) ekseni [^.]+\./)[0];
+  assert.deepEqual([await say([98, 42, 88]), await say([90, 45, -90]), await say([45, 90, 0])], ["Basınç (P) ekseni kuzey–güney doğrultusunda, gerilme (T) ekseni düşeye yakındır.", "Basınç (P) ekseni düşeye yakın, gerilme (T) ekseni kuzey–güney doğrultusundadır.", "Basınç (P) ekseni kuzey–güney, gerilme (T) ekseni doğu–batı doğrultusundadır."]);
+});
+test("yerleşimlerde beklenen şiddet yakından uzağa sıralanır", async () => {
+  const e = quake({ mag: 5.2 }); e.intensity.towns.sort((a, b) => Math.round(b.i) - Math.round(a.i) || b.pop - a.pop);                            // motorun sırası
+  const [, rows] = flat(await read(e)).match(/Yerleşim Uzaklık \(km\) Şiddet Tanım (.+?) İstasyon kayıtlarından/), far = [...rows.matchAll(/ (\d+\.\d) (?:X|IX|IV|V?I{0,3}) /g)].map(m => +m[1]);
+  assert.ok(far.length >= 10, rows); assert.deepEqual(far, [...far].sort((a, b) => a - b));
 });
 test("artçılar: çevredeki kayıtlı depremler sayılır, yoksa söylenir", async () => {
   const near = [[-3600, 1.2], [600, 1.4], [700, 2.3], [900, .8]].map(([dt, mag], i) => ({ id: `a${i}`, t0: T0 + dt, lat: 38.98, lon: 43.75, depth: 7, mag }));

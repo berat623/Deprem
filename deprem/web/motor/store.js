@@ -15,6 +15,12 @@ export const mechanism = v => { const rank = m => m.kind === "fm" ? 1 : v.magtyp
 /* Analiz raporu (PDF) hazırlanacak deprem: sitede 3.0 ve üzeri görünen, fay düzlemi çözülmüş */
 export const reported = e => Math.round(e.mag * 10) >= 30 && !!mechanism(e);
 
+/* Özetler içinde aynı deprem, zamanca en yakını: [kimlik, pik sayısı] ya da null. skip: bakılmayacak kimlikler */
+export function same(list, t0, lat, lon, skip) {
+  let best = null, off = 12;
+  for (const e of list.values()) if (Math.abs(e.t0 - t0) < off && !skip?.has(e.id) && dist(lat, lon, e.lat, e.lon) < 100) { best = e; off = Math.abs(e.t0 - t0); }
+  return best && [best.id, best.npick];
+}
 /* Özetlerden since anından sonrakiler, en yenisi başta */
 export const newest = (list, since, minmag) => [...list.values()].filter(e => e.t0 >= since && e.mag >= minmag).sort((a, b) => b.t0 - a.t0).slice(0, 5000);
 
@@ -31,13 +37,10 @@ export class Memory {
   /* Analiz raporu: { name, data }. null verilirse silinir */
   saveReport(id, file, at) { if (file) this.pdfs.set(id, { file, at }); else this.pdfs.delete(id); }
   report(id) { return this.pdfs.get(id)?.file ?? null; }
-  reports() { return [...this.pdfs].map(([id, { at }]) => { const { t0, lat, lon } = this.list.get(id); return { id, at, t0, lat, lon }; }); }
+  reports() { return [...this.pdfs].map(([id, { at }]) => { const { t0, lat, lon, mag } = this.list.get(id); return { id, at, t0, lat, lon, mag }; }); }
   /* Hazırlanmasına başlanan rapor; bitince at boş verilir ve izi silinir. İz kaldıysa motor o sırada durmuştur */
   async attempt(id, at) { if (at) this.tried.set(id, at); else this.tried.delete(id); }
   attempts() { return [...this.tried].map(([id, at]) => ({ id, at })); }
-  /* Aynı deprem daha önce kaydedilmiş mi: [kimlik, pik sayısı]. Yeniden başlatınca ikinci kez yayımlanmasın. skip: bakılmayacak kimlikler */
-  known(t0, lat, lon, skip) {
-    const off = e => Math.abs(e.t0 - t0), [e] = [...this.list.values()].filter(e => !skip?.has(e.id) && off(e) < 12 && dist(lat, lon, e.lat, e.lon) < 100).sort((a, b) => off(a) - off(b));
-    return e ? [e.id, e.npick] : null;
-  }
+  /* Aynı deprem daha önce kaydedilmiş mi? Yeniden başlatınca ikinci kez yayımlanmasın */
+  known(t0, lat, lon, skip) { return same(this.list, t0, lat, lon, skip); }
 }

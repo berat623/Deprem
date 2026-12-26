@@ -203,11 +203,11 @@ test("hizmet: çözüm kaydedilir, ziyaretçilere duyurulur, sayfanın istediği
 
 /* Rapor üreticisi yerine çağrıları toplayan hizmet */
 const FM = { planes: [[85, 58, -180], [355, 90, -32]], style: "Doğrultu atımlı", quality: "C", kind: "fm" };
-function press(events = [], print = null, store = new Memory()) {
+function press(events = [], print = null, store = new Memory(), format = 0) {
   const sent = [], calls = [], warned = [], at = { now: NOW };
-  const quake = (id, mag, more = {}) => ({ id, t0: NOW - 300, lat: 38.98, lon: 43.73, depth: 7, mag, magtype: "ML", npick: 20, place: { name: "Muradiye (Van)", near: "Küçükköy" }, first: { delay: 40 }, mech: [FM], updated: NOW, ...more });
+  const quake = (id, mag, more = {}) => ({ id, t0: NOW - 300, lat: 38.98, lon: 43.73, depth: 7, mag, magtype: "ML", npick: 20, place: { name: "Muradiye (Van)", near: "Küçükköy" }, first: { delay: 40 }, mech: [FM], updated: at.now, ...more });
   for (const e of events) store.save(quake(...e));
-  const s = new Service({ inv: {}, delays: {}, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => at.now, send: m => sent.push(m), warn: m => warned.push(m), print: print ?? (async (e, more) => { calls.push({ id: e.id, mag: e.mag, ...more }); return { name: `${e.id}.pdf`, data: Uint8Array.of(calls.length) }; }) });
+  const s = new Service({ inv: {}, delays: {}, places: PLACES, picker: PICKER, table: TABLE, store, format, clock: () => at.now, send: m => sent.push(m), warn: m => warned.push(m), print: print ?? (async (e, more) => { calls.push({ id: e.id, mag: e.mag, ...more }); return { name: `${e.id}.pdf`, data: Uint8Array.of(calls.length) }; }) });
   return { s, store, sent, calls, warned, quake, at, later: async dt => { at.now += dt; await s.prints(); }, listed: id => s.hello().events.find(e => e.id === id) };
 }
 test("rapor: M 3.0 ve üzeri depremin fay düzlemi çözülünce hazırlanır, sayfaya duyurulur, adresinden verilir", async () => {
@@ -220,16 +220,45 @@ test("rapor: M 3.0 ve üzeri depremin fay düzlemi çözülünce hazırlanır, s
   assert.deepEqual([sent.at(-1).type, sent.at(-1).event.id, sent.at(-1).event.pdf], ["event", "van", 1]);
   assert.deepEqual(["van", "kucuk", "cozumsuz"].map(id => listed(id).pdf), [1, undefined, undefined]); assert.equal(s.route("api/events").body.find(e => e.id === "van").pdf, 1); assert.equal(s.route("api/events/van").body.pdf, 1);
 });
-test("rapor: çözüm değişince en erken on dakika sonra yenilenir; büyüklük 3.0'ın altına inerse ya da deprem geri çekilirse kalkar", async () => {
+test("rapor: çözüm değişince en erken on dakika sonra yenilenir; büyüklük 3.0'ın altında kalırsa ya da deprem geri çekilirse kalkar", async () => {
   const { s, store, sent, calls, quake, later, listed } = press();
   s.publish("event", quake("van", 3.2)); await later(2);
   s.publish("event", quake("van", 3.4)); assert.equal(sent.at(-1).event.pdf, 1);
   await later(60); assert.equal(calls.length, 1);
   await later(600); assert.deepEqual(calls.map(c => c.mag), [3.2, 3.4]);
   await later(5000); assert.equal(calls.length, 2);                             // değişiklik yoksa yeniden yapılmaz
-  s.publish("event", quake("van", 2.9)); assert.deepEqual([sent.at(-1).event.pdf, listed("van").pdf, s.route("api/events/van/rapor.pdf").status], [undefined, undefined, 404]);
+  s.publish("event", quake("van", 2.9)); await later(2); assert.deepEqual([sent.at(-1).event.mag, sent.at(-1).event.pdf, listed("van").pdf, s.route("api/events/van/rapor.pdf").status], [2.9, undefined, undefined, 404]);
   s.publish("event", quake("van", 3)); await later(2000); assert.equal(listed("van").pdf, 1);
   s.publish("cancel", { id: "van" }); assert.equal(store.report("van"), null); await later(2000); assert.equal(calls.length, 3);
+});
+test("rapor: fay çözümü ilk dakikalarda gidip gelirse PDF yanıp sönmez; on dakika sonra hâlâ yoksa kalkar", async () => {
+  const { s, sent, calls, quake, later, listed } = press();
+  s.publish("event", quake("van", 3.2)); await later(2);
+  s.publish("event", quake("van", 3.2, { mech: [] })); await later(8); assert.deepEqual([listed("van").pdf, sent.at(-1).event.pdf], [1, 1]);
+  s.publish("event", quake("van", 3.2)); await later(10); assert.deepEqual([listed("van").pdf, calls.length], [1, 1]);
+  s.publish("event", quake("van", 3.2, { mech: [] })); await later(700);
+  assert.deepEqual([listed("van").pdf, sent.at(-1).event.pdf, s.route("api/events/van/rapor.pdf").status, calls.length], [undefined, undefined, 404, 1]);
+});
+test("rapor: motor yeniden başlayınca, hazırlandıktan sonra depremi ya da çevresi değişmiş raporlar yenilenir", async () => {
+  const { s, store, quake, later } = press();
+  for (const [id, mag, lat] of [["a", 3.2, 38], ["b", 3.3, 39], ["c", 3.4, 40]]) s.publish("event", quake(id, mag, { lat }));
+  for (let k = 0; k < 4; k++) await later(3);
+  s.publish("event", quake("a", 3.5, { lat: 38 })); s.publish("event", quake("artci", 1.2, { lat: 39, t0: NOW }));
+  const next = press([], null, store); await next.later(300); assert.equal(next.calls.length, 0);
+  for (let k = 0; k < 4; k++) await next.later(400);
+  assert.deepEqual(next.calls.map(c => [c.id, c.mag]), [["a", 3.5], ["b", 3.3]]);
+});
+test("rapor: biçimi değişmeden önce hazırlanmış bütün raporlar motor açılınca yenilenir", async () => {
+  const store = new Memory(), { s, quake, later } = press([], null, store);
+  s.publish("event", quake("a", 3.2)); s.publish("event", quake("b", 3.6, { lat: 37 })); await later(3); await later(3);
+  const next = press([], null, store, NOW + 4); for (let k = 0; k < 4; k++) await next.later(100);
+  assert.deepEqual(next.calls.map(c => c.id), ["a"]);                           // b, biçim değiştikten sonra hazırlandı
+});
+test("rapor: geri çekilen deprem, çevresindeki raporlardan da çıkar", async () => {
+  const { s, calls, quake, later } = press();
+  s.publish("event", quake("van", 3.2)); s.publish("event", quake("artci", 1.2, { t0: NOW })); await later(2); await later(5000);
+  s.publish("cancel", { id: "artci" }); await later(2);
+  assert.deepEqual(calls.map(c => c.near.map(e => e.id)), [["artci"], []]);
 });
 test("rapor: çevredeki artçılar rapora girer, uzaktakiler girmez; eski depremin raporu gittikçe seyrek yenilenir", async () => {
   const { s, calls, quake, later } = press([["onceki", 1.8, { t0: NOW - 9000 }], ["uzak", 2, { lat: 37 }], ["cokeski", 2, { t0: NOW - 40 * 86400 }]]);
@@ -242,7 +271,7 @@ test("rapor: çevredeki artçılar rapora girer, uzaktakiler girmez; eski deprem
 });
 test("rapor: açılışta son haftanın raporsuz depremleri sıraya girer, hata olursa beş dakika sonra yeniden denenir", async () => {
   let fail = 1; const made = [], { store, warned, later, listed } = press([["a", 3.1], ["b", 2.2], ["eski", 4, { t0: NOW - 9 * 86400 }], ["cozumsuz", 5, { mech: [] }]], async e => { if (fail-- > 0) throw new Error("bellek"); made.push(e.id); return { name: "r.pdf", data: Uint8Array.of(7) }; });
-  await later(2); assert.match(warned[0], /rapor.*a.*bellek/); await later(60); assert.deepEqual(made, []);
+  await later(2); assert.match(warned[0], /rapor.*a.*bellek/); assert.deepEqual(store.attempts(), []); await later(60); assert.deepEqual(made, []);
   await later(300); assert.deepEqual(made, ["a"]); assert.deepEqual(store.report("a"), { name: "r.pdf", data: Uint8Array.of(7) }); assert.equal(listed("a").pdf, 1);
 });
 test("rapor: motor bir raporu hazırlarken durduysa o rapor altı saat sonra yeniden denenir, ötekiler beklemez", async () => {
@@ -252,6 +281,25 @@ test("rapor: motor bir raporu hazırlarken durduysa o rapor altı saat sonra yen
   next.s.publish("event", next.quake(id, 3.3)); for (let k = 0; k < 3; k++) await next.later(600);
   assert.deepEqual(next.calls.map(c => c.id), [other]);
   await next.later(6 * 3600); assert.deepEqual(next.calls.map(c => c.id), [other, id]); assert.deepEqual(store.attempts(), []);
+});
+test("rapor: yalnız çevresinde deprem oldu diye yenilenecekler dakikada bir, büyükten küçüğe; ilk raporlar ve depremi değişenler beklemez", async () => {
+  const { s, calls, quake, later } = press();
+  for (const [id, mag] of [["a", 3.1], ["b", 5.2], ["c", 3.4]]) s.publish("event", quake(id, mag));
+  for (let k = 0; k < 3; k++) await later(3);
+  s.publish("event", quake("artci", 1.2, { t0: NOW }));
+  await later(700); await later(3);                                             // büyük bir artçı dizisinde yüzlerce rapor art arda yenilenmesin
+  s.publish("event", quake("d", 3)); await later(3);
+  s.publish("event", quake("a", 3.3)); s.publish("event", quake("artci2", 1.2, { t0: NOW + 1 })); await later(3); await later(3);
+  assert.deepEqual(calls.slice(3).map(c => c.id), ["b", "d", "a"]);
+  await later(60); assert.deepEqual(calls.slice(6).map(c => c.id), ["c"]);
+});
+test("rapor: en yeni 400 rapor ve 5.0'dan büyüklerin hepsi saklanır, silinen yeniden açılışta sıraya girmez: ücretsiz plandaki yer dolmaz", async () => {
+  const day = 86400, old = Array.from({ length: 401 }, (_, i) => [`e${i}`, i ? 3.1 : 5.4, { t0: NOW - 5 * day + 60 * i, updated: NOW - 5 * day }]), store = new Memory(); press(old, null, store);
+  for (const [id, , { t0 }] of old) store.saveReport(id, { name: "r.pdf", data: Uint8Array.of(1) }, t0 + 60);
+  const { s, calls, quake, later } = press([], null, store), has = (...ids) => ids.map(id => +!!store.report(id)).join("");
+  s.publish("event", quake("yeni", 3.2, { lat: 37 })); await later(3);
+  assert.deepEqual([calls.map(c => c.id), store.reports().length, has("e0", "e1", "e2", "yeni"), s.hello().events.find(e => e.id === "e1")?.pdf], [["yeni"], 401, "1011", undefined]);
+  const next = press([], null, store); for (let k = 0; k < 3; k++) await next.later(100); assert.deepEqual(next.calls.map(c => c.id), []);
 });
 test("rapor: üretici verilmemişse (tarayıcıdaki motor) hiç hazırlanmaz", async () => {
   const s = new Service({ inv: {}, delays: {}, places: PLACES, picker: PICKER, table: TABLE, store: new Memory(), clock: () => NOW });

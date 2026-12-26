@@ -120,27 +120,26 @@ export class Chart {
     }
     return false;
   }
-  /* Yerleşimler: önce il merkezleri, sonra nüfusa göre; sığmayan yazılmaz. Ülke ve deniz adları da eklenir */
-  names(P, most = 34) {
-    const reach = Math.hypot(this.w, this.h) / 2 * this.km / this.w, list = P.near(this.lat, this.lon, reach).filter(([, i]) => P.town[i] && this.sees(this.at(P.lat[i], P.lon[i]), 6)).map(([, i]) => ({ i, big: capital(P, i) })).sort((a, b) => b.big - a.big || P.pop[b.i] - P.pop[a.i]), minPop = this.km > 700 ? 200000 : this.km > 420 ? 60000 : 0;
+  /* Yerleşimler: önce depreme adını veren ilçe (first), il merkezleri, sonra nüfusa göre; sığmayan yazılmaz. Ülke ve deniz adları da eklenir */
+  names(P, most = 34, first = "") {
+    const reach = Math.hypot(this.w, this.h) / 2 * this.km / this.w, list = P.near(this.lat, this.lon, reach).filter(([, i]) => P.town[i] && this.sees(this.at(P.lat[i], P.lon[i]), 6)).map(([, i]) => ({ i, big: capital(P, i), own: P.name(i) === first })).sort((a, b) => b.own - a.own || b.big - a.big || P.pop[b.i] - P.pop[a.i]), minPop = this.km > 700 ? 200000 : this.km > 420 ? 60000 : 0;
     for (const [name, wet, far, ...spots] of NAMES) if (this.km < far) for (const [lat, lon] of spots) {
       const p = this.at(lat, lon), low = name !== upper(name);
       if (this.sees(p, 20) && this.label(name, ...p, { centre: true, font: "i", size: low ? 7 : 8.5, color: wet ? "#41615f" : TONE.dim })) break;
     }
     let n = 0;
-    for (const { i, big } of list) {
-      if (n >= most || (!big && P.pop[i] < minPop)) continue;
-      const [x, y] = this.at(P.lat[i], P.lon[i]), name = P.name(i);
-      if (!this.busy.every(o => x < o[0] - 1 || x > o[2] + 1 || y < o[1] - 1 || y > o[3] + 1)) continue;
-      if (!this.label(big ? upper(name) : name, x, y, { font: big ? "b" : "r", size: big ? 7.6 : 6.8 })) continue;
+    for (const { i, big, own } of list) {
+      if (n >= most || (!big && !own && P.pop[i] < minPop)) continue;
+      const [x, y] = this.at(P.lat[i], P.lon[i]), name = P.name(i), hidden = !this.busy.every(o => x < o[0] - 1 || x > o[2] + 1 || y < o[1] - 1 || y > o[3] + 1);
+      if (hidden && !own || !this.label(big ? upper(name) : name, x, y, { font: big ? "b" : "r", size: big ? 7.6 : 6.8, gap: hidden ? 14 : 3.5 }) || hidden) continue;                          // yıldızın altındaki ilçenin yalnız adı yazılır
       this.doc.draw(big ? this.doc.rect(x - 1.7, y - 1.7, 3.4, 3.4) : this.doc.circle(x, y, 1.25), { fill: TONE.ink, stroke: TONE.pale, width: .5 });
       this.busy.push([x - 2, y - 2, x + 2, y + 2]); n++;
     }
   }
 
-  /* Açıklama kutusu; satır: [çizim(x, y), yazı] */
-  legend(rows, corner = "se") {
-    const { doc } = this, size = 7.6, w = Math.max(...rows.map(([, s]) => doc.width(s, { size }))) + 30, h = rows.length * 12 + 7, x = corner.includes("e") ? this.x + this.w - w - 6 : this.x + 6, y = corner.includes("s") ? this.y + this.h - h - 6 : this.y + 6;
+  /* Açıklama kutusu; satır: [çizim(x, y), yazı]. over: örtülmemesi gerekenler [x, y, önemi]; sağ alt köşe onları örterse sağ üste konur */
+  legend(rows, over = []) {
+    const { doc } = this, size = 7.6, w = Math.max(...rows.map(([, s]) => doc.width(s, { size }))) + 30, h = rows.length * 12 + 7, x = this.x + this.w - w - 6, low = this.y + this.h - h - 6, hides = top => over.reduce((s, [a, b, k]) => s + (a > x - 5 && a < x + w + 5 && b > top - 5 && b < top + h + 5 ? k : 0), 0), y = hides(this.y + 6) < hides(low) ? this.y + 6 : low;
     doc.draw(doc.rect(x, y, w, h), { fill: TONE.pale, alpha: .88 }); doc.draw(doc.rect(x, y, w, h), { stroke: TONE.dim, width: .5 });
     rows.forEach(([draw, s], i) => { draw(x + 13, y + 9.5 + 12 * i); doc.text(s, x + 25, y + 12 + 12 * i, { size }); });
     this.busy.push([x - 2, y - 2, x + w + 2, y + h + 2]);

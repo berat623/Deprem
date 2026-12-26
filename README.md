@@ -20,7 +20,7 @@ Türkiye ve yakın çevresi için bağımsız deprem çözümleme sistemi. Yaln�
 
 ### Analiz raporu
 
-Büyüklüğü 3,0 ve üzerinde olan, fay düzlemi de çözülen her deprem için buluttaki motor kendiliğinden bir PDF raporu hazırlar. Rapor hazır olunca listede depremin yanında küçük PDF simgesi çıkar. İçinde konum ve niteliği, istasyon okumaları, dalga kayıtları, çevredeki depremler, şiddet dağılımı, bölgenin tektoniği, geçmiş depremleri, odak mekanizması ve haritaları bulunur. Çözüm düzeldikçe ve artçılar geldikçe en sık 10 dakikada bir yenilenir; en yeni 400 rapor saklanır.
+Büyüklüğü 3,0 ve üzerinde olan, fay düzlemi de çözülen her deprem için buluttaki motor kendiliğinden bir PDF raporu hazırlar. Rapor hazır olunca listede depremin yanında küçük PDF simgesi çıkar. İçinde konum ve niteliği, istasyon okumaları, dalga kayıtları, çevredeki depremler, şiddet dağılımı, bölgenin tektoniği, geçmiş depremleri, odak mekanizması ve haritaları bulunur. Çözüm düzeldikçe ve artçılar geldikçe en sık 10 dakikada bir yenilenir. Çözümü kaybolan ya da 3,0'ın altına inen depremin raporu bir sonraki yenilemede kalkar. En yeni 400 rapor ile 5,0 ve üzeri depremlerin bütün raporları saklanır.
 
 ## Motor nerede çalışır?
 
@@ -80,7 +80,7 @@ Bu deponun motoru kuruludur ve çalışır. Kendi kopyanız için ücretsiz bir 
 
 Motorda bir değişiklik yapınca 2. adımı yineleyin. Günlük için Cloudflare panelinde motorun **Observability** sayfasındaki olaylara bakın; `wrangler tail` ve paneldeki canlı izleme motoru birkaç dakika içinde yeniden başlatır. Kapatmak için `npx wrangler@4 delete --cwd bulut`.
 
-Ücretsiz planın [günlük sınırları](https://developers.cloudflare.com/durable-objects/platform/pricing/) motora yeter: sürekli açık kalması 13.000 GB-saniyenin 11.059'unu, kendi uyanışları 100.000 isteğin yaklaşık 19.000'ini kullanır. Kalan istekler günde on binlerce sayfa açılışı demektir. Sınır aşılırsa para istenmez, motor 03.00'e (00.00 UTC) kadar durur.
+Ücretsiz planın [günlük sınırları](https://developers.cloudflare.com/durable-objects/platform/pricing/) motora yeter: sürekli açık kalması 13.000 GB-saniyenin 11.059'unu, kendi uyanışları 100.000 isteğin yaklaşık 19.000'ini kullanır. Kalan istekler günde on binlerce sayfa açılışı demektir. Etkin bir deprem diske gittikçe seyrek yazılır, son hâli bellekten sunulur: 2.000 artçılı bir gün, 100.000 satırlık yazma sınırının yaklaşık yarısını kullanır. Yer 1 GB'dır; dolmaya yaklaşınca 4,0'dan küçük en eski depremlerin dalga çizimleri silinir. Motor açılalı yazılan ve okunan satırlar ile kaplanan yer (MB), [durum adresinde](https://deprem.berat623.workers.dev/healthz) `usage` altında görülür. Sınır aşılırsa para istenmez, motor 03.00'e (00.00 UTC) kadar durur.
 
 Motor `main` dalına her gönderimde Cloudflare'in çalışma ortamında gerçek canlı veriyle [denenir](.github/workflows/bulut.yml).
 

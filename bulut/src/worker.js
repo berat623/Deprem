@@ -14,7 +14,7 @@ import { Places } from "../../deprem/web/motor/places.js";
 import { Service } from "../../deprem/web/motor/service.js";
 import { buildTable } from "../../deprem/web/motor/ttimes.js";
 import { Store, inflate } from "./kayit.js";
-import { filename, report, unzip } from "./rapor.js";
+import { FORMAT, filename, report, unzip } from "./rapor.js";
 
 const BEAT = 10000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı
 const SITE = "https://berat623.github.io/Deprem/", PAST = "https://raw.githubusercontent.com/berat623/Deprem/veri/";
@@ -46,18 +46,20 @@ export class Motor extends DurableObject {
     super(ctx, env);
     this.past = [];
     ctx.blockConcurrencyWhile(async () => {
-      await ctx.storage.setAlarm(Date.now() + BEAT);
+      await this.wake();
       const json = async f => JSON.parse(await inflate(f)), [inv, towns] = await Promise.all([stations, places].map(json));
-      this.store = new Store(ctx.storage.sql, undefined, () => ctx.storage.sync());
+      this.store = new Store(ctx.storage.sql, { sync: () => ctx.storage.sync() });
       const town = new Places(towns);
       /* Haritaların verisi yalnız rapor hazırlanırken bellekte durur */
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await unzip(rapor), waves: waves && await json(waves) }) });
-      this.service = new Service({ inv, places: town, delays, print, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
+      this.service = new Service({ inv, places: town, delays, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
         store: this.store, open, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
       this.service.start();
       this.history();
     });
   }
+  /* Günlük yazma sınırı dolduysa uyanma kurulamaz: motor durmasın, dakikada bir gelen nabızda (scheduled) yeniden denensin */
+  async wake() { this.awake = Date.now(); try { await this.ctx.storage.setAlarm(this.awake + BEAT); } catch (e) { console.warn(`uyanma kurulamadı: ${e.message}`); } }
   tell(message) {
     const text = JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets()) try { ws.send(text); } catch { /* sayfa kapanıyor */ }
@@ -74,13 +76,15 @@ export class Motor extends DurableObject {
     if (waves?.length) await this.store.saveWaves(e.id, waves);
   }
   async alarm() {
-    await this.ctx.storage.setAlarm(Date.now() + BEAT);
+    await this.wake();
+    this.store.flush();
     await pulse(this.env).catch(e => console.warn(`nabız: ${e.message}`));
     for (const e of this.past.splice(0, 4)) try { await this.adopt(e); } catch (err) { console.warn(`geçmişteki deprem alınamadı: ${err.message}`); }
   }
 
   async fetch(req) {
     const { pathname, searchParams } = new URL(req.url), path = pathname.slice(1);
+    if (Date.now() - this.awake > 50000) { await this.wake(); this.store.flush(); }
     if (path === "ws") {
       if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket bekleniyor", { status: 426 });
       const { 0: client, 1: server } = new WebSocketPair();
