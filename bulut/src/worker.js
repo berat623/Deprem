@@ -18,6 +18,7 @@ import { buildTable } from "../../deprem/web/motor/ttimes.js";
 import { busy, gate } from "./kapi.js";
 import { Store, inflate } from "./kayit.js";
 import { Quota } from "./kota.js";
+import { Share, buffer } from "./paylas.js";
 import { FORMAT, filename, report, unzip } from "./rapor.js";
 
 const BEAT = 10000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı
@@ -57,6 +58,7 @@ export class Motor extends DurableObject {
       const quota = this.quota = new Quota(ctx.storage.sql);
       /* Yedek kapının iletileri de günlük istekten gider: hak kalmayınca kapanır */
       const web = async server => { if (!quota.spare()) throw new Error("günlük istek hakkı azaldı"); const link = await socket(server); return { ...link, read: async () => { const b = quota.spare() ? await link.read() : null; if (b) quota.frame(); return b; } }; };
+      if (env.BUFFER_KEY) this.share = new Share({ link: buffer(env.BUFFER_KEY), storage: ctx.storage });
       const town = new Places(towns);
       /* Haritaların verisi yalnız rapor hazırlanırken bellekte durur */
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await unzip(rapor), waves: waves && await json(waves) }) });
@@ -71,6 +73,7 @@ export class Motor extends DurableObject {
   greet() { if (Date.now() - (this.greeted ?? 0) > 2000) { this.greeted = Date.now(); this.greeting = JSON.stringify(this.service.hello()); } return this.greeting; }
   tell(message) {
     if (message.type !== "status") this.greeted = 0;
+    this.share?.see(message).catch(e => console.warn(`paylaşım: ${e.stack}`));
     const text = JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets()) try { ws.send(text); } catch { /* sayfa kapanıyor */ }
   }
@@ -98,6 +101,7 @@ export class Motor extends DurableObject {
     }
     const r = this.service.route(path, searchParams);
     if (!r) return new Response("Bulunamadı", { status: 404 });
+    if (path === "healthz") r.body.share = this.share?.state ?? null;
     const headers = r.status === 200 && path !== "healthz" ? keep(path, searchParams) : HEADERS;
     if (r.type) return new Response(r.body, { headers: { ...headers, "Content-Type": r.type, "Content-Disposition": `inline; filename="${r.name}"` } });
     return r.body instanceof Uint8Array ? new Response(r.body, { headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip" } }) : Response.json(r.body, { status: r.status, headers });

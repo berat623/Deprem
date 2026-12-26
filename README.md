@@ -85,6 +85,19 @@ Motorda bir değişiklik yapınca 2. adımı yineleyin. Günlük için Cloudflar
 
 Ücretsiz planın [günlük sınırları](https://developers.cloudflare.com/durable-objects/platform/pricing/) motora yeter: sürekli açık kalması 13.000 GB-saniyenin 11.059'unu, kendi uyanışları 100.000 isteğin yaklaşık 19.000'ini kullanır. Motor bu payı kendine ayırır, kalanı ziyaretçilere verir: günde yaklaşık 75.000 istek, aynı anda en çok 2.000 açık sayfa ([kota.js](bulut/src/kota.js)). Ziyaretçi bunu aşarsa liste Cloudflare'in önbelleğinden, o da olmazsa sitenin yarım saatte bir yenilenen kopyasından (`son.json`) gösterilir; motor depremleri çözmeyi sürdürür. GitHub, altmış gün hiç değişiklik yapılmayan depolarda zamanlanmış işleri kapatır; kopya yenilenmiyorsa deponun **Actions** sayfasından yeniden açın. EarthScope'un SeedLink kapısı kapanırsa motor aynı sunucunun WebSocket'li kapısına geçer. Gelen her 20 ileti bir istek sayılabildiğinden oradan yalnız düşey kanallar, günde en çok 1,3 milyon ileti (65.000 istek) alınır. Etkin bir deprem diske gittikçe seyrek yazılır, son hâli bellekten sunulur: 2.000 artçılı bir gün, 100.000 satırlık yazma sınırının yaklaşık yarısını kullanır. Yer 1 GB'dır; dolmaya yaklaşınca 4,0'dan küçük en eski depremlerin dalga çizimleri silinir. Motor açılalı yazılan ve okunan satırlar ile kaplanan yer (MB), [durum adresinde](https://deprem.berat623.workers.dev/healthz) `usage` altında görülür. Sınır aşılırsa para istenmez, motor 03.00'e (00.00 UTC) kadar durur.
 
+### X'te (Twitter) paylaşım
+
+Motor, M 3.0 ve üzeri depremi büyüklüğü oturur oturmaz X'te paylaşır, geri çekilen deprem için düzeltme yazar ([paylas.js](bulut/src/paylas.js)). X'in kendi arayüzü ücretli olduğundan gönderiler [Buffer](https://buffer.com)'ın ücretsiz hesabından gider.
+
+1. Buffer'da hesap açıp X hesabınızı bağlayın, [API sayfasında](https://publish.buffer.com/settings/api) bir anahtar oluşturun.
+2. Anahtarı motora verin (komut sorunca yapıştırın):
+
+   ```powershell
+   npx wrangler@4 secret put BUFFER_KEY --cwd bulut
+   ```
+
+Motorun `healthz` yanıtındaki `share` alanı bağlantının durumunu gösterir. Durdurmak için `npx wrangler@4 secret delete BUFFER_KEY --cwd bulut`.
+
 Motor `main` dalına her gönderimde Cloudflare'in çalışma ortamında gerçek canlı veriyle [denenir](.github/workflows/bulut.yml).
 
 ## Python motoru
