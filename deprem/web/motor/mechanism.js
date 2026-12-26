@@ -1,6 +1,6 @@
 /* Odak mekanizması: fay düzlemleri; ilk hareket yönleri ve dalga biçimlerinden olasılıklı çözüm. Eksenler: x = kuzey, y = doğu, z = aşağı */
 import { RAD } from "./geo.js";
-import { absmax, eigen, mean, std } from "./dsp.js";
+import { eigen } from "./dsp.js";
 
 const GRADES = [18, 27, 38];                                                    // beklenen hata (°): A, B, C; fazlası D, gösterilmez
 export const MIN_POL = 8;
@@ -45,39 +45,30 @@ export function style(m) {
   return (P > T ? "Normal" : "Ters") + (B < 0.5 ? "" : " (yanal bileşenli)");
 }
 
-/* Düşey hız kaydında (100 Hz) seçilen P'nin çevresindeki ilk hareket: yönü (+1 yukarı, −1 aşağı, 0 okunamadı) ve yanlış okunmuş olma olasılığı.
-   Olasılık, fay düzlemi bilinen depremlerde ölçüldü: gürültünün çok üstünde ve seçilen ana yakın olan okuma güvenilirdir */
-export function polarity(x, i) {
-  if (i < 330 || i + 60 > x.length) return [0, 0.5];
-  const n = x.slice(i - 300, i - 30), m = mean(n), sd = std(n) + 1e-30, y = Array.from(x.slice(i - 25, i + 60), v => (v - m) / sd);
-  for (let j = 0; j < 70; j++) {
-    const s = Math.sign(y[j]);
-    if (abs(y[j]) < 5 || y[j + 1] * s < 2.5 || y[j + 2] * s < 2.5) continue;
-    let k = j;
-    while (k < y.length && y[k] * s > 0) k++;
-    return [s, Math.min(0.42, 0.03 + 1 / absmax(y, j, k) + (j < 13 || j > 45 ? 0.15 : 0))];
-  }
-  return [0, 0.5];
-}
-
 /* Denenen düzlemler: 10°'lik ızgara. Kayma açısı −90…90: her çift-kuvvetin iki düzleminden biri bu aralıktadır */
 export const TRIALS = 36 * 9 * 19, trial = n => [Math.floor(n / 171) * 10, (Math.floor(n / 19) % 9 + 1) * 10, n % 19 * 10 - 90];
 export const TENSORS = Float64Array.from({ length: 6 * TRIALS }, ((q, last) => (_, i) => { const n = Math.floor(i / 6); if (n !== last) { last = n; q = tensor6(...trial(n)); } return q[i % 6]; })(null, -1));
 const SOFT = 0.12;                                                              // düğüm düzlemine bu kadar yakın ışında yön belirsizdir (hız modeli ve derinlik hatası)
+const CRUSTAL = 0.6;                                                            // uzakta okunan P'nin Moho'da kırılan zayıf ilk varış değil, kabuktan gelen güçlü dalga (Pg) olma olasılığı
 
-/* rows: [azimut, çıkış açısı, yön, yanlış okunma olasılığı]; wave: her deneme için dalga biçiminin log olabilirliği (moment.js) ya da null. Yetersiz veride null.
+/* rows: [azimut, çıkış açısı, yön, yanlış okunma olasılığı, (uzaklık), Pg'nin çıkış açısı]; wave: her deneme için dalga biçiminin log olabilirliği (moment.js) ya da null. Yetersiz veride null.
    Her düzlemin olasılığı, yönlere ve dalgalara uyumundan gelir. Sonuç, öteki olası düzlemlere en yakın olandır; `spread` onlara olasılıkla ağırlıklı uzaklığıdır (°), yani beklenen hata.
    S/P genlik oranı kullanılmaz: çözümü bilinen depremlerde beklenen değerle ilişkisi yok denecek kadar azdı (0,1), çözümü bozuyordu */
 export function firstMotion(rows, wave = null) {
   rows = rows.filter(r => r[2]);
   if (!wave && rows.length < MIN_POL) return null;
-  const rays = rows.map(([az, ih, pol, e]) => { const a = az * RAD, i = ih * RAD, x = sin(i) * cos(a), y = sin(i) * sin(a), z = cos(i); return [x * x, y * y, z * z, 2 * x * y, 2 * x * z, 2 * y * z, pol, e]; });
+  const ray = (az, ih) => { const a = az * RAD, i = ih * RAD, x = sin(i) * cos(a), y = sin(i) * sin(a), z = cos(i); return [x * x, y * y, z * z, 2 * x * y, 2 * x * z, 2 * y * z]; };
+  const rays = rows.map(([az, ih, pol, e, , low = ih]) => ({ first: ray(az, ih), low: abs(low - ih) > 5 ? ray(az, low) : null, pol, e }));
   const amp = (r, k) => r[0] * TENSORS[k] + r[1] * TENSORS[k + 1] + r[2] * TENSORS[k + 2] + r[3] * TENSORS[k + 3] + r[4] * TENSORS[k + 4] + r[5] * TENSORS[k + 5];
   const score = new Float64Array(TRIALS);
   let top = -Infinity;
   for (let n = 0; n < TRIALS; n++) {
     let l = Math.log(sin((Math.floor(n / 19) % 9 + 1) * 10 * RAD)) + (wave ? wave[n] : 0);
-    for (const r of rays) l += Math.log(r[7] + (1 - 2 * r[7]) * 0.5 * (1 + Math.tanh(r[6] * amp(r, 6 * n) / SOFT)));
+    for (const { first, low, pol, e } of rays) {
+      let t = Math.tanh(pol * amp(first, 6 * n) / SOFT);
+      if (low) t += CRUSTAL * (Math.tanh(pol * amp(low, 6 * n) / SOFT) - t);
+      l += Math.log(e + (0.5 - e) * (1 + t));
+    }
     score[n] = l;
     if (l > top) top = l;
   }
@@ -86,6 +77,6 @@ export function firstMotion(rows, wave = null) {
   const near = b => pick.reduce((s, t) => s + t.w * Math.min(60, turn(b, t.b)), 0), best = thin(list.slice(0, 240), 48).map(n => { const b = basis(trial(n)); return [near(b), b]; }).sort((a, b) => a[0] - b[0])[0][1], sum = [0, 0, 0, 0, 0, 0];
   for (const t of pick) if (turn(best, t.b) < 30) for (let i = 0; i < 6; i++) sum[i] += t.w * TENSORS[6 * t.n + i];
   const [plane1, plane2] = planes(full(sum)), six = tensor6(...plane1), b = basis(plane1), spread = sqrt(pick.reduce((s, t) => s + t.w * turn(b, t.b) ** 2, 0) / wide + 144);            // 12°: hız modeli ve derinlik hatasının bütün ışınlardaki ortak payı
-  const sure = rays.reduce((s, r) => s + 1 - 2 * r[7], 0), wrong = rays.reduce((s, r) => s + (r[6] * six.reduce((p, v, i) => p + v * r[i], 0) < 0 ? 1 - 2 * r[7] : 0), 0) / (sure || 1);
+  const sure = rays.reduce((s, r) => s + 1 - 2 * r.e, 0), against = r => six.reduce((p, v, i) => p + v * r[i], 0), wrong = rays.reduce((s, r) => s + (r.pol * against(r.low ?? r.first) < 0 ? 1 - 2 * r.e : 0), 0) / (sure || 1);
   return { plane1, plane2, m: full(six), misfit: wrong, spread, quality: "ABCD"[GRADES.filter(g => spread > g).length], n: rows.length };
 }

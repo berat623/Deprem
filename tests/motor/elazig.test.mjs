@@ -1,9 +1,9 @@
 /* JavaScript motoru: canlıymış gibi oynatılan Elazığ M4,7 depremi. Karşılıkları ve açıklamaları: tests/test_engine.py. Çalıştırma: node --test tests/motor */
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { dist } from "../../deprem/web/motor/geo.js";
+import { RAD, dist } from "../../deprem/web/motor/geo.js";
 import { P, SG, lookup } from "../../deprem/web/motor/ttimes.js";
-import { Sim, km, live, load, motor, near, record, subset, vertical } from "./ortak.mjs";
+import { PICKER, Sim, km, live, load, motor, near, record, subset, vertical } from "./ortak.mjs";
 
 const T0 = 1797417938.7, LAT = 38.2825, LON = 38.797, FEED = load("elazig"), HERE = subset(FEED);
 const copy = ev => ({ ...ev, sta: new Map(ev.sta), sol: { ...ev.sol }, members: [...ev.members] });
@@ -22,6 +22,16 @@ describe("Elazığ M4,7 canlı akış gibi", () => {
     assert.ok(km(last, LAT, LON) < 5, `${km(last, LAT, LON)} km`); near(last.t0, T0, 3);
     near(last.mag, 4.5, 0.25, "Mw"); assert.equal(last.magtype, "Mw"); near(last.ml.value, 4.5, 0.35, "ML"); assert.ok(last.ml.n >= 8);
     assert.ok(last.nsta >= 10 && last.rms < 1, `${last.nsta} ist, rms ${last.rms}`);
+  });
+  test("modelin okuduğu ilk hareketler, dalga biçiminden çözülen fay düzlemiyle uyuşur; ters çevrilen kayıtta yön de tersine döner", () => {
+    const [ev] = s.eng.events, m = ev.mt.m, top = Math.max(...m.flat().map(Math.abs)), rows = [];
+    ev.members.forEach((p, i) => {
+      const a = ev.sol.az[i] * RAD, h = ev.sol.toff[i] * RAD, g = [Math.sin(h) * Math.cos(a), Math.sin(h) * Math.sin(a), Math.cos(h)], amp = g.reduce((q, x, j) => q + x * (m[j][0] * g[0] + m[j][1] * g[1] + m[j][2] * g[2]), 0) / top;
+      if (!p.ph && ev.sta.get(p.key).pol && Math.abs(amp) > 0.25) rows.push(ev.sta.get(p.key).pol * amp > 0);                                    // düğüm düzleminin yakınında yön belirsizdir
+    });
+    assert.ok(rows.length >= 7 && rows.every(Boolean), rows.join());
+    const p = ev.members.find(p => p.key === "KO.MLTY" && !p.ph), x = s.eng.waves.window(p.key, p.t - 8, p.t + 2.2)[0][0], [way, doubt] = PICKER.polar.read(x, 800);
+    assert.ok(way === 1 && doubt < 0.1); assert.deepEqual(PICKER.polar.read(x.map(v => -v), 800), [-1, doubt]);
   });
   test("şiddet ve istasyon ayrıntısı", () => {
     assert.ok(last.intensity.max >= 4 && last.intensity.max <= 7);

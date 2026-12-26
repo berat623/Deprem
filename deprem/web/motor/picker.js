@@ -1,5 +1,6 @@
 /* P/S faz seçici: üç PhaseNet modelinin birleşimi (ağırlıklar SeisBench/INSTANCE, GEOFON, STEAD eğitimleri). Python sürümü: deprem/picker.py */
 import { HP1, sosfilt } from "./dsp.js";
+import { Polar } from "./polar.js";
 
 export const N = 3001;                                  // 100 Hz'de 30 s
 const PAD = 8;                                          // tamponların iki ucundaki sıfırlar: uçlarda ayrı döngü gerekmesin
@@ -106,7 +107,7 @@ function high(x) {
 }
 
 export class Picker {
-  constructor(files) { [this.instance, this.geofon, this.stead] = ["instance", "geofon", "stead"].map(k => new PhaseNet(files[k])); }
+  constructor(files) { [this.instance, this.geofon, this.stead] = ["instance", "geofon", "stead"].map(k => new PhaseNet(files[k])); this.polar = new Polar(files.polar); }
 
   /* x: Z-K-D hız (3 × 3001). → [P, S] olasılıkları. INSTANCE yakın, GEOFON uzak P'de; STEAD S'de en iyisi */
   probs(x) {

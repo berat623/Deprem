@@ -13,7 +13,8 @@ import * as moment from "./moment.js";
 import { SURE, WEAK, echo } from "./twin.js";
 import { records } from "./mseed.js";
 import { peaks } from "./picker.js";
-import { P, SG, XMAX, buildTable, lookup, takeoff } from "./ttimes.js";
+import { LEAD, TAIL } from "./polar.js";
+import { P, PG, SG, XMAX, buildTable, lookup, takeoff } from "./ttimes.js";
 import { Waves } from "./waves.js";
 
 /* region: yayımlanan bölge (enlem, boylam sınırları); lag: arşivlerin olağan gecikmesi (s) */
@@ -53,7 +54,7 @@ export class Engine {
     this.gates = new Map(); this.calls = []; this.unseen = new Map(); this.ran = new Map();                    // ön tetikleyiciler; bekleyen seçici çağrıları; henüz bakılmamış tetikler; bakılmış pencereler
     this.blind = new Set(); this.heard = new Set();                             // düşey sensörü ölü istasyonlar; kaydın sağlam olduğu görülen (istasyon, 10 s'lik dilim)
     this.picks = new Map(); this.fresh = new Map();                             // istasyon → pikler; 2 dakikalık dilim → ilişkilendirilmeyi bekleyen yeni pikler
-    this.events = []; this.polar = new Map(); this.swept = this.tied = this.tidied = 0; this.task = null; this.serial = 0; this.windows = 0;
+    this.events = []; this.polar = new Map(); this.unread = new Map(); this.swept = this.tied = this.tidied = 0; this.task = null; this.serial = 0; this.windows = 0;
     this.farEvent = makeEvent(null, [], 0, 0);                                  // uzak depremlerin dalgasına ait piklerin sahibi
     this.named = new Set();                                                     // bu çalıştırmada verilen kimlikler
     this.at = {};                                                               // istasyon → komşularının uzaklıkları (nearby)
@@ -92,7 +93,7 @@ export class Engine {
     if (this.tie(now, ready)) ready = true;
     for (const ev of [...this.events]) try { this.review(ev, now); } catch (e) { this.warn(`${ev.id || "deprem"} işlenemedi: ${e.stack}`); }        // bir depremdeki hesap hatası ötekileri bekletmesin
     if (this.task) this.slice();
-    return ready || this.task !== null;
+    return this.hear() || ready || this.task !== null;
   }
   sweep(now) {
     this.swept = now;
@@ -364,7 +365,7 @@ export class Engine {
       const sound = (ev.members.length >= 12 ? ev.q >= QMIN : this.assoc.check(ev.sol, ev.members, this.sees) > 0) && this.felt(ev);
       ev.weak = sound ? null : ev.weak ?? now;
       if (ev.weak !== null && now - ev.weak > 40) return this.withdraw(ev);
-      if (this.measure(ev) || ev.dirty || age < 120) this.firstMotion(ev);
+      if (this.measure(ev) || ev.dirty || ev.unread || age < 120) this.firstMotion(ev);
       this.moment(ev);
       ev.dirty = false;
       this.publish(ev, now);
@@ -452,29 +453,40 @@ export class Engine {
     rec.pga = top(acc); rec.pgv = top(v); rec.mmi = intensity.fromMotion(rec.pga, rec.pgv);
   }
 
-  /* rows: [azimut, çıkış açısı, yön, yanlış okunma olasılığı, uzaklık]. Uzak istasyonların Pn ışınları benzer açıyla çıkar, dalga biçimi yoksa fay düzlemini bağlamaz */
-  focal(rows, wave = null) { return wave || rows.filter(r => r[2] && r[4] < 150).length >= mechanism.MIN_POL / 2 ? mechanism.firstMotion(rows, wave) : null; }
+  /* rows: [azimut, çıkış açısı, yön, yanlış okunma olasılığı, uzaklık]. Uzak istasyonların Pn ışınları benzer açıyla çıkar, dalga biçimi yoksa fay düzlemini bağlamaz.
+     300 km'den yakında okunan P, kabuktan gelen Pg de olabilir: çözüme onun çıkış açısı da verilir */
+  focal(rows, depth, wave = null) { return wave || rows.filter(r => r[2] && r[4] < 150).length >= mechanism.MIN_POL / 2 ? mechanism.firstMotion(rows.map(r => [...r, r[4] < 300 ? takeoff(this.tab, r[4], depth, PG) : r[1]]), wave) : null; }
 
+  /* Sıradaki P'nin ilk hareketini okur: adım başına bir okuma (yaklaşık 40 ms), çözüm hiç beklemez. → okudu mu */
+  hear() {
+    const [[k, p] = []] = this.unread;
+    if (!k) return false;
+    this.unread.delete(k);
+    const [[x], [ok]] = this.waves.window(p.key, p.t - LEAD, p.t + TAIL);
+    this.polar.set(k, ok ? this.picker.polar.read(x, 100 * LEAD) : [0, 0.5]);
+    return true;
+  }
   /* İlk hareket yönleri (varsa dalga biçimleriyle birlikte) ile fay düzlemi */
   firstMotion(ev) {
     const rows = [];
+    ev.unread = false;
     ev.members.forEach((p, i) => {
       const d = ev.sol.dist[i];
       if (p.ph || d >= 400 || this.kind[p.key] !== "vel") return;
       const k = `${p.key}|${p.t.toFixed(2)}`;
       if (!this.polar.has(k)) {
-        if (this.waves.ends(p.key)[0] < p.t + 1) return;
-        this.polar.set(k, mechanism.polarity(this.waves.window(p.key, p.t - 4, p.t + 1)[0][0], 400));
+        if (this.waves.ends(p.key)[0] >= p.t + TAIL) { this.unread.set(k, p); ev.unread = true; }
+        return;
       }
       const [pol, doubt] = this.polar.get(k);
       if (!ev.sta.has(p.key)) ev.sta.set(p.key, { d, final: false, hp: 0, stage: "", ml: null });
-      ev.sta.get(p.key).pol = pol;
+      ev.sta.get(p.key).pol = pol * (1 - doubt);
       rows.push([ev.sol.az[i], ev.sol.toff[i], pol, doubt, d]);
     });
     const id = JSON.stringify([ev.wave?.n, rows.map(r => r.map(v => round(v, 2)))]);              // değişmeyen veriyle arama yinelenmez
     if (id === ev.rows) return;
     ev.rows = id;
-    ev.fm = this.focal(rows, ev.wave?.fit);
+    ev.fm = this.focal(rows, ev.sol.depth, ev.wave?.fit);
     if (ev.fm && ev.wave) ev.fm.waves = ev.wave.n;
   }
 
@@ -645,7 +657,7 @@ export class Engine {
     for (const r of rows) ev.sta.set(r.key, { ...r, d: this.assoc.gap(sol, this.assoc.idx.get(r.key)), ml: r.ml ?? null });
     const ml = e.ml ?? { value: e.mag, err: e.magerr, n: e.nmag }, last = e.history?.at(-1)?.mag, guess = e.magtype !== "Mw" && ml.value - last > 1;           // P'den kestirimler bir ara ölçüm gibi saklanmıştı
     ev.ml = [guess ? last : ml.value, ml.err, ml.n];
-    ev.fm = this.focal(rows.filter(r => r.p && r.pol).map(r => { const i = this.assoc.idx.get(r.key), d = this.assoc.gap(sol, i); return [azimuth(sol.lat, sol.lon, r.lat, r.lon), takeoff(this.tab, d, sol.depth, P), r.pol, 0.2, d]; }));            // eski okumaların güveni saklanmamış
+    ev.fm = this.focal(rows.filter(r => r.p && r.pol).map(r => { const i = this.assoc.idx.get(r.key), d = this.assoc.gap(sol, i); return [azimuth(sol.lat, sol.lon, r.lat, r.lon), takeoff(this.tab, d, sol.depth, P), Math.sign(r.pol), Math.abs(r.pol) < 1 ? 1 - Math.abs(r.pol) : 0.2, d]; }), sol.depth);            // eski okumaların güveni saklanmamış
     const out = this.view(ev, e.status);
     out.mech.unshift(...tensors);
     if (!guess) for (const k of ["mag", "magtype", "magerr", "nmag", "ml"]) out[k] = e[k];

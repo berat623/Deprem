@@ -6,6 +6,7 @@ import calibration from "../../deprem/data/calibration.json.gz";
 import geofon from "../../deprem/data/geofon.onnx";
 import instance from "../../deprem/data/instance.onnx";
 import places from "../../deprem/data/places.json.gz";
+import polar from "../../deprem/data/polar.bin";
 import rapor from "../../deprem/data/rapor.bin";
 import stations from "../../deprem/data/stations.json.gz";
 import stead from "../../deprem/data/stead.onnx";
@@ -59,7 +60,7 @@ export class Motor extends DurableObject {
       const town = new Places(towns);
       /* Haritaların verisi yalnız rapor hazırlanırken bellekte durur */
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await unzip(rapor), waves: waves && await json(waves) }) });
-      this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
+      this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead, polar }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
         store: this.store, open, web, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
       this.service.start();
     });

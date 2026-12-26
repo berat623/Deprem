@@ -17,7 +17,7 @@ async function skew() {
 }
 
 try {
-  const [all, places, calibration, off, ...models] = await Promise.all([...["stations", "places", "calibration"].map(f => unzip(`${f}.json.gz`)), skew(), ...["instance", "geofon", "stead"].map(async k => [k, new Uint8Array(await (await file(`${k}.onnx`)).arrayBuffer())])]);
+  const [all, places, calibration, off, ...models] = await Promise.all([...["stations", "places", "calibration"].map(f => unzip(`${f}.json.gz`)), skew(), ...["instance.onnx", "geofon.onnx", "stead.onnx", "polar.bin"].map(async f => [f.split(".")[0], new Uint8Array(await (await file(f)).arrayBuffer())])]);
   const inv = Object.fromEntries(Object.entries(all).filter(([, s]) => s.live === "earthscope"));
   const service = new Service({ inv, calibration, places: new Places(places), picker: new Picker(Object.fromEntries(models)), table: buildTable(), store: new Memory(), open: socket, servers: SERVERS.filter(s => s.name === "earthscope"), clock: () => Date.now() / 1000 + off, send: m => postMessage(m) });
   onmessage = ({ data }) => { const r = service.route(data.path); postMessage({ reply: data.id, body: r?.status === 200 ? r.body : null }); };

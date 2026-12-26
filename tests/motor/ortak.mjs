@@ -14,7 +14,7 @@ import { buildTable } from "../../deprem/web/motor/ttimes.js";
 
 const at = p => new URL(`../../${p}`, import.meta.url), unzip = p => JSON.parse(zlib.gunzipSync(fs.readFileSync(at(p))));
 export const INV = unzip("deprem/data/stations.json.gz"), CALIBRATION = unzip("deprem/data/calibration.json.gz"), TABLE = buildTable();
-export const PLACES = new Places(unzip("deprem/data/places.json.gz")), PICKER = new Picker(Object.fromEntries(["instance", "geofon", "stead"].map(k => [k, new Uint8Array(fs.readFileSync(at(`deprem/data/${k}.onnx`)))])));
+export const PLACES = new Places(unzip("deprem/data/places.json.gz")), PICKER = new Picker(Object.fromEntries(["instance.onnx", "geofon.onnx", "stead.onnx", "polar.bin"].map(f => [f.split(".")[0], new Uint8Array(fs.readFileSync(at(`deprem/data/${f}`)))])));
 export const json = name => JSON.parse(fs.readFileSync(at(`tests/data/${name}.json`)));
 
 /* Dosyadaki kayıtlar: { key, cha, t0, end, bytes } */

@@ -1,10 +1,10 @@
 /* Fay düzlemi: yönleri bilinen yapay depremler */
 import assert from "node:assert/strict"; import test from "node:test";
-import { TRIALS, firstMotion, kagan, polarity, tensor, trial } from "../../deprem/web/motor/mechanism.js";
+import { TRIALS, firstMotion, kagan, tensor, trial } from "../../deprem/web/motor/mechanism.js";
 import { RAD, dist } from "../../deprem/web/motor/geo.js";
-import { P, SG, lookup } from "../../deprem/web/motor/ttimes.js";
+import { P, PG, SG, lookup, takeoff } from "../../deprem/web/motor/ttimes.js";
 import { makeEvent } from "../../deprem/web/motor/engine.js";
-import { INV, TABLE, inverted, motor, synthetic } from "./ortak.mjs";
+import { INV, PICKER, TABLE, inverted, motor, synthetic } from "./ortak.mjs";
 
 const PLANE = [40, 65, -30];
 function* rng(seed) { for (;;) { seed = seed * 48271 % 2147483647; yield seed / 2147483647; } }
@@ -30,10 +30,22 @@ test("beklenen hata dürüsttür: az ve şüpheli okuma nitelikli sayılmaz", ()
   const weak = firstMotion(rays(9, 1, 0.3)); assert.equal(weak.quality, "D"); assert.ok(weak.spread > 38);
 });
 
-test("ilk hareketin yönü seçilen ana yakınsa güvenilir sayılır", () => {
-  const next = rng(5), noise = Array.from({ length: 500 }, () => next.next().value - 0.5), shift = (at, amp) => noise.map((v, i) => v + (i >= at ? amp * Math.sin((i - at) / 6) : 0));
-  const [up, sure] = polarity(shift(400, 12), 400), [down] = polarity(shift(402, -12), 400), [late, unsure] = polarity(shift(430, 12), 400);
-  assert.deepEqual([up, down, late], [1, -1, 1]); assert.ok(sure < 0.1 && unsure > sure + 0.1); assert.deepEqual(polarity(noise, 400), [0, 0.5]);
+test("gürültüde yön okunmaz", () => {
+  const next = rng(5); for (let k = 0; k < 3; k++) assert.deepEqual(PICKER.polar.read(Float32Array.from({ length: 1020 }, () => (next.next().value + next.next().value + next.next().value - 1.5) * 1e-8), 800), [0, 0.5]);
+});
+test("yönler sıra sıra okunur, okununca çözüm yenilenir; güveni depremle birlikte saklanır", () => {
+  const spot = { lat: 38.3, lon: 39.3 }, keys = Object.keys(INV).filter(k => INV[k].vel).sort((a, b) => dist(spot.lat, spot.lon, INV[a].lat, INV[a].lon) - dist(spot.lat, spot.lon, INV[b].lat, INV[b].lon)).slice(0, 12), inv = Object.fromEntries(keys.map(k => [k, INV[k]])), T = 1.75e9, asked = [];
+  const eng = motor(inv, { clock: () => T + 60 }), members = keys.map(key => ({ key, ph: 0, t: T + lookup(TABLE, dist(spot.lat, spot.lon, INV[key].lat, INV[key].lon), 10, P), prob: 0.9, snr: 20 })), sol = eng.assoc.solve(members, [spot.lat, spot.lon]), ev = makeEvent(sol, members, 10, T);
+  eng.picker = { polar: { read: (x, i) => { asked.push(x[i]); return [asked.length % 2 ? 1 : -1, 0.1]; } } }; eng.waves.ends = () => [T + 60]; eng.waves.window = (key, a, b) => [[new Float32Array(Math.round((b - a) * 100)).fill(7)], [true]];
+  eng.firstMotion(ev); assert.equal(ev.fm, null); assert.ok(ev.unread); assert.equal(asked.length, 0);
+  assert.equal(eng.step(), true); assert.equal(asked.length, 1); while (eng.step()); assert.equal(asked.length, 12); assert.ok(asked.every(v => v === 7));
+  eng.firstMotion(ev); assert.ok(!ev.unread && ev.fm); assert.deepEqual([...new Set([...ev.sta.values()].map(r => r.pol))].sort(), [-0.9, 0.9]);
+});
+
+/* 150–250 km'de ilk varış Moho'da kırılan zayıf dalgadır, okunan yön çoğunlukla arkasından gelen kabuk dalgasınındır */
+test("uzak istasyonun yönü, kabuktan gelen dalganın çıkış açısıyla değerlendirilir", () => {
+  const eng = motor(), z = 8, all = rays(36).map(([az], i) => { const d = 150 + i * 37 % 100, ih = takeoff(TABLE, d, z, PG), m = tensor(...PLANE), a = az * RAD, h = ih * RAD, g = [Math.sin(h) * Math.cos(a), Math.sin(h) * Math.sin(a), Math.cos(h)]; return [az, takeoff(TABLE, d, z, P), Math.sign(g.reduce((s, x, j) => s + x * (m[j][0] * g[0] + m[j][1] * g[1] + m[j][2] * g[2]), 0)), 0.05, d]; });
+  const flat = new Float64Array(TRIALS), [both, first] = [eng.focal(all, z, flat), firstMotion(all, flat)].map(f => kagan(f.plane1, PLANE)); assert.ok(both < 20 && both < first - 5, `${both} ${first}`);
 });
 
 /* 3,3 büyüklüğünde yapay deprem: altı istasyonun hesaplanan yer hareketi, üstünde gürültü */

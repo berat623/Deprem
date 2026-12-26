@@ -7,7 +7,7 @@ import { dist } from "../../deprem/web/motor/geo.js";
 import { overall } from "../../deprem/web/motor/magnitude.js";
 import { kagan } from "../../deprem/web/motor/mechanism.js";
 import { P, SG, lookup } from "../../deprem/web/motor/ttimes.js";
-import { INV, TABLE, inverted, motor, near, record, synthetic } from "./ortak.mjs";
+import { INV, PICKER, TABLE, inverted, motor, near, record, synthetic } from "./ortak.mjs";
 
 const AT = { lat: 37.2, lon: 37, depth: 10, t0: 1.79e9, dist: [], az: [], toff: [], res: [], smaj: 3, smin: 2, saz: 0, gap: 90, dmin: 20, rms: 0.3, zerr: 3 }, RAIL = { KO: 5.23e6, GE: 8.24e6 }, W = 6 * Math.PI;
 const away = key => dist(AT.lat, AT.lon, INV[key].lat, INV[key].lon), when = (key, c) => AT.t0 + lookup(TABLE, away(key), AT.depth, c);
@@ -76,7 +76,7 @@ test("tavana vuran kayıttan varış okunmaz", () => {
   for (const [mag, n] of [[5, 1], [7.5, 0]]) {
     const [eng] = quake(["KO.BNN"], mag), end = when("KO.BNN", SG) + 25, probs = [0, 1].map(() => new Float32Array(3001));
     for (let i = -20; i <= 20; i++) probs[0][1500 + i] = 0.9 - 0.04 * Math.abs(i);
-    eng.picker = { probs: () => probs };
+    eng.picker = { ...PICKER, probs: () => probs };
     assert.equal(eng.look("KO.BNN", end, end).length, 1); assert.equal(eng.picksOf("KO.BNN").length, n, `M${mag}`);
   }
 });
