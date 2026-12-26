@@ -49,16 +49,16 @@ test("SeedLink v3: bir kerede tek komut yanıtlayan eski sunucuya komutlar sıra
   assert.deepEqual(f.log[0].lines.map(l => l.split(" ")[0]), ["HELLO", "STATION", "SELECT", "TIME", "STATION", "SELECT", "TIME", "END"]);
 });
 
-test("kapısı açılmayan sunucuya WebSocket'li kapısından bağlanılır, çeyrek saatte bir asıl kapı yeniden denenir, yedek günde dört saati geçmez (26.12.2026, EarthScope'un kapısı on dakika kapalı kaldı)", async () => {
-  const run = async (server, more, enough) => {
-    let t = 20800 * 86400; const tries = [], stop = { on: false }, f = fake(ok, () => [join("SL000001", rec(t)), join("SL000002", rec(t + 1))]), web = s => { tries.push("yedek"); return f.open(s); };
-    stream({ open: async s => { tries.push("asıl"); if (more.shut(tries)) throw new Error("kapı kapalı"); return f.open(s); }, web, server, stations: new Map([["KO.AAA", [["", "HH"]]]]), onData: () => { if (tries.at(-1) === "yedek") t += more.step ?? 500; more.data?.(tries); }, clock: () => t, retry: 0.001, stop });
+test("kapısı açılmayan sunucuya WebSocket'li kapısından bağlanılır, çeyrek saatte bir asıl kapı yeniden denenir; yedekten yalnız düşey kanallar ve günde sayılı ileti alınır (26.12.2026, EarthScope)", async () => {
+  const run = async (shut, enough, web = "wss://h", data = () => {}) => {
+    let t = 20800 * 86400; const tries = [], stop = { on: false }, f = fake(ok, () => [join("SL000001", rec(t)), join("SL000002", rec(t + 1))]), door = (name, closed) => async s => { tries.push(name); if (closed()) throw new Error("kapı kapalı"); return f.open(s); };
+    stream({ open: door("asıl", () => shut(tries)), web: door("yedek", () => false), server: { name: "x", host: "h", proto: 3, web }, stations: new Map([["KO.AAA", [["", "HH"], ["00", "HN"]]]]), onData: () => { if (tries.at(-1) === "yedek") t += 500; data(tries); }, clock: () => t + (tries.length > 8 ? 86400 : 0), quota: 4, retry: 0.001, stop });
     try { await until(() => enough(tries)); } finally { stop.on = true; f.end(); }
-    return tries;
-  }, server = { name: "x", host: "h", proto: 3, web: "wss://h/seedlink" }, spare = v => v.filter(x => x === "yedek").length;
-  let seen = 0; assert.deepEqual(await run(server, { shut: v => v.length < 3, data: v => { if (v.length === 3) seen++; } }, () => seen === 2), ["asıl", "yedek", "asıl"]);                 // asıl kapı açılınca orada kalır
-  assert.deepEqual((await run({ ...server, web: undefined }, { shut: () => true }, v => v.length === 3)).slice(0, 3), ["asıl", "asıl", "asıl"]);
-  assert.equal(spare(await run(server, { shut: () => true, step: 3600 }, v => v.length > 3 && v.slice(-3).every(x => x === "asıl"))), 4);
+    return { tries: tries.map(x => x[0]).join(""), asked: f.log.map(c => c.lines.filter(l => /^SELECT/.test(l)).join()) };
+  };
+  let seen = 0; assert.deepEqual(await run(v => v.length < 3, () => seen === 2, "wss://h", v => { if (v.length === 3) seen++; }), { tries: "aya", asked: ["SELECT HHZ.D", "SELECT HH?.D,SELECT 00HN?.D"] });                  // asıl kapı açılınca orada kalır
+  assert.equal((await run(() => true, v => v.length >= 10)).tries.slice(0, 10), "ayayaaaaay");                                                                   // 4 ileti dolunca yedek biter, ertesi gün yeniden açılır
+  assert.equal((await run(() => true, v => v.length >= 4, null)).tries.slice(0, 4), "aaaa");
 });
 
 test("açılmayan kapı sonsuza dek beklenmez, geç açılan bağlantı kapatılır", async () => {

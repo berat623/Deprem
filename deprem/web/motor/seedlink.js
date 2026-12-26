@@ -8,7 +8,7 @@ export const SERVERS = [
   { name: "niggg", host: "195.96.231.100", port: 18000, proto: 3, single: true }, { name: "snac", host: "snac.gein.noa.gr", port: 18000, proto: 3, single: true },
 ];
 const STALL = 60, BACKLOG = 900;                                                // s; bu kadar süre paket gelmezse bağlantı yenilenir; kopmadan sonra en çok bu kadar geriye gidilir
-const LEASE = 900, SPARE = 4 * 3600;                                            // s; yedek kapıda kalma süresi; günlük toplamı. shortcut: Cloudflare gelen 20 iletiyi bir istek sayabilir (saatte 12.000, günlük sınır 100.000); ücretli planda gerekmez
+const LEASE = 900;                                                              // s; yedek kapıda kalma süresi: sonra asıl kapı yeniden denenir
 const latin = b => String.fromCharCode(...b), sleep = s => new Promise(r => setTimeout(r, 1000 * s));
 
 /* Sunucudan istenecek kanallar: istasyon → [[loc, bant]] */
@@ -54,7 +54,7 @@ async function within(s, opening) {
   try { return await Promise.race([opening, late]); } catch (e) { opening.then(link => link.close(), () => {}); throw e; } finally { clearTimeout(timer); }
 }
 
-async function session({ open, server, stations, onData, clock, backlog, patience, stop, until }, last) {
+async function session({ open, server, stations, onData, clock, backlog, patience, going }, last) {
   const link = await within(patience, open(server)), rd = new Reader(link), v4 = server.proto === 4;
   try {
     link.write("HELLO\r\n"); await rd.line(); await rd.line();
@@ -63,7 +63,7 @@ async function session({ open, server, stations, onData, clock, backlog, patienc
     for (const [key, sels] of stations) {
       const [net, sta] = key.split("."), t = new Date(1000 * Math.max(last.get(key) ?? now - backlog, now - BACKLOG)).toISOString().slice(0, 19);
       if (v4) cmds.push(`STATION ${net}_${sta}`, ...sels.map(([loc, b]) => `SELECT ${loc}_${b[0]}_${b[1]}_*`), `DATA ALL ${t}Z`);
-      else cmds.push(`STATION ${sta} ${net}`, ...sels.map(([loc, b]) => `SELECT ${loc}${b}?.D`), `TIME ${t.replace(/[-T:]/g, ",")}`);
+      else cmds.push(`STATION ${sta} ${net}`, ...sels.map(([loc, b, c = "?"]) => `SELECT ${loc}${b}${c}.D`), `TIME ${t.replace(/[-T:]/g, ",")}`);
     }
     /* Komutlar birlikte gönderilir; single: bir kerede gelen komutların yalnız ilkini yanıtlayan eski sunucuya tek tek. Reddedilen istasyon ötekileri engellemez */
     for (const part of server.single ? cmds.map(c => [c]) : [cmds]) {
@@ -71,7 +71,7 @@ async function session({ open, server, stations, onData, clock, backlog, patienc
       for (const _ of part) await rd.line();
     }
     link.write("END\r\n");
-    while (!stop.on && clock() < until) {
+    while (going()) {
       await rd.need(v4 ? 17 : 520);
       let size = 520, skip = 8, info = false;
       if (v4) {
@@ -89,18 +89,18 @@ async function session({ open, server, stations, onData, clock, backlog, patienc
 }
 
 /* stop.on verilene dek dönmez. stations: istasyon → [[loc, bant]]; backlog: ilk açılışta geriye dönük saniye; retry: kopunca beklenecek süre (s); patience: kapının açılması için tanınan süre (s).
-   web: sunucunun asıl kapısından hiç veri gelmeyince denenecek açıcı (26.12.2026'da EarthScope'un 18000 kapısı on dakika kapalı kaldı, web kapısı çalışıyordu) */
-export async function stream({ open, web, server, stations, onData, clock = () => Date.now() / 1000, backlog = 180, retry = 2, patience = 10, stop = {}, warn = () => {} }) {
-  const last = new Map(), day = () => Math.floor(clock() / 86400);
+   web: sunucunun asıl kapısından hiç veri gelmeyince denenecek açıcı (26.12.2026'da EarthScope'un 18000 kapısı yeni bağlantı kabul etmedi, web kapısı çalışıyordu); arşivdeki gibi yalnız düşey kanallar istenir.
+   quota: oradan günde alınacak en çok ileti. shortcut: Cloudflare gelen 20 iletiyi bir istek sayabilir, ücretsiz sınır günde 100.000 istek; 56 istasyonun düşeyi günde 1,28 milyon ileti */
+export async function stream({ open, web, server, stations, onData, clock = () => Date.now() / 1000, backlog = 180, retry = 2, patience = 10, quota = 1.3e6, stop = {}, warn = () => {} }) {
+  const last = new Map(), lean = new Map([...stations].map(([key, [[loc, band]]]) => [key, [[loc, band, "Z"]]])), day = () => Math.floor(clock() / 86400);
   let spare = false, today = day(), spent = 0;
   for (let wait = retry; !stop.on;) {
     const t = clock();
     let got = false;
-    try { await session({ open: spare ? web : open, server, stations, onData: b => { got = true; onData(b); }, clock, backlog, patience, stop, until: spare ? t + LEASE : Infinity }, last); }
+    try { await session({ open: spare ? web : open, server, stations: spare ? lean : stations, onData: b => { got = true; spent += spare; onData(b); }, clock, backlog, patience, going: () => !stop.on && (!spare || clock() < t + LEASE && spent < quota) }, last); }
     catch (e) { warn(`${server.name} ${spare ? "yedek " : ""}bağlantısı: ${e.message}, ${wait.toFixed(0)} s sonra yeniden`); }
     if (day() !== today) { today = day(); spent = 0; }
-    if (spare) spent += clock() - t;
-    spare = !spare && !got && !!web && !!server.web && spent < SPARE;
+    spare = !spare && !got && !!web && !!server.web && spent < quota;
     await sleep(wait);
     wait = clock() - t > 120 ? retry : Math.min(wait * 2, 30);
   }
