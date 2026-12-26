@@ -6,9 +6,9 @@ import { Share, buffer, text } from "../../bulut/src/paylas.js";
 const VAN = { id: "20261224093221", t0: 1798104741, lat: 38.97, lon: 43.7, depth: 8.7, mag: 3.1, magtype: "ML", grade: "A", nsta: 26, place: "Muradiye (Van)", near: "Açıkyol" };
 /* Kayıt gerçek depo gibi kopya tutar; saat ve Buffer elde */
 function kur(saved = new Map()) {
-  const s = { now: VAN.t0 + 60, posts: [], fail: null, warned: [] };
+  const s = { now: VAN.t0 + 60, posts: [], tried: 0, fail: null, warned: [] };
   s.share = new Share({ storage: { get: async k => structuredClone(saved.get(k)), put: async (k, v) => void saved.set(k, structuredClone(v)) }, clock: () => s.now, warn: m => s.warned.push(m),
-    link: { find: async () => { if (s.fail) throw new Error(s.fail); }, post: async t => { if (s.fail) throw new Error(s.fail); s.posts.push(t); } } });
+    link: { find: async () => { if (s.fail) throw new Error(s.fail); }, post: async t => { s.tried++; if (s.fail) throw new Error(s.fail); s.posts.push(t); } } });
   s.event = (e = {}) => s.share.see({ type: "event", event: { ...VAN, ...e } });
   s.cancel = (id = VAN.id) => s.share.see({ type: "cancel", id });
   s.tick = sec => { s.now += sec; return s.share.see({ type: "status" }); };
@@ -35,13 +35,26 @@ test("bir deprem bir kez paylaşılır: güncellenince, kimliği değişince ve 
 
 test("küçük, ön büyüklükte, zayıf, az istasyonlu ya da eski deprem paylaşılmaz; koşul sonradan sağlanınca paylaşılır", async () => {
   const s = kur();
-  for (const e of [{ mag: 2.94 }, { magtype: "MLp" }, { grade: "D" }, { nsta: 7 }]) await s.event(e);
+  for (const e of [{ mag: 1.94 }, { magtype: "MLp" }, { grade: "D" }, { nsta: 7 }]) await s.event(e);
   assert.equal(s.posts.length, 0);
-  await s.event({ mag: 2.95 });
+  await s.event({ mag: 1.95 });
   assert.equal(s.posts.length, 1);
   const late = kur(); late.now = VAN.t0 + 1300;
   await late.event();
   assert.equal(late.posts.length, 0);
+});
+
+test("büyük bir artçı dizisinde sınır yükselir: küçükler payı bitirmez, büyükler hep paylaşılır; pay açılınca sınır iner", async () => {
+  const s = kur(), at = (n, mag) => { s.now = VAN.t0 + n * 60 + 50; return s.event({ id: `a${n}`, t0: VAN.t0 + n * 60, mag }); };
+  for (let n = 0; n < 60; n++) await at(n, 2.1);
+  assert.equal(s.posts.length, 40);
+  for (let n = 60; n < 80; n++) await at(n, 3);
+  assert.equal(s.posts.length, 48);
+  await at(80, 4); assert.equal(s.posts.length, 49);
+  await at(1600, 2.1); assert.equal(s.posts.length, 50);                         // ertesi gün
+  const month = kur(new Map([["paylasilan", Array.from({ length: 800 }, (_, i) => ({ id: `b${i}`, t0: 0, lat: 0, lon: 0, at: VAN.t0 - 86400 * (2 + i / 40), gone: 0 }))]]));
+  await month.event({ mag: 2.9 }); assert.equal(month.posts.length, 0);
+  await month.event({ mag: 3 }); assert.equal(month.posts.length, 1);
 });
 
 test("geri çekilen deprem için üç dakika sonra düzeltme paylaşılır; deprem bu arada dönerse paylaşılmaz", async () => {
@@ -65,6 +78,9 @@ test("Buffer yanıt vermezse yarım dakika sonra yeniden denenir, geri çekilen 
   assert.equal(s.posts.length, 1); assert.equal(s.share.state.error, null);
   const t = kur(); await t.tick(1); t.fail = "yok"; await t.event(); await t.cancel(); t.fail = null; await t.tick(60);
   assert.equal(t.posts.length, 0);
+  const u = kur(); await u.tick(1); u.fail = "sınır doldu"; await u.event();      // her deneme aylık paydan gider
+  for (let i = 0; i < 240; i++) await u.tick(5);
+  assert.ok(u.tried > 3 && u.tried < 8, `${u.tried} deneme`);
 });
 
 test("Buffer: X kanalı bulunur, gönderi hemen paylaşılır; 200 ile gelen hata da hatadır", async () => {

@@ -87,7 +87,7 @@ Motorda bir değişiklik yapınca 2. adımı yineleyin. Günlük için Cloudflar
 
 ### X'te (Twitter) paylaşım
 
-Motor, M 3.0 ve üzeri depremi büyüklüğü oturur oturmaz X'te paylaşır, geri çekilen deprem için düzeltme yazar ([paylas.js](bulut/src/paylas.js)). X'in kendi arayüzü ücretli olduğundan gönderiler [Buffer](https://buffer.com)'ın ücretsiz hesabından gider.
+Motor, M 2.0 ve üzeri depremi büyüklüğü oturur oturmaz X'te paylaşır, geri çekilen deprem için düzeltme yazar. Büyük bir artçı dizisinde ücretsiz pay bitmesin diye sınır 3.0'a, sonra 4.0'a çıkar ([paylas.js](bulut/src/paylas.js)). X'in kendi arayüzü ücretli olduğundan gönderiler [Buffer](https://buffer.com)'ın ücretsiz hesabından gider.
 
 1. Buffer'da hesap açıp X hesabınızı bağlayın, [API sayfasında](https://publish.buffer.com/settings/api) bir anahtar oluşturun.
 2. Anahtarı motora verin (komut sorunca yapıştırın):
