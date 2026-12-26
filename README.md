@@ -10,6 +10,7 @@ Türkiye ve yakın çevresi için bağımsız deprem çözümleme sistemi. Yaln�
 
 1. **Canlı katman.** 97 istasyon SeedLink ile saniyeler içinde gelir. Üç PhaseNet modeli P ve S dalgalarını okur, okumalar bölge genelinde aranan bir depremle eşleşince ilk çözüm ekrana düşer. Çözüm her saniye yeni verilerle iyileşir.
 2. **Arşiv katmanı.** KOERI, Atina ve Bulgaristan'ın istasyonları ile AFAD'ın arşivi açık üç istasyonu (Andırın, Aydın, Eskişehir), toplam 340 kadar istasyon sürekli taranır; bu veriler 5–6 dakika geriden gelir, bir tur Atina'da 1, KOERI'de 1–2 dakika sürer. Küçük depremleri bu katman yakalar, büyüklerin konumunu ve fay düzlemini yakın istasyonlarla kesinleştirir. Tarama yalnızca düşey kayıtları alır. Bunlar bir depremden kuşkulandırır ama kanıt yetmezse, yakın istasyonların yatay kayıtları ayrıca istenir: S dalgası varsa deprem yayımlanır, yoksa kuşku düşer.
+3. **İkinci tarama.** Arşiv, 45 dakikadan eski kayıtlarla boş zamanda bir kez daha okunur. Bu kez her yirmi dakikaya bütün istasyonların kaydı bir aradayken bakılır; kaydı geciken ya da motor kapalıyken geçen depremler böyle bulunup listeye eklenir. Motor durursa kaldığı yerden sürer, en çok üç gün geriye gider. Büyük bir deprem sürerken bekler.
 
 | Hesap | Yöntem |
 |---|---|
@@ -17,6 +18,7 @@ Türkiye ve yakın çevresi için bağımsız deprem çözümleme sistemi. Yaln�
 | Büyüklük | İlk saniyelerde P dalgasından ML, S gelince Türkiye'nin azalım bağıntısı ve istasyon düzeltmeleriyle Wood-Anderson ML, 3,4 ve üzerinde moment tensöründen Mw |
 | Fay düzlemi | 3,0 ve üzerinde dalga biçimi uydurmasıyla moment tensörü. Moment tensörü yetmezse olası bütün düzlemler taranır; ilk hareket yönleriyle dalga biçimleri birlikte değerlendirilir, beklenen hatası büyük olan çözüm yayımlanmaz. Yönü, bu iş için eğitilmiş ayrı bir yapay zekâ modeli (EquiPol) okur ve emin olmadığını okunmamış sayar |
 | Art arda depremler | Aynı yerde birkaç saniye arayla olan iki depremin dalgaları birbirine benzer; motor ikinci depremi kaydın kendi kendisiyle benzerliğinden ayırır |
+| İki istasyonlu depremler | Yalnız iki istasyonda açık görülen küçük deprem, P ve S varışları aynı yerdeki eski bir depreminkiyle yarım saniye içinde örtüşüyorsa yayımlanır |
 | Şiddet | İstasyonlarda ölçülen ivme ve hız, yerleşimler için uzaklık azalım bağıntısı |
 
 ### Analiz raporu
@@ -181,6 +183,7 @@ Aralık 2026 depremlerinin ham kayıtlarıyla ölçüldü.
 - Canlı ağın seçemediği küçük depremler 6–8 dakika sonra görünür.
 - Bulut motoru, Python motorunun bulduğu 29 küçük depremin (M1,0–3,0) 26'sını aynı kayıtlardan buldu; konum farkının ortancası 0,6 km. Kaçırdığı üçünde dalga gürültü düzeyindeydi ya da konum çok belirsizdi.
 - Her deprem yakalanamaz. AFAD'ın 1.100'ü aşkın istasyonundan yalnız altısının verisine dışarıdan ulaşılır (üçü ORFEUS arşivinde, Çatalca, Kandıra ve Bayramiç ise Bulgaristan'ın veri alışverişi sunucusunda); çok küçük depremler ve büyük bir depremin hemen ardındaki artçılar kaçabilir.
+- 24–26 Aralık 2026'da, M1,5 ve üzerinde, Kandilli listesindeki 166 depremin 145'i (%87), AFAD listesindeki 144 depremin 118'i (%82) ilk geçişte bulunmuştu. Kaçanların çoğu yalnız bir ya da iki açık istasyonda seçilen küçük depremlerdir. İkinci tarama, denendiği bir saatlik kayıtta bunlardan üçünü daha buldu.
 - 6 Şubat 2023'ün iki büyük depremi, o günün kayıtlarıyla motora oynatıldı. M7,8 85 saniyede listeye girdi ve 113. saniyede 7,8 oldu; M7,5 74 saniyede girdi ve 94. saniyede 7,5 oldu. Fay düzlemleri USGS'ninkinden 23° ve 41° farklıdır. İlk dakikaların büyük artçılarından üçü bulundu; M7,5'in iki dakika ardındaki 6,0 onun dalgaları içinde kaldı, kaçtı. Yüzlerce kilometrelik kırık tek nokta sayıldığından böyle bir depremde kırığın uçlarındaki şiddet düşük hesaplanır.
 - Fay düzlemi AFAD, Kandilli ve yabancı kurumlarca da çözülmüş 15 Türkiye depremi (M3,5–5,4), gerçek gürültüyle küçültülerek denendi. Büyüklük 3,5 olunca 11'inin düzlemi gösterilebildi (ortanca fark 17°), 3,2 olunca 8'inin (23°), 3,0 olunca 3'ünün. İlk hareket yönünü okuyan model, 3,2 büyüklüğünde okuduğu yönlerin %75'ini doğru bildi; eski kuralda bu %62 idi.
 - Yanlış bir çözüm yayımlanırsa motor sonraki verilerle onu geri çeker. "Kalite D" zayıf çözüm demektir.

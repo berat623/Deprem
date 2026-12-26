@@ -261,11 +261,15 @@ export class Associator {
     return out;
   }
 
-  /* Az istasyonlu çözümün, istasyonların dizildiği doğrunun öbür yakasındaki ikizi: iki S−P farkı ikisine de uyar, aramada hangisinin önce çıkacağı rastlantıdır. Kanıtı güçlü olan kalır */
+  /* İstasyonların (varsa S okuyanların) dizildiği doğrunun öbür yakasındaki yer: iki S−P farkı ikisine de uyar → [enlem, boylam] */
+  mirror(s, m) {
+    const two = keysOf(m.filter(p => p.ph)), i = [...(two.size > 1 ? two : keysOf(m))].map(k => this.idx.get(k)), kx = 111.32 * Math.cos(s.lat * RAD), x = i.map(k => (this.slon[k] - s.lon) * kx), y = i.map(k => (this.slat[k] - s.lat) * 111.2), mean = v => v.reduce((a, b) => a + b) / v.length, mx = mean(x), my = mean(y);
+    const a = Math.atan2(2 * mean(x.map((v, k) => (v - mx) * (y[k] - my))), mean(x.map(v => (v - mx) ** 2)) - mean(y.map(v => (v - my) ** 2))) / 2, off = 2 * (mx * Math.sin(a) - my * Math.cos(a));
+    return [s.lat - off * Math.cos(a) / 111.2, s.lon + off * Math.sin(a) / kx];
+  }
+  /* Az istasyonlu çözüm ile öbür yakadaki ikizinden aramada hangisinin önce çıkacağı rastlantıdır: kanıtı güçlü olan kalır */
   across(found, pool, alive) {
-    const [s, m] = found, two = keysOf(m.filter(p => p.ph)), i = [...(two.size > 1 ? two : keysOf(m))].map(k => this.idx.get(k)), kx = 111.32 * Math.cos(s.lat * RAD), x = i.map(k => (this.slon[k] - s.lon) * kx), y = i.map(k => (this.slat[k] - s.lat) * 111.2), mean = v => v.reduce((a, b) => a + b) / v.length, mx = mean(x), my = mean(y);
-    const a = Math.atan2(2 * mean(x.map((v, k) => (v - mx) * (y[k] - my))), mean(x.map(v => (v - mx) ** 2)) - mean(y.map(v => (v - my) ** 2))) / 2, off = 2 * (mx * Math.sin(a) - my * Math.cos(a)), n = this.doubts.length;
-    const other = this.refine({ ...s, lat: s.lat - off * Math.cos(a) / 111.2, lon: s.lon + off * Math.sin(a) / kx, smaj: 18 }, pool, alive, new Set());
+    const [s, m] = found, [lat, lon] = this.mirror(s, m), n = this.doubts.length, other = this.refine({ ...s, lat, lon, smaj: 18 }, pool, alive, new Set());
     this.doubts.length = n;
     return other && this.evidence(other[0], other[1], alive) > this.evidence(s, m, alive) ? other : found;
   }

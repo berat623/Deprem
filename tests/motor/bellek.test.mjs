@@ -99,3 +99,10 @@ test("süren depremin dalga çizimleri bellekte sıkı durur: büyük depremin a
   assert.ok(kept.length > 10 && kept.every(c => c.byteLength === 2 * c.length));
   assert.ok(sent.length > 10 && sent.every(c => Array.isArray(c) && Math.max(...c.map(Math.abs)) === 999), "sayfa düz dizi bekler");
 });
+
+test("yatay kayıt yoksa S modeli boşuna çalıştırılmaz, P değişmez", () => {
+  const x = [Float32Array.from({ length: 3001 }, (_, i) => Math.sin(i / 7) * (i > 1500 ? 9 : 1)), new Float32Array(3001), new Float32Array(3001)], run = PICKER.stead.run.bind(PICKER.stead);
+  let turns = 0;
+  PICKER.stead.run = v => { turns++; return run(v); };
+  try { const [p, s] = PICKER.probs(x, false); assert.equal(s, null); assert.equal(turns, 0); assert.deepEqual(p, PICKER.probs(x)[0]); assert.equal(turns, 1); } finally { delete PICKER.stead.run; }
+});

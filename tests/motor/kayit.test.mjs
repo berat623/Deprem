@@ -48,6 +48,15 @@ test("rapor denemesi diske yazılmadan hazırlığa geçilmez, yeniden açılı�
   await s.attempt("a", NOW); steps.push("başladı");
   assert.deepEqual([steps, open(sql).attempts()], [["yazıldı", "başladı"], [{ id: "a", at: NOW }]]);
 });
+test("ikinci taramanın yeri ve o yerde kaç kez yarım kaldığı yeniden açılışta durur; günlük yazma ya da okuma sınırı dolunca tarama durmaz", () => {
+  const sql = limited(), warned = [], s = open(sql, { warn: m => warned.push(m) }), memory = new Memory(), at = (at, tries = 0) => ({ at, tries });
+  for (const v of [s, memory]) { assert.deepEqual(v.scanned(), at(0)); v.scanned(NOW - 900, 2); assert.deepEqual(v.scanned(), at(NOW - 900, 2)); assert.deepEqual(v.scanned(NOW), at(NOW)); }
+  assert.deepEqual(open(sql).scanned(NOW, 1), at(NOW, 1)); assert.deepEqual(open(sql).scanned(), at(NOW, 1));
+  sql.full = true;
+  assert.deepEqual(s.scanned(NOW + 1200), at(NOW + 1200)); assert.equal(warned.length, 1); assert.deepEqual(open(sql).scanned(), at(NOW, 1));
+  s.run = () => { throw new Error("okuma sınırı doldu"); };
+  assert.deepEqual(s.scanned(), at(NOW + 1200));
+});
 test("liste bellekten gelir: sayfa açılışı ve rapor tabloyu okumaz, ücretsiz planın günlük okuma sınırı dolmaz", () => {
   const sql = db(), old = open(sql), day = 86400;
   for (const [id, days, mag] of [["a", .1, 1], ["b", 2, 3], ["c", 36, 2], ["cok-eski", 60, 4]]) old.save(quake(id, NOW - days * day, mag));

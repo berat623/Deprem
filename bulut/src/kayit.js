@@ -17,6 +17,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS wave(id TEXT PRIMARY KEY, data BLOB);
       CREATE TABLE IF NOT EXISTS report(id TEXT PRIMARY KEY, at REAL, name TEXT, data BLOB);
       CREATE TABLE IF NOT EXISTS attempt(id TEXT PRIMARY KEY, at REAL);`);
+    this.seen = { at: 0, tries: 0 };
+    try { this.run("CREATE TABLE IF NOT EXISTS scan(id INTEGER PRIMARY KEY, at REAL, tries INT)"); Object.assign(this.seen, this.run("SELECT at, tries FROM scan")[0]); } catch (e) { this.warn(`taramanın yeri okunamadı: ${e.message}`); }        // günlük yazma sınırı dolmuşken kurulan yeni sürüm de açılsın
     /* Son 38 günün özetleri bellekte de durur (bir haftalık raporun 30 gün öncesi): tablo her sayfa açılışında ve raporda baştan okunursa büyük bir artçı dizisinde günlük okuma sınırı dolar */
     for (const { id, brief } of this.run("SELECT id, brief FROM event WHERE t0 >= ?", this.from)) this.list.set(id, JSON.parse(brief));
     /* Yeniden başlatmadan kalan ikinci kayıt: motorun ayırmadığı, 3 saniye ve 20 km içindeki iki deprem aynısıdır; okuması çok olan, eşitse sonraki kalır */
@@ -57,5 +59,7 @@ export class Store {
   reports() { return this.run("SELECT r.id, r.at, e.t0, e.lat, e.lon, e.mag FROM report r JOIN event e ON e.id = r.id").map(r => ({ ...r })); }
   async attempt(id, at) { if (at) this.run(ATTEMPT, id, at); else this.run("DELETE FROM attempt WHERE id = ?", id); await this.sync?.(); }
   attempts() { return this.run("SELECT id, at FROM attempt").map(r => ({ ...r })); }
+  /* İkinci taramanın geldiği an ve o yerde kaç kez yarım kaldığı; verilirse saklanır (günlük yazma sınırı dolduysa bir sonraki dilimde) */
+  scanned(at = null, tries = 0) { if (at !== null) { this.seen = { at, tries }; try { this.run("INSERT INTO scan VALUES(1, ?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at, tries = excluded.tries", at, tries); } catch (e) { this.warn(`taramanın yeri yazılamadı: ${e.message}`); } } return this.seen; }
   known(t0, lat, lon, skip) { return same(t0 - 12 >= this.from ? this.list : this.run("SELECT id, t0, lat, lon, npick FROM event WHERE t0 BETWEEN ? AND ?", t0 - 12, t0 + 12), t0, lat, lon, skip); }
 }

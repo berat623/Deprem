@@ -109,10 +109,10 @@ function high(x) {
 export class Picker {
   constructor(files) { [this.instance, this.geofon, this.stead] = ["instance", "geofon", "stead"].map(k => new PhaseNet(files[k])); this.polar = new Polar(files.polar); }
 
-  /* x: Z-K-D hız (3 × 3001). → [P, S] olasılıkları. INSTANCE yakın, GEOFON uzak P'de; STEAD S'de en iyisi */
-  probs(x) {
+  /* x: Z-K-D hız (3 × 3001). → [P, S] olasılıkları. INSTANCE yakın, GEOFON uzak P'de; STEAD S'de en iyisi. flat: yatay kayıt var mı (yoksa S'ye bakılmaz) */
+  probs(x, flat = true) {
     const raw = x.map((v, c) => norm(v, RAW[c])), hp = x.map((v, c) => norm(high(v), HIGH[c]));
-    const [a] = this.instance.run(hp), [b] = this.geofon.run(raw), [, s] = this.stead.run(hp);
+    const [a] = this.instance.run(hp), [b] = this.geofon.run(raw), s = flat ? this.stead.run(hp)[1] : null;
     for (let i = 0; i < N; i++) if (b[i] > a[i]) a[i] = b[i];
     return [a, s];
   }

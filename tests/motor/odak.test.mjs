@@ -36,7 +36,7 @@ test("gürültüde yön okunmaz", () => {
 test("yönler sıra sıra okunur, okununca çözüm yenilenir; güveni depremle birlikte saklanır", () => {
   const spot = { lat: 38.3, lon: 39.3 }, keys = Object.keys(INV).filter(k => INV[k].vel).sort((a, b) => dist(spot.lat, spot.lon, INV[a].lat, INV[a].lon) - dist(spot.lat, spot.lon, INV[b].lat, INV[b].lon)).slice(0, 12), inv = Object.fromEntries(keys.map(k => [k, INV[k]])), T = 1.75e9, asked = [];
   const eng = motor(inv, { clock: () => T + 60 }), members = keys.map(key => ({ key, ph: 0, t: T + lookup(TABLE, dist(spot.lat, spot.lon, INV[key].lat, INV[key].lon), 10, P), prob: 0.9, snr: 20 })), sol = eng.assoc.solve(members, [spot.lat, spot.lon]), ev = makeEvent(sol, members, 10, T);
-  eng.picker = { polar: { read: (x, i) => { asked.push(x[i]); return [asked.length % 2 ? 1 : -1, 0.1]; } } }; eng.waves.ends = () => [T + 60]; eng.waves.window = (key, a, b) => [[new Float32Array(Math.round((b - a) * 100)).fill(7)], [true]];
+  eng.picker = { polar: { read: (x, i) => { asked.push(x[i]); return [asked.length % 2 ? 1 : -1, 0.1]; } } }; eng.waves.ends = () => [T + 60]; eng.waves.holds = () => true; eng.waves.window = (key, a, b) => [[new Float32Array(Math.round((b - a) * 100)).fill(7)], [true]];
   eng.firstMotion(ev); assert.equal(ev.fm, null); assert.ok(ev.unread); assert.equal(asked.length, 0);
   assert.equal(eng.step(), true); assert.equal(asked.length, 1); while (eng.step()); assert.equal(asked.length, 12); assert.ok(asked.every(v => v === 7));
   eng.firstMotion(ev); assert.ok(!ev.unread && ev.fm); assert.deepEqual([...new Set([...ev.sta.values()].map(r => r.pol))].sort(), [-0.9, 0.9]);

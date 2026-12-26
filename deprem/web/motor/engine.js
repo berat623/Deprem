@@ -32,7 +32,7 @@ const KEEP = { live: 720, archive: 1260 };                                      
 const QUIET = { live: 600, flat: 300, strong: 120, archive: 400 }, BUDGET = 24e6;                                // s; canlı düşey, canlı yatay, hız ölçeri olan istasyonun ivmeölçeri, arşiv; bayt
 
 export const makeEvent = (sol, members, q, born) => ({
-  id: "", sol, members, q, born, sta: new Map(), ml: null, early: true, fm: null, rows: "", wave: null, mt: null, mtAt: 0, mtN: 0, asked: new Set(), history: [], first: null,
+  id: "", sol, members, q, born, sta: new Map(), ml: null, early: true, fm: null, rows: "", wave: null, mt: null, mtAt: 0, mtN: 0, asked: new Set(), history: [], first: null, echo: null,
   weak: null, dirty: true, checked: 0, thought: 0, stirred: false, shown: null, floor: 0, drawn: 0, plots: new Map() });
 /* [değer, tür, belirsizlik, istasyon sayısı] */
 export function magOf(ev) {
@@ -45,10 +45,8 @@ const both = m => { const s = keysOf(m.filter(p => p.ph)); return [...keysOf(m.f
 const quarter = (v, marks) => { const k = marks.findIndex(m => v <= m); return k < 0 ? marks.length : k; };
 
 export class Engine {
-  constructor({ inv, calibration = {}, places, picker, table = buildTable(), clock = () => Date.now() / 1000, notify = () => {}, known = () => null, info = () => {}, warn = console.warn }) {
-    Object.assign(this, { inv, places, picker, clock, notify, known, info, warn, tab: table, sites: calibration.stations ?? {} });
-    this.learned = new Learner(table, calibration);
-    this.assoc = new Associator(inv, table, this.learned);
+  constructor({ inv, calibration = {}, places, picker, table = buildTable(), learned = new Learner(table, calibration), assoc = new Associator(inv, table, learned), clock = () => Date.now() / 1000, notify = () => {}, known = () => null, info = () => {}, warn = console.warn }) {
+    Object.assign(this, { inv, places, picker, learned, assoc, clock, notify, known, info, warn, tab: table, sites: calibration.stations ?? {}, work: WORK, budget: BUDGET, active: ACTIVE });
     this.kind = Object.fromEntries(Object.entries(inv).map(([k, s]) => [k, "vel" in s ? "vel" : "acc"]));
     this.waves = new Waves(inv, key => "live" in inv[key] ? KEEP.live : KEEP.archive, (...a) => this.listen(...a));
     this.gates = new Map(); this.calls = []; this.unseen = new Map(); this.ran = new Map();                    // ön tetikleyiciler; bekleyen seçici çağrıları; henüz bakılmamış tetikler; bakılmış pencereler
@@ -95,33 +93,40 @@ export class Engine {
     if (this.task) this.slice();
     return this.hear() || ready || this.task !== null;
   }
-  sweep(now) {
+  /* from: bundan eskiler unutulur */
+  sweep(now, from = now - POOL) {
     this.swept = now;
-    this.doubts = this.doubts.filter(d => d.sol.t0 > now - POOL);               // daha erken unutulursa aynı piklerden yeniden doğar
-    for (const h of this.heard) if (h.slice(h.indexOf("|") + 1) * 10 < now - POOL) this.heard.delete(h);
-    for (const [k, p] of this.picks) this.picks.set(k, p.filter(x => x.t > now - POOL));
-    for (const [k, r] of this.ran) this.ran.set(k, r.filter(x => x.e > now - POOL));
+    this.doubts = this.doubts.filter(d => d.sol.t0 > from);                     // daha erken unutulursa aynı piklerden yeniden doğar
+    for (const h of this.heard) if (h.slice(h.indexOf("|") + 1) * 10 < from) this.heard.delete(h);
+    for (const [k, p] of this.picks) this.picks.set(k, p.filter(x => x.t > from));
+    for (const [k, r] of this.ran) this.ran.set(k, r.filter(x => x.e > from));
     if (this.polar.size > 20000) this.polar.clear();
-    for (const key in this.inv) if (this.kind[key] === "vel" && this.waves.dead(key) !== this.blind.has(key)) {
+    for (const key in this.inv) if (this.kind[key] === "vel" && this.dead(key) !== this.blind.has(key)) {
       if (!this.blind.delete(key)) this.blind.add(key);
       this.gates.delete(key);                                                   // sensör değişti: yatay kayıt baştan dinlenir
     }
   }
 
+  dead(key) { return this.waves.dead(key); }
+
   /* Sakin zamanda eski ham kayıt tutulmaz; süren depremin ve şüphelilerin çevresindeki istasyonlarda oluş anından öncesine kadar durur.
      Bir kez istenen yatay ve susan istasyonun kaydı da eskir. Bellek sınırı zorlanırsa bu çevre daraltılır */
-  tidy(now, budget = BUDGET) {
+  tidy(now, budget = this.budget) {
     this.tidied = now;
-    const busy = new Map(), recent = o => now - o.sol.t0 < KEEP.live || now - o.born < 300, { keys, slat, slon } = this.assoc;                  // yeniden açılışta deprem dakikalar sonra bulunur
+    const busy = new Map(), recent = o => this.keeps(o, now), { keys, slat, slon } = this.assoc;
     for (const c of this.calls) busy.set(c.key, Math.min(busy.get(c.key) ?? Infinity, c.ends[0] - SPAN - 5));                                    // seçicinin bakacağı pencereler
     const holds = [...this.events.filter(recent).map(e => { const m = magOf(e)[0] ?? 3; return [e.sol, m >= moment.GREAT ? 1200 : m >= 4.5 ? 900 : m >= MT_MIN ? 600 : 350]; }), ...this.doubts.filter(recent).map(d => [d.sol, 200])];
     const far = holds.map(([s]) => keys.map((_, i) => dist(s.lat, s.lon, slat[i], slon[i]))), loud = new Set(keys.filter(k => this.loud(k)));
     for (const share of [1, 0.6, 0.4, 0.25, 0]) {
       const from = new Map(keys.map((k, i) => [k, holds.reduce((t, [s, reach], j) => far[j][i] <= reach * share ? Math.min(t, s.t0 - moment.PRE - 10) : t, busy.get(k) ?? Infinity)]));
-      this.waves.trim((k, kind, i, end) => Math.min(from.get(k), Math.max(end, now - 600) - (kind === "acc" && this.kind[k] === "vel" && !loud.has(k) ? QUIET.strong : !("live" in this.inv[k]) ? QUIET.archive : i && !this.blind.has(k) ? QUIET.flat : QUIET.live)));
+      this.waves.trim((k, kind, i, end) => Math.min(from.get(k), this.since(k, kind, i, end, now, loud)));
       if (this.waves.bytes <= budget) return;
     }
   }
+  /* Depremin ya da şüphelinin çevresindeki kayıt saklansın mı? Yeniden açılışta deprem dakikalar sonra bulunur */
+  keeps(o, now) { return now - o.sol.t0 < KEEP.live || now - o.born < 300; }
+  /* Sakin zamanda kaydın saklandığı ilk an */
+  since(k, kind, i, end, now, loud) { return Math.max(end, now - 600) - (kind === "acc" && this.kind[k] === "vel" && !loud.has(k) ? QUIET.strong : !("live" in this.inv[k]) ? QUIET.archive : i && !this.blind.has(k) ? QUIET.flat : QUIET.live); }
 
   /* ---- pikleme ---- */
 
@@ -131,7 +136,7 @@ export class Engine {
     for (const d of this.doubts) if (now - (d.aimed ?? 0) >= 5) { d.aimed = now; this.aim(d.sol, 0, []); }
     const ready = this.calls.filter(c => this.end(c.key) >= c.ends[0]).sort((a, b) => a.rank - b.rank || b.t - a.t);
     if (ready.length > QUEUE) { const drop = new Set(ready.splice(QUEUE)); this.calls = this.calls.filter(c => !drop.has(c)); this.warn(`seçici yetişemiyor: ${drop.size} çağrı atlandı`); }
-    for (const c of ready.slice(0, WORK)) {
+    for (const c of ready.slice(0, this.work)) {
       const end = this.end(c.key), bulk = c.rank !== 0 || end > c.t + 26, e = bulk ? c.ends[0] : end;
       c.ends = bulk ? c.ends.slice(1) : c.ends.filter(x => x > end);
       const seen = this.look(c.key, e, now), wait = this.unseen.get(c.key);
@@ -139,7 +144,7 @@ export class Engine {
       if (c.rank % 2 === 0 && e >= c.t + 3 && !seen.some(t => t > c.t - 3)) c.ends = [];                       // yanlış uyanma
       if (!c.ends.length) this.calls.splice(this.calls.indexOf(c), 1);
     }
-    return ready.length > WORK;
+    return ready.length > this.work;
   }
 
   /* e'de biten 30 saniyelik pencere. → bulunan bütün varışların anları */
@@ -151,7 +156,7 @@ export class Engine {
     if (!ok[0]) return seen;
     this.windows++;
     if (kind === "acc") for (const c of x) { const m = mean(c); let v = 0; for (let i = 0; i < c.length; i++) c[i] = (v += c[i] - m) * 0.01; }
-    const probs = this.picker.probs(x);
+    const probs = this.picker.probs(x, flat);
     let y = null;
     for (const ph of flat ? [0, 1] : [0]) for (const [t, prob] of peaks(probs[ph])) if (t > 1 && this.continuous(key, s + t)) {
       if (!ph) y ??= sosfilt(BAND, x[0].map(v => v - x[0][0])).map(Math.abs);
@@ -174,14 +179,14 @@ export class Engine {
       const key = this.assoc.keys[i], end = this.end(key), ran = this.ran.get(key) ?? [];
       if (!end) continue;
       const covered = (a, b, flat) => ran.some(r => r.e >= a && r.e <= b && (!flat || r.flat)) || this.calls.some(c => c.key === key && c.rank === 1 && c.ends.some(e => e >= a && e <= b));
-      const flat = this.waves.ends(key, this.kind[key]).slice(1), held = e => [1, 2].some(c => this.waves.holds(key, this.kind[key], c, e - SPAN, e));       // yatay kayıt gelmiş ama bellekten bırakılmış olabilir
+      const flat = this.waves.ends(key, this.kind[key]).slice(1), up = +this.blind.has(key), held = (e, ph) => [[up], [1, 2]].slice(0, 1 + ph).every(list => list.some(c => this.waves.holds(key, this.kind[key], c, e - SPAN, e)));       // kayıt gelmiş ama bellekten bırakılmış olabilir
       for (const [ph, col, a, b] of [[0, P, 4, 26], [1, SG, 6, 25]].slice(0, mag ? 2 : 1)) {
         const t = s.t0 + lookup(this.tab, d[i], s.depth, col), last = ph ? Math.min(end, ...flat.filter(e => e > t - 25)) : end;
         if (last < t + a || got.has(`${key}|${ph}`) || ph && !flat.some(e => e >= t + a) || covered(t + a - 1, t + b, ph)) continue;
-        const ends = AIM.slice(0, members.length < 12 ? 3 : 1).map(x => t + a + x).filter(e => e <= last), looks = (ends.length ? ends : [last]).filter(e => !ph || held(e));
+        const ends = AIM.slice(0, members.length < 12 ? 3 : 1).map(x => t + a + x).filter(e => e <= last), looks = (ends.length ? ends : [last]).filter(e => held(e, ph));
         if (looks.length) this.calls.push({ key, t, ends: looks, rank: 1 });
       }
-      if (!mag) for (let e = s.t0 + 14; e <= Math.min(s.t0 + 44, end, ...flat.filter(v => v > s.t0)); e += 6) if (flat.some(v => v >= e) && held(e) && !covered(e - 2, e + 2, true)) this.calls.push({ key, t: e, ends: [e], rank: 1 });       // S, geçebileceği bütün sürede aranır
+      if (!mag) for (let e = s.t0 + 14; e <= Math.min(s.t0 + 44, end, ...flat.filter(v => v > s.t0)); e += 6) if (flat.some(v => v >= e) && held(e, 1) && !covered(e - 2, e + 2, true)) this.calls.push({ key, t: e, ends: [e], rank: 1 });       // S, geçebileceği bütün sürede aranır
       if (watch && d[i] < 150 && near++ < 12) {
         const from = Math.max(s.t0, ...ran.map(r => r.e), ...this.calls.filter(c => c.key === key).flatMap(c => c.ends));
         for (let e = Math.max(from, end - 300) + ("live" in this.inv[key] ? 8 : 20); e <= end; e += 20) this.calls.push({ key, t: e, ends: [e], rank: 3 });
@@ -281,14 +286,13 @@ export class Engine {
   }
 
   /* Pik, bilinen bir depremin o istasyondaki dalga katarında (P'den Lg sonuna; çok uzakta yalnız P'de) mı? Bunlar yeni deprem kurmamalı */
-  busy(p) {
-    const { lat, lon } = this.inv[p.key];
-    return this.events.some(ev => {
-      const s = ev.sol, dt = p.t - s.t0, mag = magOf(ev)[0] || 3.5, more = 2.6 * 10 ** (0.5 * (mag - 5));                    // s; kırılma sürdükçe dalga da sürer (M7,8'de bir dakika)
-      if (!(dt > -5 && dt < 260 + more)) return false;
-      const d = dist(s.lat, s.lon, lat, lon), first = lookup(this.tab, d, s.depth, P);
-      return d < 150 * (mag - 1) && first - 5 < dt && dt < Math.max(lookup(this.tab, d, s.depth, SG) + 5, d / 2.9 + 8) + more || d < Math.min(XMAX, 10 ** (0.42 * mag + 1.3)) && Math.abs(dt - first) < 3 + 0.004 * d;
-    });
+  busy(p) { return this.events.some(ev => this.within(p, ev.sol, magOf(ev)[0], 1.1 * Math.max(...ev.sol.dist ?? []))); }
+  /* size: büyüklük; bilinmiyorsa 3,5 sayılır, dalga da en az P'sinin görüldüğü uzaklığa (far, km) kadar gider */
+  within(p, s, size, far) {
+    const { lat, lon } = this.inv[p.key], dt = p.t - s.t0, mag = size || 3.5, more = 2.6 * 10 ** (0.5 * (mag - 5));           // s; kırılma sürdükçe dalga da sürer (M7,8'de bir dakika)
+    if (!(dt > -5 && dt < 260 + more)) return false;
+    const d = dist(s.lat, s.lon, lat, lon), first = lookup(this.tab, d, s.depth, P);
+    return d < Math.max(150 * (mag - 1), size ? 0 : far) && first - 5 < dt && dt < Math.max(lookup(this.tab, d, s.depth, SG) + 5, d / 2.9 + 8) + more || d < Math.min(XMAX, 10 ** (0.42 * mag + 1.3)) && Math.abs(dt - first) < 3 + 0.004 * d;
   }
 
   /* Ağdan geçen düz dalgayı kaynağına bırakır: bilinen bir depremse ona, değilse uzak bir depreme. Dalgadan kurulmuş küçük sahte depremler geri çekilir */
@@ -315,20 +319,15 @@ export class Engine {
       for (let k = 0; k < 8; k++) {
         const [found] = this.assoc.run(this.pooled(p => !p.ev && a < p.t && p.t < b && !skip.has(p) && !this.busy(p)), this.sees, { limit: 1, fresh, tried });
         if (!found) break;
-        const [sol, members, q] = found, apart = both(members) >= 3 ? 50 : 120;  // üç S−P farkı yeri kesinleştirir: aynı anda olan başka bir deprem
-        const near = this.events.filter(e => Math.abs(e.sol.t0 - sol.t0) < 15 + e.sol.rms && dist(e.sol.lat, e.sol.lon, sol.lat, sol.lon) < apart);
-        if (near.length) {                                                      // aynı deprem ikiye bölünmüş: baştan ilişkilendir
-          const ev = near.reduce((x, y) => y.q > x.q ? y : x), [best] = this.assoc.run([...ev.members, ...members], this.sees, { limit: 1 });
-          if (best && best[2] > ev.q) this.assign(ev, best[0], best[1]);
-          members.forEach(p => skip.add(p));
-          continue;
-        }
+        const [sol, members, q] = found;
+        if (this.joined(sol, members, both(members) >= 3 ? 50 : 120)) { members.forEach(p => skip.add(p)); continue; }                         // üç S−P farkı yeri kesinleştirir: aynı anda olan başka bir deprem
         const ev = makeEvent(sol, members, q, now);
         this.assign(ev, sol, members);
         this.events.push(ev);
       }
       this.setApart(around, 1 / 7.6);                                           // Pn hızında geçen, kaynağı bölgede bulunamayan dalga (İran, İtalya…)
     }
+    this.repeats(fresh, now);
     for (const [s, m, q] of this.assoc.doubts) this.suspect(s, m, q);
     this.assoc.doubts = [];
     /* Seyrek ağda küçük deprem yalnız iki komşu istasyonda açık görülür: ilk varılanın çevresine bakılır */
@@ -342,6 +341,42 @@ export class Engine {
       const one = pair.t < p.t ? pair : p, { lat, lon } = this.inv[one.key];
       this.suspect({ lat, lon, depth: 10, t0: one.t - 2 }, [p, pair], 0.5);
     }
+  }
+
+  /* Aynı anda, yakında bir deprem varsa aynı deprem ikiye bölünmüştür: ikisinin okumaları baştan ilişkilendirilir. → var mı */
+  joined(sol, members, apart) {
+    const near = this.events.filter(e => Math.abs(e.sol.t0 - sol.t0) < 15 + e.sol.rms && dist(e.sol.lat, e.sol.lon, sol.lat, sol.lon) < apart);
+    if (!near.length) return false;
+    const ev = near.reduce((x, y) => y.q > x.q ? y : x), [best] = this.assoc.run([...ev.members, ...members], this.sees, { limit: 1 });
+    if (best && best[2] > ev.q) this.assign(ev, best[0], best[1]);
+    return true;
+  }
+
+  /* Yalnız iki istasyonda açık görülen küçük deprem: ikisinin de P ve S'si okunmuş, farkları aynı yerdeki eski bir depreminkiyle örtüşüyorsa orada yeni bir depremdir.
+     İstasyonlar birbirine, depremin uzaklığının yarısından yakınsa varış farkı yönü göstermez */
+  repeats(fresh, now) {
+    const near = fresh.filter(p => !p.ev).map(p => p.t), all = near.length ? this.pooled(p => !p.ev && p.prob >= 0.4 && (p.ph || p.snr >= SNR3) && near.some(t => Math.abs(p.t - t) < 60) && !this.busy(p)) : [];
+    const two = all.filter(p => !p.ph).flatMap(p => all.filter(q => q.ph && q.key === p.key && q.t > p.t + 0.5 && q.t < p.t + 30).map(q => [p, q])).sort((a, b) => b[0].prob + b[1].prob - a[0].prob - a[1].prob).slice(0, 40);          // büyük bir dizide yüzlerce çift olur, açık olanlar yeter
+    for (const [i, a] of two.entries()) for (const b of two.slice(i + 1)) {
+      const members = [...a, ...b], [p, q] = [a, b].map(([p]) => this.inv[p.key]), gap = dist(p.lat, p.lon, q.lat, q.lon);
+      if (Math.abs(a[0].t - b[0].t) > gap / 5 + 0.5 || gap > 9 * (a[1].t - a[0].t + b[1].t - b[0].t) + 10) continue;                         // tek bir depremin dalgası olamaz
+      const like = members.every(p => !p.ev) && mean(members.map(p => p.prob)) >= 0.6 && members.some(p => fresh.includes(p)) && this.repeat(members);
+      if (!like) continue;
+      const sol = this.assoc.solve(members, [like.lat, like.lon]);
+      if (sol.rms > 1 || gap < Math.max(6, ...sol.dist) / 2 || !this.echoes(sol, members) || this.joined(sol, members, 120)) continue;
+      const ev = Object.assign(makeEvent(sol, members, 0, now), { echo: members });
+      this.assign(ev, sol, members);
+      this.events.push(ev);
+    }
+  }
+  repeat([p, s, q, r]) { return this.learned.repeat([p.key, p.t, s.t], [q.key, q.t, r.t]); }
+  /* Tekrarın kanıtı sürüyor mu: okumalar depremde duruyor, sonradan düzeltilen anları da eski depreminkilerle örtüşüyor, ona en yakın çalışan istasyon da onu görmüş;
+     istasyonların öbür yakasındaki ikizinde deprem en az iki kat seyrek (190 depremin ikişer istasyonuyla denendi: kalan 167 yerin hepsi doğru) */
+  echoes(s, echo, members = echo) {
+    const [first] = this.assoc.around(s, members, this.sees)[0], like = this.repeat(echo);
+    if (!like || dist(s.lat, s.lon, like.lat, like.lon) > 15 || !echo.every(p => members.includes(p)) || !members.some(p => p.key === this.assoc.keys[first])) return false;
+    const twin = this.assoc.mirror(s, members);
+    return dist(s.lat, s.lon, ...twin) <= 15 || this.learned.pull(...twin) > this.learned.pull(s.lat, s.lon) + 0.7;
   }
 
   /* Kanıtı yetmeyen aday: arşiv yalnız düşey tarandığı için S görünmez. Üyelerin ve en yakın istasyonların yatayları istenir */
@@ -362,7 +397,7 @@ export class Engine {
     if (now - ev.checked >= (age < 120 ? 1 : age < 600 ? 5 : 15)) {
       ev.checked = now;
       ev.q = this.assoc.quality(ev.sol, ev.members, this.sees);
-      const sound = (ev.members.length >= 12 ? ev.q >= QMIN : this.assoc.check(ev.sol, ev.members, this.sees) > 0) && this.felt(ev);
+      const sound = (ev.members.length >= 12 ? ev.q >= QMIN : this.assoc.check(ev.sol, ev.members, this.sees) > 0 || ev.echo && this.echoes(ev.sol, ev.echo, ev.members)) && this.felt(ev);
       ev.weak = sound ? null : ev.weak ?? now;
       if (ev.weak !== null && now - ev.weak > 40) return this.withdraw(ev);
       if (this.measure(ev) || ev.dirty || ev.unread || age < 120) this.firstMotion(ev);
@@ -370,7 +405,7 @@ export class Engine {
       ev.dirty = false;
       this.publish(ev, now);
     }
-    if (now - ev.sol.t0 > ACTIVE && age > 300) {
+    if (now - ev.sol.t0 > this.active && age > 300) {
       this.drop(ev);
       if (ev.shown) for (const e of this.views(ev, "kesin")) { this.learned.add(e); this.notify("final", e); }
     }
@@ -475,7 +510,7 @@ export class Engine {
       if (p.ph || d >= 400 || this.kind[p.key] !== "vel") return;
       const k = `${p.key}|${p.t.toFixed(2)}`;
       if (!this.polar.has(k)) {
-        if (this.waves.ends(p.key)[0] >= p.t + TAIL) { this.unread.set(k, p); ev.unread = true; }
+        if (this.waves.ends(p.key)[0] >= p.t + TAIL && this.waves.holds(p.key, "vel", 0, p.t - LEAD, p.t + TAIL)) { this.unread.set(k, p); ev.unread = true; }
         return;
       }
       const [pol, doubt] = this.polar.get(k);
@@ -560,9 +595,11 @@ export class Engine {
     return [...out].sort((a, b) => a[1] - b[1]).map(v => v[0]);
   }
 
+  /* Bu deprem ya da şüpheli için arşivden kayıt istensin mi? */
+  asks() { return true; }
   /* Etkin depremler, sonra şüpheliler için arşivden istenecek istasyonlar: [anahtarlar, başlangıç, bitiş] ya da null */
   wanted(src, now, lag = config.lag, n = 4) {
-    for (const ev of [...this.events].sort((a, b) => (magOf(b)[0] ?? 0) - (magOf(a)[0] ?? 0))) {
+    for (const ev of this.events.filter(e => this.asks(e)).sort((a, b) => (magOf(b)[0] ?? 0) - (magOf(a)[0] ?? 0))) {
       const mag = magOf(ev)[0] ?? 3, s = ev.sol, [, radius, most] = [[3, 120, 12], [4, 200, 20], [5, 300, 32], [11, 500, 48]].find(v => mag < v[0]), [d, order] = this.around(s);
       const first = ev.members.filter(p => !p.ph).sort((a, b) => a.t - b.t).slice(0, n).map(p => p.key);       // konum yanlışsa bunların S'si düzeltir
       const keys = [...new Set([...first, ...order.filter(i => d[i] < radius).map(i => this.assoc.keys[i])])].filter(k => this.inv[k].src === src && !("live" in this.inv[k])).slice(0, most).filter(k => !ev.asked.has(k)).slice(0, n);
@@ -570,7 +607,7 @@ export class Engine {
       const far = Math.max(...keys.map(k => d[this.assoc.idx.get(k)]));
       if (now > s.t0 + (mag >= MT_MIN ? far / 2.3 + 45 : lookup(this.tab, far, s.depth, SG) + 12 + 0.1 * far) + lag) { keys.forEach(k => ev.asked.add(k)); return [keys, s.t0 - moment.PRE, now - lag]; }        // küçükte `measure`ın S penceresi yeter
     }
-    if (now - (this.asked[src] ?? 0) > 20) for (const { sol, keys } of [...this.doubts].sort((a, b) => b.q - a.q)) {                    // şüpheliler taramayı aç bırakmasın
+    if (now - (this.asked[src] ?? 0) > 20) for (const { sol, keys } of this.doubts.filter(d => this.asks(d)).sort((a, b) => b.q - a.q)) {                    // şüpheliler taramayı aç bırakmasın
       const ask = [...keys].filter(k => this.inv[k].src === src).sort();
       if (ask.length && now > sol.t0 + 40 + lag) { ask.forEach(k => keys.delete(k)); this.asked[src] = now; return [ask, sol.t0 - 15, Math.min(now - lag, sol.t0 + 60)]; }
     }

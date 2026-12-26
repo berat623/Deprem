@@ -6,16 +6,21 @@ import { branch, broad } from "./locate.js";
 const CELL = 0.5, MEMORY = 15, STEP = 0.6, SMOOTH = [[150, 3], [60, 2]], ITEM = 5;     // gecikme: kaynak hücresi (°); yürüyen ortalamanın uzunluğu (deprem); bir okumanın en büyük etkisi (s); [çekirdek (km), sönüm]; hücrede [numara, enlem, boylam, gecikme, deprem sayısı]
 const LAT = 31.5, LON = 20, GRID = 0.1, ROWS = 141, COLS = 301;                 // yoğunluk ızgarası (°)
 const SPREAD = 15, EDGE = 120, HALF = 60 * 86400, FLOOR = 0.3;                  // bir depremin çevresine yayılması ve kesildiği uzaklık (km), etkisinin yarılanması (s), depremsiz yerin payı
+const PAST = 3000, SAME = 0.5;                                                  // varışları saklanan deprem sayısı; aynı yerdeki iki depremin varış farkları arasındaki en büyük ayrım (s, yaklaşık 4 km)
 const NEAR = 50, BROAD = 3, MOST = 9000;                                        // derinlik dağılımı: çekirdek (km), genel dağılımın ağırlığı (deprem), tutulan deprem sayısı
 
 export class Learner {
   /* tab: seyahat süreleri; stations: { istasyon: { p, s } } başlangıç gecikmeleri [hücre, 0,01 s, deprem sayısı, …]; quakes: [enlem ve boylam (0,01°), derinlik (km), …] */
-  constructor(tab, { stations = {}, quakes = [] } = {}) { Object.assign(this, { tab, stations, quakes: [...quakes], terms: new Map(), map: new Float64Array(ROWS * COLS), latest: -Infinity }); }
+  constructor(tab, { stations = {}, quakes = [] } = {}) { Object.assign(this, { tab, stations, quakes: [...quakes], past: [], terms: new Map(), map: new Float64Array(ROWS * COLS), latest: -Infinity }); }
 
   /* Kapanan deprem (engine.view). Gecikme yalnız iyi çözülmüş depremin güvenilir okumalarından öğrenilir */
   add(e) {
     if (e.twin) return;                                                         // ikizlerin okumaları karışıktır
     if (e.smaj <= SPREAD) this.remember(e);
+    if (e.nsta >= 4 && e.smaj <= 10) {
+      const rows = e.stations.filter(r => r.p && r.s && r.pprob >= 0.5 && r.sprob >= 0.5).flatMap(r => [r.key, r.p, r.s]);
+      if (rows.length > 3 && this.past.push({ lat: e.lat, lon: e.lon, rows }) > PAST) this.past.shift();
+    }
     if (!(e.nsta >= 8 && e.gap < 180 && e.dmin < 60 && e.rms < 1.1)) return;
     if (e.zerr < 3 && (e.dmin < Math.max(10, e.depth) || e.mech?.some(m => m.kind === "mt" && m.quality < "C"))) { this.quakes.push(Math.round(e.lat * 100), Math.round(e.lon * 100), Math.round(e.depth)); if (this.quakes.length > 3 * MOST) this.quakes.splice(0, 3); }
     for (const r of e.stations) for (const [c, ph] of [["p", 0], ["s", 1]]) {
@@ -43,6 +48,18 @@ export class Learner {
     if (k === g.cells.length) { const more = new Float32Array(k + ITEM); more.set(g.cells); more.set([at, lat, lon, late, 1], k); g.cells = more; return; }
     const c = g.cells, w = 1 / (Math.min(c[k + 4]++, MEMORY) + 1);
     c[k + 1] += (lat - c[k + 1]) * w; c[k + 2] += (lon - c[k + 2]) * w; c[k + 3] += Math.max(-STEP, Math.min(STEP, late - c[k + 3])) * w;
+  }
+
+  /* İki istasyonun okumaları ([istasyon, P, S] ikişer kez) eski bir depreminkiyle aynı farkları mı veriyor? → en benzerinin yeri ya da undefined */
+  repeat([a, pa, sa], [b, pb, sb]) {
+    let best, off = SAME;
+    for (const q of this.past) {
+      const i = q.rows.indexOf(a), j = q.rows.indexOf(b);
+      if (i < 0 || j < 0) continue;
+      const [, p, s] = q.rows.slice(i), [, u, v] = q.rows.slice(j), e = Math.max(Math.abs(sa - pa - s + p), Math.abs(sb - pb - v + u), Math.abs(pb - pa - u + p));
+      if (e < off) { off = e; best = q; }
+    }
+    return best;
   }
 
   /* İstasyonda fazın (0 = P, 1 = S) modele göre [gecikmesi (s), yolun bilinmezliği 0…1]: yeri verilen kaynak için, yer bilinmiyorsa istasyonun geneli */
