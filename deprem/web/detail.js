@@ -85,6 +85,8 @@ export function open(pane, id) {
     if (held) film.querySelector("[aria-pressed=true]")?.focus({ preventScroll: true });
     return film;
   }
+  /* Başlığı ekrana girince istenir, dokunulduğunda hazır olur */
+  const soon = new IntersectionObserver(list => { if (list.some(s => s.isIntersecting)) { soon.disconnect(); if (!wavesAt) plots(); } });
   function draw(look = false) {
     const [date, time] = when(v.t0), opened = new Set([...pane.querySelectorAll("details[open]")].map(d => d.id)), w = pane.clientWidth;
     /* Katlı bölümün içi ancak açıkken hazırlanır */
@@ -96,6 +98,7 @@ export function open(pane, id) {
     pane.replaceChildren(back(), h("h2", { tabindex: -1 }, name), h("p", {}, `${date} ${time} Türkiye saati (UTC ${new Date(v.t0 * 1000).toISOString().slice(11, 19)})`), v.pdf ? h("p", {}, report(v, "Analiz raporu")) : "",
       h("div", { class: "two" }, map.box, summary(v)), fault(v, w, fold), shaking(v),
       fold("istasyon", `İstasyonlar (${v.nsta})`, () => stations(v)), fold("dalga", "Dalga kayıtları", plots), fold("gecmis", "Çözümün geçmişi", () => past(v)));
+    if (!wavesAt) { soon.disconnect(); soon.observe(pane.querySelector("#dalga")); }
     if (held && !held.isConnected) (spot ? pane.querySelector(`#${spot} ${held.tagName === "BUTTON" ? "[aria-pressed=true]" : "summary"}`) : pane.querySelector("h2"))?.focus({ preventScroll: true });
   }
   /* Telefonda adres çubuğu gizlenip görününce de "resize" gelir: genişlik değişmediyse yeniden çizilmez */

@@ -11,8 +11,8 @@ class Item extends El {
   walk() { return this.children.flatMap(k => [k, ...k.walk()]); }
   all(tag) { return this.walk().filter(n => n.tag === tag); }
   contains(n) { return this === n || this.walk().includes(n); }
-  querySelectorAll(q) { return this.all(q.replace("[open]", "")).filter(n => !q.includes("[open]") || n.open); }
-  querySelector(q) { return this.all(q)[0] ?? null; }
+  querySelectorAll(q) { return this.walk().filter(n => (q[0] === "#" ? `#${n.id}` : n.tag) === q.replace("[open]", "") && (!q.includes("[open]") || n.open)); }
+  querySelector(q) { return this.querySelectorAll(q)[0] ?? null; }
   focus() {}
   /* Kalem: yazılan sözcükler ve çizilen noktalar sayılır */
   getContext() { return new Proxy({}, { get: (_, k) => (...a) => { if (k === "fillText") this.words.push(a[0]); if (k === "lineTo") this.points = (this.points ?? 0) + 1; }, set: () => true }); }
@@ -20,12 +20,13 @@ class Item extends El {
 const T0 = 1.7e9, waves = [...Array(24)].map((_, i) => ({ key: `KO.S${i}`, d: 10 * i, t: T0 - 5, sps: 20, p: T0 + 3, s: T0 + 5, x: [0, 1, 2].map(() => [...Array(2600)].map((_, k) => Math.round(900 * Math.sin(k * 1.9)))) }));
 const quake = { id: "1", updated: 5, t0: T0, lat: 39, lon: 30, depth: 7, zerr: 2, mag: 2.1, magtype: "ML", magerr: .1, nmag: 4, smaj: 2, smin: 1, saz: 0, grade: "B", nsta: 24, npick: 30, gap: 90, dmin: 5, rms: .2, status: "kesin", mech: [], stations: [], history: [],
   place: { name: "Emet (Kütahya)", near: "Emet", km: 2, dir: "kuzey" }, intensity: { radii: {}, roman: "II", max: 2, towns: [] }, first: { delay: 20, mag: 2, nsta: 5 } };
-let seen, resize;
-const { page } = open({}, { innerWidth: 375, devicePixelRatio: 3, setInterval() {}, WebSocket: class {}, ResizeObserver: class { observe() {} }, IntersectionObserver: class { constructor(f) { seen = (target, isIntersecting) => f([{ target, isIntersecting }]); } observe() {} disconnect() {} },
-  addEventListener: (k, f) => { if (k === "resize") resize = f; }, fetch: async url => ({ ok: true, json: async () => String(url).includes("/waves") ? waves : quake }) });
+let resize; const watch = new Map(), asked = [], seen = (target, isIntersecting) => watch.get(target)?.([{ target, isIntersecting }]);
+const { page } = open({}, { innerWidth: 375, devicePixelRatio: 3, setInterval() {}, WebSocket: class {}, ResizeObserver: class { observe() {} }, IntersectionObserver: class { constructor(f) { this.f = f; } observe(t) { watch.set(t, this.f); } disconnect() { for (const [t, f] of watch) if (f === this.f) watch.delete(t); } },
+  addEventListener: (k, f) => { if (k === "resize") resize = f; }, fetch: async url => { asked.push(String(url)); return { ok: true, json: async () => String(url).includes("/waves") ? waves : quake }; } });
 page.createElement = page.createElementNS = (...a) => new Item(a.at(-1));
 mock.timers.enable({ apis: ["setTimeout"] });
 const { section, thin } = await import("../../deprem/web/charts.js"), detail = await import("../../deprem/web/detail.js");
+const show = async () => { const pane = new Item("div"); Object.assign(pane, { shown: true, clientWidth: 351 }); detail.open(pane, "1"); await settle(); return { pane, fold: () => pane.querySelector("#dalga") }; };
 
 test("uzun dalga çizimi küçük parçalardır: parça ekrana yaklaşınca boyanır, uzaklaşınca belleği bırakır", () => {
   const parts = section(waves, quake, 0, 351).all("canvas"), high = c => parseFloat(c.style.height);
@@ -47,14 +48,21 @@ test("seyreltilen çizgi görüntüyü bozmaz: her pikselin en küçük ve en b�
   assert.deepEqual(thin([5, 1, 9], i => 10 * i), [0, 1, 2]);                    // geniş ekranda bütün örnekler kalır
 });
 test("gelen dalgalar yalnız kendi bölümünü yeniler; adres çubuğu gizlenince (genişlik aynı) sayfa baştan çizilmez", async () => {
-  const pane = new Item("div"); Object.assign(pane, { shown: true, clientWidth: 351 });
-  detail.open(pane, "1"); await settle();
+  const { pane, fold } = await show();
   let drawn = 0; const whole = pane.replaceChildren; pane.replaceChildren = (...kids) => { drawn++; whole.apply(pane, kids); };
-  const fold = () => pane.all("details").find(d => d.id === "dalga"), turn = width => { pane.clientWidth = width; resize(); mock.timers.tick(300); };
+  const turn = width => { pane.clientWidth = width; resize(); mock.timers.tick(300); };
   fold().attrs.open = ""; fold().on.toggle(); await settle();
   assert.ok(fold().all("canvas").length > 1); assert.equal(drawn, 0, "dalgalar gelince bütün sayfa yenilendi");
   const [first] = fold().all("canvas"), east = fold().all("button")[2];
   turn(351); assert.equal(drawn, 0, "yükseklik değişince bütün sayfa yenilendi"); assert.equal(fold().all("canvas")[0], first);
   east.on.click(); assert.equal(drawn, 0); assert.deepEqual(fold().all("button").map(b => b.attrs["aria-pressed"]), ["false", "false", "true"]);
   turn(700); assert.equal(drawn, 1); assert.ok(fold().all("canvas").length > 1, "ekran dönünce dalgalar yeni genişlikte kalır");
+});
+test("dalgalar başlığı ekrana girince bir kez istenir: dokunulduğunda hazırdır, oraya inmeyen indirmez", async () => {
+  asked.length = 0;
+  const { fold } = await show(), count = () => asked.filter(url => url.includes("/waves")).length;
+  seen(fold(), false); assert.equal(count(), 0);
+  seen(fold(), true); await settle(); assert.equal(count(), 1);
+  fold().attrs.open = ""; fold().on.toggle(); assert.ok(fold().all("canvas").length > 1, "açılır açılmaz çizilir");
+  await settle(); assert.equal(count(), 1);
 });
