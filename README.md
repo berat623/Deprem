@@ -96,7 +96,7 @@ Motor, M 2.0 ve üzeri depremi büyüklüğü oturur oturmaz X'te paylaşır, ge
    npx wrangler@4 secret put BUFFER_KEY --cwd bulut
    ```
 
-Motorun `healthz` yanıtındaki `share` alanı bağlantının durumunu gösterir. Durdurmak için `npx wrangler@4 secret delete BUFFER_KEY --cwd bulut`.
+İlk bağlantıda bir kez açılış gönderisi atılır. Motorun `healthz` yanıtındaki `share` alanı bağlantının durumunu ve son gönderinin zamanını gösterir. Durdurmak için `npx wrangler@4 secret delete BUFFER_KEY --cwd bulut`.
 
 Motor `main` dalına her gönderimde Cloudflare'in çalışma ortamında gerçek canlı veriyle [denenir](.github/workflows/bulut.yml).
 

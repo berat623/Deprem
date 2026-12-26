@@ -6,6 +6,7 @@ import { Share, buffer, text } from "../../bulut/src/paylas.js";
 const VAN = { id: "20261224093221", t0: 1798104741, lat: 38.97, lon: 43.7, depth: 8.7, mag: 3.1, magtype: "ML", grade: "A", nsta: 26, place: "Muradiye (Van)", near: "Açıkyol" };
 /* Kayıt gerçek depo gibi kopya tutar; saat ve Buffer elde */
 function kur(saved = new Map()) {
+  if (!saved.has("acilis")) saved.set("acilis", true);
   const s = { now: VAN.t0 + 60, posts: [], tried: 0, fail: null, warned: [] };
   s.share = new Share({ storage: { get: async k => structuredClone(saved.get(k)), put: async (k, v) => void saved.set(k, structuredClone(v)) }, clock: () => s.now, warn: m => s.warned.push(m),
     link: { find: async () => { if (s.fail) throw new Error(s.fail); }, post: async t => { s.tried++; if (s.fail) throw new Error(s.fail); s.posts.push(t); } } });
@@ -20,6 +21,14 @@ test("gönderi: yer, büyüklük, Türkiye saati, derinlik ve etiketler; X'in 28
   assert.equal(text({ ...VAN, place: "Ege Denizi", near: undefined, depth: 10, mag: 4 }), "DEPREM\nEge Denizi\nBüyüklük: 4.0 ML\nTarih: 24.12.2026 12:32:21 (TSİ)\nDerinlik: 10 km\nİlk çözüm, güncellenebilir.\n#deprem");
   assert.ok(text({ ...VAN, place: "Yukarı Karabağ yakınlarında uzun bir yer (Kuzey Makedonya)" }).length <= 280);
   assert.match(text({ ...VAN, place: "Gevgeli (Kuzey Makedonya)" }), /#KuzeyMakedonya$/);
+});
+
+test("ilk bağlantıda bir kez açılış gönderisi atılır, son gönderinin zamanı durumda görünür", async () => {
+  const saved = new Map([["acilis", false]]), s = kur(saved);
+  await s.tick(1); await s.tick(5);
+  assert.equal(s.posts.length, 1); assert.match(s.posts[0], /^SİSMAR/); assert.equal(s.share.state.last, s.now - 5);
+  const again = kur(saved); await again.tick(1);
+  assert.equal(again.posts.length, 0);
 });
 
 test("bir deprem bir kez paylaşılır: güncellenince, kimliği değişince ve motor yeniden açılınca yinelenmez", async () => {
