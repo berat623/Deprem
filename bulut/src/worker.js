@@ -11,6 +11,7 @@ import stations from "../../deprem/data/stations.json.gz";
 import stead from "../../deprem/data/stead.onnx";
 import { Picker } from "../../deprem/web/motor/picker.js";
 import { Places } from "../../deprem/web/motor/places.js";
+import { socket } from "../../deprem/web/motor/seedlink.js";
 import { Service } from "../../deprem/web/motor/service.js";
 import { buildTable } from "../../deprem/web/motor/ttimes.js";
 import { Store, inflate } from "./kayit.js";
@@ -52,7 +53,7 @@ export class Motor extends DurableObject {
       /* Haritaların verisi yalnız rapor hazırlanırken bellekte durur */
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await unzip(rapor), waves: waves && await json(waves) }) });
       this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
-        store: this.store, open, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
+        store: this.store, open, web: socket, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
       this.service.start();
     });
   }

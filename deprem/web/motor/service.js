@@ -11,10 +11,10 @@ const REPORTS = 400;                                                            
 const rest = s => new Promise(r => setTimeout(r, 1000 * s)), number = (q, name, preset, lo, hi) => { const v = q?.has(name) ? Number(q.get(name) || NaN) : preset; return v >= lo && v <= hi ? v : null; };
 
 export class Service {
-  /* open: SeedLink taşıyıcısı (seedlink.js), get: arşiv isteği (archive.js; yoksa arşiv taranmaz), send(ileti): açık sayfalara duyuru, clients(): açık sayfa sayısı,
+  /* open, web: SeedLink taşıyıcısı ve yedeği (seedlink.js), get: arşiv isteği (archive.js; yoksa arşiv taranmaz), send(ileti): açık sayfalara duyuru, clients(): açık sayfa sayısı,
      print(deprem, { near, since, now, waves }): analiz raporunu hazırlar, → { name, data } (yoksa rapor yapılmaz); format: raporun biçimi son değiştiği an */
-  constructor({ store, send = () => {}, clients = () => 0, open, get = null, print = null, format = 0, servers = SERVERS, clock = () => Date.now() / 1000, warn = console.warn, info = () => {}, ...parts }) {
-    Object.assign(this, { store, send, clients, open, print, servers, clock, warn, status: {}, stop: { on: false }, saving: null, born: clock(), past: clock() - 365 * 86400, moved: new Set() });
+  constructor({ store, send = () => {}, clients = () => 0, open, web = null, get = null, print = null, format = 0, servers = SERVERS, clock = () => Date.now() / 1000, warn = console.warn, info = () => {}, ...parts }) {
+    Object.assign(this, { store, send, clients, open, web, print, servers, clock, warn, status: {}, stop: { on: false }, saving: null, born: clock(), past: clock() - 365 * 86400, moved: new Set() });
     this.done = new Map(store.reports().map(r => [r.id, r]));                   // hazır raporlar
     this.due = new Map(print ? store.recent(clock() - 7 * 86400, 2.95).filter(e => e.fault).slice(0, REPORTS).filter(e => !this.done.has(e.id)).map(e => [e.id, { t: 0 }]) : []);       // sıradakiler: kimlik → { t: en erken ne zaman, near: yalnız çevresinde deprem oldu diye mi }
     this.turn = 0;                                                              // çevresi için yenilenen son raporun zamanı
@@ -124,8 +124,8 @@ export class Service {
 
   /* Bağlantıları, motoru ve durum iletilerini başlatır; stop.on ile durur */
   start() {
-    const { stop, clock, warn, open } = this;
-    for (const server of this.servers) stream({ open, server, stations: selection(this.engine.inv, server.name), onData: b => this.engine.add(b), clock, warn, stop });
+    const { stop, clock, warn, open, web } = this;
+    for (const server of this.servers) stream({ open, web, server, stations: selection(this.engine.inv, server.name), onData: b => this.engine.add(b), clock, warn, stop });
     for (const a of this.archives) a.run(stop);
     (async () => {
       while (!stop.on) {

@@ -1,13 +1,14 @@
 /* SeedLink v3 ve v4 istemcisi: canlı miniSEED akışı, kopunca kaldığı yerden devam. Python sürümü: deprem/seedlink.py
-   Taşıyıcıdan bağımsızdır: open(server) → { read(): Promise<Uint8Array | null>, write(metin), close() } */
+   Taşıyıcıdan bağımsızdır: open(server) → { read(): Promise<Uint8Array | null>, write(metin), close() }; `socket` WebSocket'li hâlidir */
 import { header } from "./mseed.js";
 
 /* Açıklamaları: deprem/config.py */
 export const SERVERS = [
-  { name: "earthscope", host: "rtserve.earthscope.org", port: 18000, proto: 3 }, { name: "geofon", host: "geofon.gfz.de", port: 18000, proto: 4 },
+  { name: "earthscope", host: "rtserve.earthscope.org", port: 18000, proto: 3, web: "wss://rtserve.earthscope.org/seedlink" }, { name: "geofon", host: "geofon.gfz.de", port: 18000, proto: 4 },
   { name: "niggg", host: "195.96.231.100", port: 18000, proto: 3, single: true }, { name: "snac", host: "snac.gein.noa.gr", port: 18000, proto: 3, single: true },
 ];
 const STALL = 60, BACKLOG = 900;                                                // s; bu kadar süre paket gelmezse bağlantı yenilenir; kopmadan sonra en çok bu kadar geriye gidilir
+const LEASE = 900, SPARE = 4 * 3600;                                            // s; yedek kapıda kalma süresi; günlük toplamı. shortcut: Cloudflare gelen 20 iletiyi bir istek sayabilir (saatte 12.000, günlük sınır 100.000); ücretli planda gerekmez
 const latin = b => String.fromCharCode(...b), sleep = s => new Promise(r => setTimeout(r, 1000 * s));
 
 /* Sunucudan istenecek kanallar: istasyon → [[loc, bant]] */
@@ -33,8 +34,28 @@ class Reader {
   async line() { for (let i = 0; ; i++) { await this.need(i + 1); if (this.buf[this.a + i] === 10) return latin(this.take(i + 1)).trim(); } }
 }
 
-async function session({ open, server, stations, onData, clock, backlog, stop }, last) {
-  const link = await open(server), rd = new Reader(link), v4 = server.proto === 4;
+/* Tarayıcının tek yolu, buluttaki motorun yedeği */
+export const socket = ({ web }) => new Promise((yes, no) => {
+  const ws = new WebSocket(web, "SeedLink3.1"), queue = [], text = new TextEncoder();
+  let wake = () => {}, over = false;
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => yes({
+    async read() { while (!queue.length) { if (over) return null; await new Promise(r => { wake = r; }); } return queue.shift(); },
+    write: t => ws.send(text.encode(t)), close: () => ws.close(),
+  });
+  ws.onmessage = m => { queue.push(typeof m.data === "string" ? text.encode(m.data) : new Uint8Array(m.data)); wake(); };
+  ws.onclose = () => { over = true; wake(); no(new Error("bağlanılamadı")); };
+});
+
+/* Yanıt vermeyen kapı beklenmez; bağlantı sonradan açılırsa kapatılır */
+async function within(s, opening) {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("kapı açılmıyor")), 1000 * s); });
+  try { return await Promise.race([opening, late]); } catch (e) { opening.then(link => link.close(), () => {}); throw e; } finally { clearTimeout(timer); }
+}
+
+async function session({ open, server, stations, onData, clock, backlog, patience, stop, until }, last) {
+  const link = await within(patience, open(server)), rd = new Reader(link), v4 = server.proto === 4;
   try {
     link.write("HELLO\r\n"); await rd.line(); await rd.line();
     if (v4) { link.write("SLPROTO 4.0\r\n"); const r = await rd.line(); if (!r.startsWith("OK")) throw new Error(`SLPROTO reddedildi: ${r}`); }
@@ -50,7 +71,7 @@ async function session({ open, server, stations, onData, clock, backlog, stop },
       for (const _ of part) await rd.line();
     }
     link.write("END\r\n");
-    while (!stop.on) {
+    while (!stop.on && clock() < until) {
       await rd.need(v4 ? 17 : 520);
       let size = 520, skip = 8, info = false;
       if (v4) {
@@ -67,12 +88,19 @@ async function session({ open, server, stations, onData, clock, backlog, stop },
   } finally { link.close(); }
 }
 
-/* stop.on verilene dek dönmez. stations: istasyon → [[loc, bant]]; backlog: ilk açılışta geriye dönük saniye; retry: kopunca beklenecek süre (s) */
-export async function stream({ open, server, stations, onData, clock = () => Date.now() / 1000, backlog = 180, retry = 2, stop = {}, warn = () => {} }) {
-  const last = new Map();
+/* stop.on verilene dek dönmez. stations: istasyon → [[loc, bant]]; backlog: ilk açılışta geriye dönük saniye; retry: kopunca beklenecek süre (s); patience: kapının açılması için tanınan süre (s).
+   web: sunucunun asıl kapısından hiç veri gelmeyince denenecek açıcı (26.12.2026'da EarthScope'un 18000 kapısı on dakika kapalı kaldı, web kapısı çalışıyordu) */
+export async function stream({ open, web, server, stations, onData, clock = () => Date.now() / 1000, backlog = 180, retry = 2, patience = 10, stop = {}, warn = () => {} }) {
+  const last = new Map(), day = () => Math.floor(clock() / 86400);
+  let spare = false, today = day(), spent = 0;
   for (let wait = retry; !stop.on;) {
     const t = clock();
-    try { await session({ open, server, stations, onData, clock, backlog, stop }, last); } catch (e) { warn(`${server.name} bağlantısı: ${e.message}, ${wait.toFixed(0)} s sonra yeniden`); }
+    let got = false;
+    try { await session({ open: spare ? web : open, server, stations, onData: b => { got = true; onData(b); }, clock, backlog, patience, stop, until: spare ? t + LEASE : Infinity }, last); }
+    catch (e) { warn(`${server.name} ${spare ? "yedek " : ""}bağlantısı: ${e.message}, ${wait.toFixed(0)} s sonra yeniden`); }
+    if (day() !== today) { today = day(); spent = 0; }
+    if (spare) spent += clock() - t;
+    spare = !spare && !got && !!web && !!server.web && spent < SPARE;
     await sleep(wait);
     wait = clock() - t > 120 ? retry : Math.min(wait * 2, 30);
   }

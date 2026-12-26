@@ -49,6 +49,24 @@ test("SeedLink v3: bir kerede tek komut yanıtlayan eski sunucuya komutlar sıra
   assert.deepEqual(f.log[0].lines.map(l => l.split(" ")[0]), ["HELLO", "STATION", "SELECT", "TIME", "STATION", "SELECT", "TIME", "END"]);
 });
 
+test("kapısı açılmayan sunucuya WebSocket'li kapısından bağlanılır, çeyrek saatte bir asıl kapı yeniden denenir, yedek günde dört saati geçmez (26.12.2026, EarthScope'un kapısı on dakika kapalı kaldı)", async () => {
+  const run = async (server, more, enough) => {
+    let t = 20800 * 86400; const tries = [], stop = { on: false }, f = fake(ok, () => [join("SL000001", rec(t)), join("SL000002", rec(t + 1))]), web = s => { tries.push("yedek"); return f.open(s); };
+    stream({ open: async s => { tries.push("asıl"); if (more.shut(tries)) throw new Error("kapı kapalı"); return f.open(s); }, web, server, stations: new Map([["KO.AAA", [["", "HH"]]]]), onData: () => { if (tries.at(-1) === "yedek") t += more.step ?? 500; more.data?.(tries); }, clock: () => t, retry: 0.001, stop });
+    try { await until(() => enough(tries)); } finally { stop.on = true; f.end(); }
+    return tries;
+  }, server = { name: "x", host: "h", proto: 3, web: "wss://h/seedlink" }, spare = v => v.filter(x => x === "yedek").length;
+  let seen = 0; assert.deepEqual(await run(server, { shut: v => v.length < 3, data: v => { if (v.length === 3) seen++; } }, () => seen === 2), ["asıl", "yedek", "asıl"]);                 // asıl kapı açılınca orada kalır
+  assert.deepEqual((await run({ ...server, web: undefined }, { shut: () => true }, v => v.length === 3)).slice(0, 3), ["asıl", "asıl", "asıl"]);
+  assert.equal(spare(await run(server, { shut: () => true, step: 3600 }, v => v.length > 3 && v.slice(-3).every(x => x === "asıl"))), 4);
+});
+
+test("açılmayan kapı sonsuza dek beklenmez, geç açılan bağlantı kapatılır", async () => {
+  const f = fake(ok, () => [join("SL000001", rec(1.797e9))]), stop = { on: false }; let answer, closed = 0, got = 0;
+  stream({ open: () => new Promise(yes => { answer = yes; }), web: f.open, server: { name: "x", host: "h", proto: 3, web: "wss://h" }, stations: new Map([["KO.AAA", [["", "HH"]]]]), onData: () => got++, retry: 0.001, patience: 0.01, stop });
+  try { await until(() => got); answer({ close: () => closed++ }); await until(() => closed); } finally { stop.on = true; f.end(); }
+});
+
 test("SeedLink v4: el sıkışma, veri ve bilgi paketleri", async () => {
   const t = 1.797e9, got = [], stop = { on: false }, frame = (fmt, id, body) => { const h = new Uint8Array(17), v = new DataView(h.buffer); h.set(Buffer.from("SE" + fmt)); v.setUint32(4, body.length, true); h[16] = id.length; return join(h, id, body); };
   const f = fake(ok, () => [join(frame("2D", "KO_AAA", rec(t)), frame("JI", "", "{}")), frame("2D", "KO_AAA", rec(t + 1))]);
