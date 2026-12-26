@@ -2,6 +2,7 @@
 import { GRADE, S, h, kind, num, now, place, report, size, when } from "./app.js";
 import { P, SW, ball, depthCurve, fits, section } from "./charts.js";
 import { OsmMap, svg } from "./map.js";
+import { text } from "./metin.js";
 import { mechanism } from "./motor/store.js";
 
 const RAD = Math.PI / 180, ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
@@ -96,7 +97,8 @@ export function open(pane, id) {
     if (!map) map = new OsmMap(around(v, Math.max(60, 1.5 * (v.intensity.radii[3] ?? 0))), overlay(v), { "aria-label": `Konum haritası: ${name}` });
     else { map.paint = overlay(v); map.repaint(look ? around(v, 60) : null); }
     pane.replaceChildren(back(), h("h2", { tabindex: -1 }, name), h("p", {}, `${date} ${time} Türkiye saati (UTC ${new Date(v.t0 * 1000).toISOString().slice(11, 19)})`), v.pdf ? h("p", {}, report(v, "Analiz raporu")) : "",
-      h("div", { class: "two" }, map.box, summary(v)), fault(v, w, fold), shaking(v),
+      h("div", { class: "two" }, map.box, summary(v)),
+      part("Paylaşım metni", h("p", { style: "white-space: pre-line; -webkit-user-select: all; user-select: all" }, text({ ...v, place: v.place.name, near: v.place.near }, settled(v)))), fault(v, w, fold), shaking(v),
       fold("istasyon", `İstasyonlar (${v.nsta})`, () => stations(v)), fold("dalga", "Dalga kayıtları", plots), fold("gecmis", "Çözümün geçmişi", () => past(v)));
     if (!wavesAt) { soon.disconnect(); soon.observe(pane.querySelector("#dalga")); }
     if (held && !held.isConnected) (spot ? pane.querySelector(`#${spot} ${held.tagName === "BUTTON" ? "[aria-pressed=true]" : "summary"}`) : pane.querySelector("h2"))?.focus({ preventScroll: true });

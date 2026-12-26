@@ -1,7 +1,8 @@
 /* Depremin X'te paylaşılması: ne zaman, bir kez, geri çekilince düzeltme; Buffer'a giden istek */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Share, buffer, text } from "../../bulut/src/paylas.js";
+import { Share, buffer } from "../../bulut/src/paylas.js";
+import { text } from "../../deprem/web/metin.js";
 
 const VAN = { id: "20261224093221", t0: 1798104741, lat: 38.97, lon: 43.7, depth: 8.7, mag: 3.1, magtype: "ML", grade: "A", nsta: 26, place: "Muradiye (Van)", near: "Açıkyol" };
 /* Kayıt gerçek depo gibi kopya tutar; saat ve Buffer elde */

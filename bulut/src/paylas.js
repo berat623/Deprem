@@ -1,5 +1,6 @@
 /* Çözülen depremi X'te paylaşır. X'in kendi arayüzü ücretli olduğundan gönderi Buffer'ın ücretsiz hesabından gider (kurulum: README.md).
    Buffer yayımlanan gönderiyi silemez: bu yüzden büyüklüğün oturması beklenir, geri çekilen deprem için düzeltme paylaşılır */
+import { date, spot, text } from "../../deprem/web/metin.js";
 import { dist } from "../../deprem/web/motor/geo.js";
 
 /* [son 24 saatteki, son 30 gündeki gönderi sayısı, paylaşılacak en küçük büyüklük]. X tiksiz hesapta günde 50 gönderiye, Buffer ücretsiz planda 30 günde 1.000 isteğe izin verir:
@@ -9,14 +10,7 @@ const FRESH = 1200, DOUBT = 180;                                                
 const LIST = "paylasilan", OPEN = "acilis";
 const HELLO = "SİSMAR otomatik deprem paylaşımı açıldı.\nTürkiye ve yakın çevresinde M 2.0 ve üzeri depremler, çözüldüğü anda burada.\n#deprem";      // ilk bağlantıda bir kez: kurulumun çalıştığı görülsün
 
-const local = t => new Date((t + 10800) * 1000).toISOString(), date = (t, n = 19) => `${local(t).slice(0, 10).split("-").reverse().join(".")} ${local(t).slice(11, n)}`;
-const spot = e => e.near && !e.place.startsWith(e.near) ? `${e.near}–${e.place}` : e.place;
 const worth = (e, min) => Math.round(e.mag * 10) >= 10 * min && e.magtype !== "MLp" && e.grade !== "D" && e.nsta >= 8;      // MLp: ilk saniyelerin ön büyüklüğü, çoğu kez yüksek çıkar
-
-export function text(e) {
-  const area = e.place.match(/\((.+)\)$/)?.[1].replace(/[^\p{L}\d]/gu, "");
-  return `DEPREM\n${spot(e)}\nBüyüklük: ${(Math.round(e.mag * 10) / 10).toFixed(1)} ${e.magtype}\nTarih: ${date(e.t0)} (TSİ)\nDerinlik: ${e.depth} km\nİlk çözüm, güncellenebilir.\n#deprem${area ? ` #${area}` : ""}`;
-}
 const correction = p => `DÜZELTME\n${date(p.t0, 16)} için paylaştığımız ${p.place} depremi sonraki verilerle doğrulanmadı, çözüm geri çekildi.`;
 
 export class Share {
@@ -46,7 +40,7 @@ export class Share {
       for (const p of this.sent.filter(p => p.gone && now - p.gone > DOUBT)) { await this.send(correction(p), now); this.sent = this.sent.filter(q => q !== p); await this.keep(); }
       for (const e of this.due.values()) await this.tell(e, now);
       this.state.error = null; this.fails = 0;
-    } catch (err) { this.state.error = err.message.slice(0, 120); this.wait = now + (this.state.ready ? 30 * 2 ** this.fails++ : 600); this.warn(`paylaşım: ${err.message}`); }
+    } catch (err) { this.state.error = err.message.slice(0, 120); this.wait = now + (this.state.ready ? 30 * 2 ** this.fails++ : 300); this.warn(`paylaşım: ${err.message}`); }
     this.busy = false;
   }
   async send(text, now) { await this.link.post(text); this.state.last = Math.round(now); }

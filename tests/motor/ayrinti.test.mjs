@@ -47,6 +47,11 @@ test("seyreltilen çizgi görüntüyü bozmaz: her pikselin en küçük ve en b�
   assert.ok(keep.length <= 2 * Math.ceil(d.length / 7.3), `${keep.length}`);
   assert.deepEqual(thin([5, 1, 9], i => 10 * i), [0, 1, 2]);                    // geniş ekranda bütün örnekler kalır
 });
+test("ayrıntıda paylaşım metni X botunun biçimiyle durur; kesinleşen çözümde ilk çözüm denmez", async () => {
+  const { pane } = await show(), words = n => (n.kids ?? []).flatMap(k => k?.kids ? words(k) : [String(k)]);
+  assert.deepEqual(words(pane).filter(t => t.startsWith("DEPREM")), ["DEPREM\nEmet (Kütahya)\nBüyüklük: 2.1 ML\nTarih: 15.11.2023 01:13:20 (TSİ)\nDerinlik: 7 km\n#deprem #Kütahya"]);
+});
+
 test("gelen dalgalar yalnız kendi bölümünü yeniler; adres çubuğu gizlenince (genişlik aynı) sayfa baştan çizilmez", async () => {
   const { pane, fold } = await show();
   let drawn = 0; const whole = pane.replaceChildren; pane.replaceChildren = (...kids) => { drawn++; whole.apply(pane, kids); };
