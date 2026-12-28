@@ -303,7 +303,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKScriptM
 
     private func deliver(_ loc: CLLocation) {
         Prefs.shared.saveLocation(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude)
-        let js = String(format: Locale(identifier: "en_US_POSIX"), "window.__sismarLoc && window.__sismarLoc(%.6f,%.6f,%.0f);", loc.coordinate.latitude, loc.coordinate.longitude, max(0, loc.horizontalAccuracy))
+        let js = String(format: "window.__sismarLoc && window.__sismarLoc(%.6f,%.6f,%.0f);", locale: Locale(identifier: "en_US_POSIX"), loc.coordinate.latitude, loc.coordinate.longitude, max(0, loc.horizontalAccuracy))
         evalJs(js)
         pushPrefsToWeb()
     }

@@ -151,21 +151,22 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let prefs = Prefs.shared
         let kind = magType == "MLp" ? "ML" : (magType.isEmpty ? "ML" : magType)
         let badge = mag >= 5.0 ? "🔴" : mag >= 4.0 ? "🟠" : mag >= 3.0 ? "🟡" : "🔵"
-        let titleBase = String(format: "%@ %@ %.1f · %@", badge, kind, mag, place)
+        let posix = Locale(identifier: "en_US_POSIX")
+        let titleBase = String(format: "%@ %@ %.1f · %@", locale: posix, badge, kind, mag, place)
         let title = isTest ? "SİSMAR Test · \(titleBase)" : titleBase
 
         let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.locale = posix
         fmt.timeZone = TimeZone(secondsFromGMT: 3 * 3600)
         fmt.dateFormat = "HH:mm:ss"
         let timeStr = fmt.string(from: Date(timeIntervalSince1970: t0))
 
-        var parts = [String(format: "Derinlik: %.1f km", depth)]
-        if dur > 0 { parts.append(String(format: "Süre: %.1f sn", dur)) }
+        var parts = [String(format: "Derinlik: %.1f km", locale: posix, depth)]
+        if dur > 0 { parts.append(String(format: "Süre: %.1f sn", locale: posix, dur)) }
         parts.append("\(timeStr) TSİ")
         if prefs.hasLoc, let la = lat, let lo = lon {
             let km = Self.haversineKm(prefs.lastLat, prefs.lastLon, la, lo)
-            parts.append(String(format: "%.0f km uzağınızda", km))
+            parts.append(String(format: "%.0f km uzağınızda", locale: posix, km))
         }
 
         let content = UNMutableNotificationContent()
