@@ -1,0 +1,7 @@
+build/
+*.jks
+*.idsig
+ios/build/
+ios/dist/
+ios/Sismar.xcodeproj/
+sismar-ios.ipa

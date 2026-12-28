@@ -1,0 +1,78 @@
+name: Uygulama Yayınla (Android + iOS)
+on:
+  push:
+    branches: [main]
+    paths: ["uygulama/**", ".github/workflows/uygulama.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: app-release
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: iOS web paketini hazırla
+        run: node uygulama/ios/pack_ios_web.mjs
+      - name: XcodeGen ile Xcode projesini oluştur
+        run: |
+          brew install xcodegen
+          cd uygulama/ios
+          xcodegen generate
+      - name: Yerel ARM64 iOS uygulamasını derle ve IPA paketle
+        run: |
+          cd uygulama/ios
+          xcodebuild -project Sismar.xcodeproj \
+            -scheme Sismar \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/Sismar.app dist/Payload/
+          cd dist
+          zip -qry ../../sismar-ios.ipa Payload
+          ls -lh ../../sismar-ios.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sismar-ios
+          path: uygulama/sismar-ios.ipa
+
+  release:
+    needs: [ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sismar-ios
+          path: dist
+      - name: APK ve IPA dosyalarını hazırla
+        run: |
+          cp uygulama/sismar.apk dist/sismar-android.apk
+          ls -lh dist/
+      - name: GitHub Release (Doğrudan İndirme Bağlantıları)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.0"
+          NOTES="SİSMAR Mobil Uygulama (Android + iOS) — Hafif, hızlı, birebir site tasarımı, özelleştirilebilir minimum büyüklük bildirimleri ve haritada konum/uzaklık ölçümü."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/sismar-android.apk dist/sismar-ios.ipa --clobber
+          else
+            gh release create "$TAG" dist/sismar-android.apk dist/sismar-ios.ipa \
+              --title "SİSMAR v1.0.0 (Android & iOS)" \
+              --notes "$NOTES" \
+              --latest
+          fi
