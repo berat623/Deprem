@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { mock, test } from "node:test";
-import { canonical, gate, preflight } from "../../bulut/src/kapi.js";
+import { ALLOWED_ORIGIN, canonical, gate, preflight } from "../../bulut/src/kapi.js";
 import { Quota } from "../../bulut/src/kota.js";
 import { open, settle } from "./sayfa.mjs";
 
@@ -60,10 +60,10 @@ function stage(answer) {
   const ask = async path => { const r = await gate(new Request(`https://m.dev/${path}`), { cache, motor: { fetch: async q => { calls.push(new URL(q.url).pathname); return answer(q); } }, later: p => jobs.push(p) }); await Promise.all(jobs); return r; };
   return { ask, calls, wait: s => { now += s; } };
 }
-const list = () => Response.json([1], { headers: { "Cache-Control": "public, max-age=30", "Access-Control-Allow-Origin": "*" } });
+const list = () => Response.json([1], { headers: { "Cache-Control": "public, max-age=30", "Access-Control-Allow-Origin": ALLOWED_ORIGIN } });
 test("aynı yanıt motora bir kez sorulur, süresi dolunca yenilenir; sağlık sorusu ve bulunamayan saklanmaz", async () => {
   const { ask, calls, wait } = stage(q => q.url.endsWith("hello") ? list() : new Response("x", { status: q.url.endsWith("yok") ? 404 : 200, headers: { "Cache-Control": "no-cache" } }));
-  for (let k = 0; k < 5; k++) { const r = await ask("api/hello"); assert.deepEqual([r.status, await r.json(), r.headers.get("Access-Control-Allow-Origin")], [200, [1], "*"]); }
+  for (let k = 0; k < 5; k++) { const r = await ask("api/hello"); assert.deepEqual([r.status, await r.json(), r.headers.get("Access-Control-Allow-Origin")], [200, [1], ALLOWED_ORIGIN]); }
   assert.equal(calls.length, 1); wait(31); await ask("api/hello"); assert.equal(calls.length, 2);
   for (const path of ["healthz", "healthz", "api/events/yok", "api/events/yok"]) await ask(path);
   assert.equal(calls.length, 6);
@@ -88,7 +88,7 @@ test("motor dolu deyince süresi dolana dek yeniden sorulmaz; eldeki kopya veril
 });
 test("günlük sınır dolduysa nesne hata verir: kapı bunu da hatırlar", async () => {
   const { ask, calls } = stage(() => { throw new Error("Exceeded allowed volume of requests in Durable Objects free tier."); });
-  for (let k = 0; k < 5; k++) { const r = await ask("api/hello"); assert.equal(r.status, 503); assert.equal(r.headers.get("Access-Control-Allow-Origin"), "*"); }
+  for (let k = 0; k < 5; k++) { const r = await ask("api/hello"); assert.equal(r.status, 503); assert.equal(r.headers.get("Access-Control-Allow-Origin"), ALLOWED_ORIGIN); }
   assert.equal(calls.length, 1);
 });
 
@@ -167,7 +167,7 @@ test("IP hız sınırı: önbellek isabetleri miss sınırını harcamaz, sını
   assert.deepEqual([calls.length, counts.miss], [1, 1]);                        // 3 önbellek isabeti miss kotasından düşmedi
   assert.equal((await send("healthz")).status, 200);                            // miss=2
   const blocked = await send("healthz");                                        // miss=3 > 2 -> 429
-  assert.equal(blocked.status, 429); assert.equal(blocked.headers.get("Retry-After"), "60"); assert.equal(blocked.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal(blocked.status, 429); assert.equal(blocked.headers.get("Retry-After"), "60"); assert.equal(blocked.headers.get("Access-Control-Allow-Origin"), ALLOWED_ORIGIN);
   assert.equal((await send("api/events")).status, 429);                         // api=7 > 6 -> 429
   assert.equal(calls.length, 2);
   assert.equal((await send("ws")).status, 200);
@@ -198,4 +198,26 @@ test("ETag 304, HEAD, güvenlik başlıkları ve motor çökerse ya da doluysa /
   /* Sonraki istek devre kesiciye takılır ama yine motora gitmeden bayat yedekten döner */
   const stale2 = await req("api/events");
   assert.equal(stale2.status, 200); assert.equal(stale2.headers.get("X-Cache"), "STALE"); assert.equal(calls.length, 2);
+});
+
+test("CORS kısıtı: yabancı sitelerin tarayıcı istekleri kenarda 403 alır, kendi sitemiz ve sunucudan API çağrıları geçer", async () => {
+  const kept = new Map(), calls = [], jobs = [];
+  const cache = { match: async k => kept.get(String(k))?.clone(), put: async (k, r) => void kept.set(String(k), r) };
+  const motor = { fetch: async q => { calls.push(q.url); return Response.json([1], { headers: { "Cache-Control": "public, max-age=30" } }); } };
+  const req = (path, headers = {}) => gate(new Request(`https://m.dev/${path}`, { headers }), { cache, motor, later: p => jobs.push(p) });
+  /* Yabancı siteden tarayıcı fetch / WS / OPTIONS -> 403, motora hiç değmez */
+  for (const [path, origin] of [["api/events", "https://depremharitasi.org"], ["api/events", "https://turkiyedepremharitasi.com"], ["ws", "https://depremharitasi.org"], ["api/events", "null"]]) {
+    const r = await req(path, { Origin: origin });
+    assert.equal(r.status, 403);
+    assert.equal(r.headers.get("Access-Control-Allow-Origin"), ALLOWED_ORIGIN);
+  }
+  assert.equal(preflight(new Request("https://m.dev/api/events", { method: "OPTIONS", headers: { Origin: "https://depremharitasi.org" } })).status, 403);
+  assert.equal(calls.length, 0);
+  /* Kendi sitemiz (Origin: https://berat623.github.io) ve sunucudan (Origin'siz) API çağrıları 200 alır */
+  const own = await req("api/events", { Origin: ALLOWED_ORIGIN }); await Promise.all(jobs);
+  assert.equal(own.status, 200); assert.equal(own.headers.get("Access-Control-Allow-Origin"), ALLOWED_ORIGIN);
+  assert.equal(preflight(new Request("https://m.dev/api/events", { method: "OPTIONS", headers: { Origin: ALLOWED_ORIGIN } })).status, 204);
+  const backend = await req("api/events");
+  assert.equal(backend.status, 200); assert.equal(backend.headers.get("X-Cache"), "HIT");
+  assert.equal(calls.length, 1);
 });

@@ -2,9 +2,9 @@
    - Geçersiz yollar, kötü parametreler ve desteklenmeyen yöntemler motora hiç değmeden kenarda reddedilir.
    - Sorgu parametreleri kurallı biçime indirgenir: bilinmeyen ya da ufak farklarla önbellek delme engellenir.
    - IP başına iki katmanlı hız sınırı (RL_API / RL_MISS / RL_WS) ve motor meşgulken /api/events için bayat yedek. */
-export const MAX_URL = 512, MAX_HOURS = 720, STALE_TTL = 1800;
+export const MAX_URL = 512, MAX_HOURS = 720, STALE_TTL = 1800, ALLOWED_ORIGIN = "https://berat623.github.io";
 export const SEC_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "DENY",
@@ -24,15 +24,25 @@ export const fail = (status, msg, extra = {}) => Response.json(
   { error: msg },
   { status, headers: { ...SEC_HEADERS, "Content-Security-Policy": JSON_CSP, "Cache-Control": "no-store", ...extra } },
 );
-export const preflight = () => new Response(null, {
-  status: 204,
-  headers: {
-    ...SEC_HEADERS,
-    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, If-None-Match, If-Modified-Since",
-    "Access-Control-Max-Age": "86400",
-  },
-});
+export function badOrigin(req) {
+  const origin = req?.headers.get("Origin");
+  return origin && origin !== ALLOWED_ORIGIN
+    ? fail(403, `Tarayıcıdan doğrudan erişim yalnızca ${ALLOWED_ORIGIN} içindir; lütfen API'yi kendi sunucunuzdan çekin.`)
+    : null;
+}
+export function preflight(req = null) {
+  const blocked = badOrigin(req);
+  if (blocked) return blocked;
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...SEC_HEADERS,
+      "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, If-None-Match, If-Modified-Since",
+      "Access-Control-Max-Age": "86400",
+    },
+  });
+}
 
 const num = (q, name, preset, lo, hi) => {
   if (!q.has(name)) return preset;
@@ -98,7 +108,7 @@ function finish(req, r, state = null, { stale = false } = {}) {
   const coding = headers.get("X-Packed");
   if (coding) { headers.delete("X-Packed"); headers.set("Content-Encoding", coding); }
   if (stale) headers.set("Cache-Control", "public, max-age=15");
-  for (const [k, v] of Object.entries(SEC_HEADERS)) if (!headers.has(k)) headers.set(k, v);
+  for (const [k, v] of Object.entries(SEC_HEADERS)) headers.set(k, v);
   if (headers.get("Content-Type")?.includes("json") && !headers.has("Content-Security-Policy")) headers.set("Content-Security-Policy", JSON_CSP);
   if (state) headers.set("X-Cache", state);
   const etag = headers.get("ETag");
@@ -137,6 +147,8 @@ function forward(req, url, ws) {
 /* cache: Cloudflare önbelleği, motor: { fetch }, later(iş): yanıt beklemeden sürecek iş, limits: { api, miss, ws } */
 export async function gate(req, { cache, motor, later, limits = null }) {
   if (req.url.length > MAX_URL) return finish(req, fail(414, "İstek adresi çok uzun"));
+  const blocked = badOrigin(req);
+  if (blocked) return finish(req, blocked);
   const info = canonical(req.url);
   if (info.error) return finish(req, info.error);
   const ip = clientIp(req);

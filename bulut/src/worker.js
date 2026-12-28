@@ -163,7 +163,7 @@ export default {
     const { hostname, pathname } = new URL(req.url);
     if (hostname === OWN) return fail(403, "Yasak");
     if (pathname === "/" && (req.method === "GET" || req.method === "HEAD")) return Response.redirect(SITE);
-    if (req.method === "OPTIONS") return preflight();
+    if (req.method === "OPTIONS") return preflight(req);
     if (req.method !== "GET" && req.method !== "HEAD") return fail(405, "Yalnız GET, HEAD ve OPTIONS desteklenir", { Allow: "GET, HEAD, OPTIONS" });
     if (pathname === "/ws" && req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return fail(426, "WebSocket bekleniyor");
     return gate(req, {

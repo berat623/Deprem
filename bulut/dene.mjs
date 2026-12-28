@@ -17,7 +17,7 @@ const { ages, clients } = (await ask("healthz")).body, live = Object.keys(ages).
 assert.ok(got.hello.events.length <= 500 && got.hello.tiles && clients >= 1);
 let trace;
 for (let k = 0; k < 25 && !(trace?.body.x?.length > 100); k++) { if (k) await rest(2); trace = await ask(`api/trace/${live[k % live.length]}`); }                  // istasyonun kaydında açılıştan kalan boşluk olabilir: sıradakine bakılır
-assert.ok(trace.status === 200 && trace.cors === "*" && trace.body.x.length > 100, "istasyon izi");
+assert.ok(trace.status === 200 && trace.cors === "https://berat623.github.io" && trace.body.x.length > 100, "istasyon izi");
 let same = false;
 for (let k = 0; k < 3 && !same; k++) { const one = await ask("api/hello"); await rest(2); const two = await ask("api/hello"); same = Array.isArray(one.body.events) && one.body.now === two.body.now; }                  // ilkinin süresi tam arada dolabilir
 assert.ok(same, "aynı yanıt önbellekten gelmeli");
