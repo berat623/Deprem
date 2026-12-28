@@ -114,7 +114,7 @@ export class Motor extends DurableObject {
     this.quota.spend();
     if (Date.now() - this.awake > 50000) { await this.wake(); this.store.flush(); }
     const wait = hostname === OWN ? 0 : this.quota.refuse(path, this.ctx.getWebSockets().length);
-    if (wait) return busy(wait);
+    if (wait) { console.warn(`kota reddi (${path}): wait=${wait} used=${Math.round(this.quota.used)} left=${Math.round(this.quota.left())} open=${this.ctx.getWebSockets().length}`); return busy(wait); }
     if (path === "ws") {
       if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return fail(426, "WebSocket bekleniyor");
       const ip = req.headers.get("CF-Connecting-IP")?.trim(), tag = ip ? `ip:${ip.slice(0, 64)}` : null;

@@ -221,3 +221,19 @@ test("CORS kısıtı: yabancı sitelerin tarayıcı istekleri kenarda 403 alır,
   assert.equal(backend.status, 200); assert.equal(backend.headers.get("X-Cache"), "HIT");
   assert.equal(calls.length, 1);
 });
+
+test("geçici Durable Object sıfırlaması 5 dakika yerine 10 sn bekler; bu sırada api/hello bayat kopyadan döner", async () => {
+  let reset = false;
+  const { ask, calls, wait } = stage(() => { if (reset) throw new Error("Durable Object exceeded its memory limit"); return list(); });
+  assert.equal((await ask("api/hello")).status, 200);
+  wait(40); reset = true;
+  const during = await ask("api/hello");
+  assert.equal(during.status, 200); assert.equal(during.headers.get("X-Cache"), "STALE");
+  const hz = await ask("healthz");
+  assert.equal(hz.status, 503); assert.equal(hz.headers.get("Retry-After"), "10");
+  assert.equal(calls.length, 2);                                                // 10 sn boyunca motora tekrar yüklenmez
+  wait(11); reset = false;
+  assert.equal((await ask("healthz")).status, 200);
+  assert.equal((await ask("api/hello")).status, 200);
+  assert.equal(calls.length, 4);
+});

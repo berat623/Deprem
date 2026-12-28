@@ -11,6 +11,7 @@ export const SEC_HEADERS = {
 };
 const JSON_CSP = "default-src 'none'; frame-ancestors 'none'";
 const NUM = /^[+-]?\d+(?:\.\d+)?$/, TRACE_KEY = /^[A-Z0-9]{1,8}\.[A-Z0-9]{1,8}$/, EVENT_PATH = /^\/api\/events\/([\w.-]{1,64})(\/waves|\/rapor\.pdf)?$/;
+const isQuotaError = e => /allowed volume|free tier|daily.*limit|quota/i.test(String(e?.message ?? e ?? ""));
 
 export const busy = wait => new Response("Motor şu an dolu", {
   status: 503,
@@ -59,7 +60,7 @@ export function canonical(rawUrl) {
   const { origin, pathname, searchParams } = u;
   if (pathname === "/ws") return { origin, url: `${origin}/ws`, ws: true, cacheable: false, stale: false };
   if (pathname === "/healthz") return { origin, url: `${origin}/healthz`, ws: false, cacheable: false, stale: false };
-  if (pathname === "/api/hello") return { origin, url: `${origin}/api/hello`, ws: false, cacheable: true, stale: false };
+  if (pathname === "/api/hello") return { origin, url: `${origin}/api/hello`, ws: false, cacheable: true, stale: "transient" };
   if (pathname === "/api/events") {
     const before = num(searchParams, "before", 0, 0, 1e11);
     if (before === null) return { error: fail(400, "before, hours ve minmag geçerli sayı olmalı") };
@@ -122,7 +123,7 @@ function finish(req, r, state = null, { stale = false } = {}) {
   }
   if (req.method === "HEAD") return new Response(null, { status: r.status, headers });
   const init = { status: r.status, headers };
-  if (coding || headers.has("Content-Encoding")) init.encodeBody = "manual";
+  if (coding) init.encodeBody = "manual";
   return new Response(r.body, init);
 }
 
@@ -158,28 +159,33 @@ export async function gate(req, { cache, motor, later, limits = null }) {
     return finish(req, limited(60));
   }
 
-  const shut = `${info.origin}/dolu/${info.ws ? "ws" : "api"}`;
+  const shut = `${info.origin}/kilit/${info.ws ? "ws" : "api"}`;
   const staleKey = info.stale ? `${info.origin}/yedek${info.url.slice(info.origin.length)}` : null;
   const kept = info.cacheable ? await cache.match(info.url) : null;
   if (kept) return finish(req, kept, "HIT");
 
   const no = await cache.match(shut);
   if (no) {
-    if (staleKey) {
+    const wait = await no.text();
+    if (staleKey && (info.stale === true || Number(wait) < 60)) {
       const stale = await cache.match(staleKey);
       if (stale) return finish(req, stale, "STALE", { stale: true });
     }
-    return finish(req, busy(await no.text()));
+    return finish(req, busy(wait));
   }
 
   if (!info.ws && !(await allow(limits?.miss, ip))) return finish(req, limited(60, "Çok fazla önbellek dışı istek. Lütfen biraz bekleyin."));
 
-  const r = await motor.fetch(forward(req, info.url, info.ws)).catch(() => busy(300));
+  const r = await motor.fetch(forward(req, info.url, info.ws)).catch(e => {
+    const w = isQuotaError(e) ? 300 : 10;
+    console.warn(`motor erişim hatası (${info.url}, wait=${w}): ${e?.message ?? e}`);
+    return busy(w);
+  });
   const wait = r.status === 503 && r.headers.get("Retry-After");
   if (wait) later(cache.put(shut, new Response(wait, { headers: { "Cache-Control": `max-age=${wait}` } })));
   if (info.ws) return r;
 
-  if (r.status >= 500 && staleKey) {
+  if (r.status >= 500 && staleKey && (info.stale === true || !wait || Number(wait) < 60)) {
     const stale = await cache.match(staleKey);
     if (stale) return finish(req, stale, "STALE", { stale: true });
   }
@@ -188,7 +194,7 @@ export async function gate(req, { cache, motor, later, limits = null }) {
   if (cacheable) {
     if (staleKey) {
       const buf = await r.arrayBuffer(), sh = new Headers(r.headers);
-      sh.set("Cache-Control", `public, max-age=${STALE_TTL}`);
+      sh.set("Cache-Control", `public, max-age=${info.stale === true ? STALE_TTL : 180}`);
       later(cache.put(info.url, new Response(buf, { status: 200, headers: r.headers })));
       later(cache.put(staleKey, new Response(buf, { status: 200, headers: sh })));
       return finish(req, new Response(buf, { status: 200, headers: r.headers }), "MISS");
