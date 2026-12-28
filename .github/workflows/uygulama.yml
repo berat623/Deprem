@@ -13,8 +13,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Android APK'yı GitHub Release'e yükle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp uygulama/sismar.apk sismar-android.apk
+          TAG="v1.0.1"
+          NOTES="SİSMAR Mobil Uygulama (Android + iOS) — Hafif, hızlı, birebir site tasarımı, özelleştirilebilir minimum büyüklük bildirimleri ve haritada konum/uzaklık ölçümü."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" sismar-android.apk --clobber
+          else
+            gh release create "$TAG" sismar-android.apk \
+              --title "SİSMAR v1.0.1 (Android & iOS)" \
+              --notes "$NOTES" \
+              --latest
+          fi
+
   ios:
-    runs-on: macos-14
+    needs: [android]
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,7 +45,7 @@ jobs:
         run: node uygulama/ios/pack_ios_web.mjs
       - name: XcodeGen ile Xcode projesini oluştur
         run: |
-          brew install xcodegen
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           cd uygulama/ios
           xcodegen generate
       - name: Yerel ARM64 iOS uygulamasını derle ve IPA paketle
@@ -44,35 +65,8 @@ jobs:
           cd dist
           zip -qry ../../sismar-ios.ipa Payload
           ls -lh ../../sismar-ios.ipa
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sismar-ios
-          path: uygulama/sismar-ios.ipa
-
-  release:
-    needs: [ios]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: sismar-ios
-          path: dist
-      - name: APK ve IPA dosyalarını hazırla
-        run: |
-          cp uygulama/sismar.apk dist/sismar-android.apk
-          ls -lh dist/
-      - name: GitHub Release (Doğrudan İndirme Bağlantıları)
+      - name: iOS IPA'yı GitHub Release'e ekle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.0.0"
-          NOTES="SİSMAR Mobil Uygulama (Android + iOS) — Hafif, hızlı, birebir site tasarımı, özelleştirilebilir minimum büyüklük bildirimleri ve haritada konum/uzaklık ölçümü."
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/sismar-android.apk dist/sismar-ios.ipa --clobber
-          else
-            gh release create "$TAG" dist/sismar-android.apk dist/sismar-ios.ipa \
-              --title "SİSMAR v1.0.0 (Android & iOS)" \
-              --notes "$NOTES" \
-              --latest
-          fi
+          gh release upload v1.0.1 uygulama/sismar-ios.ipa --clobber
