@@ -10,7 +10,6 @@ import { header } from "./mseed.js";
 export const ARCHIVES = {
   koeri: { url: "http://eida.koeri.boun.edu.tr/fdsnws", batch: 10, lines: 3, first: 600 }, noa: { url: "http://eida.gein.noa.gr/fdsnws", batch: 45, lines: 1, first: 420 },
   orfeus: { url: "https://www.orfeus-eu.org/fdsnws", batch: 45, lines: 1, first: 420, lag: 365, pause: 10 }, niep: { url: "https://eida-sc3.infp.ro/fdsnws", batch: 45, lines: 1, first: 420, lag: 280, pause: 10 },
-  gsi: { url: "https://seis.gsi.gov.il/fdsnws", batch: 6, lines: 1, first: 240, lag: 60, pause: 10 },
 };
 const LONGEST = 1200, CLOSED = 1200, stamp = t => new Date(1000 * t).toISOString().slice(0, 19);                                                    // s; kesintiden sonra en çok bu kadar geriye gidilir; veri vermeyen istasyonun yoklanma aralığı
 /* Baştaki tam kayıtların toplam boyu */

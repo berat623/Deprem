@@ -146,7 +146,7 @@ test("arşiv: Kandilli üç bağlantıyla, her biri ayrı istasyonlardan okunur 
   assert.equal(open.length, 3); assert.ok(open.every(b => b.length <= 10)); assert.equal(new Set(open.flat()).size, 20);
 });
 test("arşiv: AFAD ve Bulgaristan kayıtları kendi gecikmeleriyle istenir, deprem isteği de o gecikmeyi bekler, sunucu sık yoklanmaz", () => {
-  for (const [name, lag] of [["orfeus", 365], ["niep", 280], ["noa", 300], ["gsi", 60]]) {
+  for (const [name, lag] of [["orfeus", 365], ["niep", 280], ["noa", 300]]) {
     const asked = [], e = { ...engine(), inv: { "X.A": sta(39, 30, { src: name }) }, wanted: (...a) => { asked.push(a); return null; } }, a = new Archive(name, ARCHIVES[name], e);
     assert.equal(a.scan(NOW)[0].b, NOW - lag); a.event(NOW); assert.deepEqual(asked, [[name, NOW, lag]]);
     assert.equal(a.pause, name === "noa" ? 1 : 10);

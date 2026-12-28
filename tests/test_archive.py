@@ -163,8 +163,8 @@ def test_sources_that_lag_differently_are_asked_and_paced_differently():
     eng.inv = {f"X.{src}": station(39, 30, src=src) for src in config.ARCHIVES}
     eng.waves = Waves(eng.inv)
     made = {src: archive.Archive(src, eng) for src in config.ARCHIVES}
-    assert {src: round(NOW - a._scan(NOW)[0][4]) for src, a in made.items()} == {"koeri": 300, "noa": 300, "orfeus": 365, "niep": 280, "gsi": 60}
-    assert {src: a.pause for src, a in made.items()} == {"koeri": 1, "noa": 1, "orfeus": 10, "niep": 10, "gsi": 10}
+    assert {src: round(NOW - a._scan(NOW)[0][4]) for src, a in made.items()} == {"koeri": 300, "noa": 300, "orfeus": 365, "niep": 280}
+    assert {src: a.pause for src, a in made.items()} == {"koeri": 1, "noa": 1, "orfeus": 10, "niep": 10}
 
 
 async def test_next_round_continues_where_data_ended(server):
