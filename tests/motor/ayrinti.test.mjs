@@ -106,3 +106,32 @@ test("sıkışık ayrıntı (?slim=1) ve tek bileşenlik ikili dalga akışı (S
     }
   }
 });
+
+test("ayrıntı 503/geçici hatada 'bulunamadı' demez, kendiliğinden yeniden dener; yalnız 404'te bulunamadı yazar", async () => {
+  const prevFetch = globalThis.fetch, pane = new Item("div"), words = n => (n.kids ?? []).flatMap(k => k?.kids ? words(k) : [String(k)]);
+  Object.assign(pane, { shown: true, clientWidth: 351 });
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    if (calls === 1) return { ok: false, status: 503, headers: { get: k => k === "Retry-After" ? "2" : null } };
+    return { ok: true, status: 200, json: async () => quake };
+  };
+  try {
+    detail.open(pane, "1");
+    await settle();
+    assert.ok(words(pane).some(t => t.includes("yeniden deneniyor")), words(pane).join("|"));
+    assert.ok(!words(pane).some(t => t.includes("bulunamadı")));
+    mock.timers.tick(2500);
+    await settle();
+    assert.equal(calls, 2);
+    assert.ok(words(pane).some(t => t.includes("Emet (Kütahya)")));
+
+    const pane404 = new Item("div"); Object.assign(pane404, { shown: true, clientWidth: 351 });
+    globalThis.fetch = async () => ({ ok: false, status: 404, headers: { get: () => null } });
+    detail.open(pane404, "yok");
+    await settle();
+    assert.ok(words(pane404).some(t => t.includes("bulunamadı")));
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});

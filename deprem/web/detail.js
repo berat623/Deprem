@@ -93,27 +93,36 @@ const past = v => table(["Süre", "Büyüklük", "Derinlik", "Kayma", "Okuma"], 
 
 /* ---------- görünüm ---------- */
 export function open(pane, id) {
-  let v = null, map = null, waves = null, wavesAt = 0, comp = 0, drawn = "";
-  const have = new Set(), busy = new Set(), film = h("div"), shape = () => `${pane.clientWidth} ${devicePixelRatio}`, path = `api/events/${encodeURIComponent(id)}`, back = () => h("p", {}, h("a", { href: "#" }, "← Listeye dön"));
-  const brief = S.events.get(id);
-  if (brief) {
-    const [date, time] = when(brief.t0);
-    pane.replaceChildren(back(), h("h2", { tabindex: -1 }, `${num(brief.mag)} ${kind(brief.magtype)} · ${place(brief)}`), h("p", {}, `${date} ${time} Türkiye saati`), note("Ayrıntılar yükleniyor…"));
-  }
-  async function load() {
+  let v = null, map = null, waves = null, wavesAt = 0, comp = 0, drawn = "", retryTimer = 0, waveErr = null;
+  const have = new Set(), busy = new Set(), tries = new Map(), film = h("div"), shape = () => `${pane.clientWidth} ${devicePixelRatio}`, path = `api/events/${encodeURIComponent(id)}`, back = () => h("p", {}, h("a", { href: "#" }, "← Listeye dön"));
+  const brief = S.events.get(id), preview = msg => {
+    if (brief) { const [date, time] = when(brief.t0); pane.replaceChildren(back(), h("h2", { tabindex: -1 }, `${num(brief.mag)} ${kind(brief.magtype)} · ${place(brief)}`), h("p", {}, `${date} ${time} Türkiye saati`), msg); }
+    else pane.replaceChildren(back(), msg);
+  };
+  if (brief) preview(note("Ayrıntılar yükleniyor…"));
+  async function load(attempt = 0) {
+    clearTimeout(retryTimer);
     if (!/^[\w.-]{1,64}$/.test(id)) return pane.replaceChildren(back(), h("p", {}, "Bu deprem kayıtlarda bulunamadı."));
-    const raw = await S.ask(S.cloud ? `${path}?slim=1` : path);
-    const x = unpackDetail(raw);
+    const reqPath = S.cloud ? `${path}?slim=1` : path, raw = await S.ask(reqPath), x = unpackDetail(raw);
     if (!pane.isConnected) return;
     if (x) { const first = !v, far = v && km(v, x) > 30; v = x; draw(first || far); if (first) pane.querySelector("h2").focus({ preventScroll: true }); }
-    else if (!v) pane.replaceChildren(back(), h("p", {}, S.copy ? "Ayrıntılar şu an alınamadı. Birazdan yeniden deneyin." : "Bu deprem kayıtlarda bulunamadı. Çözüm geri çekilmiş olabilir."));
+    else if (!v) {
+      const err = S.fail?.(reqPath), missing = !err || err.status === 404;
+      if (missing) pane.replaceChildren(back(), h("p", {}, S.copy ? "Ayrıntılar şu an alınamadı. Birazdan yeniden deneyin." : "Bu deprem kayıtlarda bulunamadı. Çözüm geri çekilmiş olabilir."));
+      else if (attempt < 3) {
+        const wait = Math.min(10, Math.max(2, err.wait || 2 * (attempt + 1)));
+        preview(note("Motor şu an meşgul, yeniden deneniyor…"));
+        retryTimer = setTimeout(() => { if (pane.isConnected && !v) load(attempt + 1); }, wait * 1000);
+      } else preview(h("p", {}, "Ayrıntılar şu an alınamadı. Bağlantı yoğun olabilir. ", h("button", { onclick: () => { preview(note("Ayrıntılar yükleniyor…")); load(0); } }, "Yeniden dene")));
+    }
   }
-  /* Dalga çizimleri yalnız etkin bileşen için sıkışık ikili akıştan (SW1) istenir; öbür bileşenler tıklanınca iner ve bellekte kalır */
+  /* Dalga çizimleri yalnız etkin bileşen için sıkışık ikili akıştan (SW1) istenir; geçici hatalarda kendiliğinden yinelenir */
   function plots() {
-    if (wavesAt !== v.updated) { wavesAt = v.updated; waves = null; have.clear(); busy.clear(); }
+    if (wavesAt !== v.updated) { wavesAt = v.updated; waves = null; waveErr = null; have.clear(); busy.clear(); tries.clear(); }
     if (!have.has(comp) && !busy.has(comp)) {
-      const c = comp; busy.add(c);
-      const req = S.cloud ? S.bin(`${path}/waves?c=${c}`) : S.ask(`${path}/waves`);
+      const c = comp, wPath = S.cloud ? `${path}/waves?c=${c}` : `${path}/waves`;
+      busy.add(c); waveErr = null;
+      const req = S.cloud ? S.bin(wPath) : S.ask(wPath);
       req.then(res => {
         busy.delete(c);
         if (res instanceof ArrayBuffer) {
@@ -122,21 +131,27 @@ export function open(pane, id) {
             if (!waves || !waves.length) waves = got;
             else { const by = new Map(got.map(r => [r.key, r.x[c]])); for (const r of waves) r.x[c] = by.get(r.key) ?? null; }
           }
-          have.add(c);
+          have.add(c); tries.delete(c);
         } else if (Array.isArray(res)) {
-          waves = res; have.add(0); have.add(1); have.add(2);
+          waves = res; have.add(0); have.add(1); have.add(2); tries.delete(c);
         } else {
-          waves ??= []; have.add(c);
+          const err = S.fail?.(wPath), missing = !err || err.status === 404, n = (tries.get(c) ?? 0) + 1;
+          if (missing) { waves ??= []; have.add(c); }
+          else if (n <= 2) {
+            tries.set(c, n);
+            setTimeout(() => { if (pane.isConnected && !have.has(c)) plots(); }, Math.min(8, Math.max(2, err.wait || 3 * n)) * 1000);
+          } else waveErr = c;
         }
         if (pane.isConnected) plots();
       });
     }
     const held = film.contains(document.activeElement);
-    const tabs = () => h("p", {}, ["Düşey", "Kuzey–güney", "Doğu–batı"].map((name, i) => h("button", { "aria-pressed": String(comp === i), onclick: () => { comp = i; plots(); } }, name)));
+    const tabs = () => h("p", {}, ["Düşey", "Kuzey–güney", "Doğu–batı"].map((name, i) => h("button", { "aria-pressed": String(comp === i), onclick: () => { comp = i; waveErr = null; plots(); } }, name)));
+    const retryWave = () => h("p", {}, "Dalga kayıtları şu an alınamadı. ", h("button", { onclick: () => { waveErr = null; tries.delete(comp); plots(); } }, "Yeniden dene"));
     if (waves?.length) {
-      film.replaceChildren(tabs(), ...(have.has(comp) ? [h("p", { class: "keys" }, key(P, "P okuması"), key(SW, "S okuması")), section(waves, v, comp, pane.clientWidth)] : [note("Kayıtlar yükleniyor…")]));
+      film.replaceChildren(tabs(), ...(have.has(comp) ? [h("p", { class: "keys" }, key(P, "P okuması"), key(SW, "S okuması")), section(waves, v, comp, pane.clientWidth)] : [waveErr === comp ? retryWave() : note("Kayıtlar yükleniyor…")]));
     } else {
-      film.replaceChildren(note(waves ? "Bu deprem için saklanmış kayıt yok." : "Kayıtlar yükleniyor…"));
+      film.replaceChildren(waveErr === comp ? retryWave() : note(waves ? "Bu deprem için saklanmış kayıt yok." : "Kayıtlar yükleniyor…"));
     }
     if (held) film.querySelector("[aria-pressed=true]")?.focus({ preventScroll: true });
     return film;

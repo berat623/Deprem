@@ -20,25 +20,28 @@ export function h(tag, attrs = {}, ...kids) {
 }
 
 /* ---------- liste ---------- */
-export const WINDOW = 72 * 3600;                                                // sitede gösterilen zaman penceresi (72 saat); eski kayıtlar raporlar ve API için motorda kalır
-const SNAP = "sismar72", SNAP_MAX = 100;
-const CACHE = new Map();
-const memo = (k, p) => {
-  if (CACHE.size > 30) CACHE.delete(CACHE.keys().next().value);
-  CACHE.set(k, p);
-  return p.then(v => { if (v == null) CACHE.delete(k); return v; });
-};
-const urlOf = path => {
-  const id = path.split("?")[0].split("/")[2], e = S.events.get(id);
-  return HOSTS[0] + path + (e ? `${path.includes("?") ? "&" : "?"}v=${e.updated}` : "");
-};
-export const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
+export const WINDOW = 72 * 3600;
+const SNAP = "sismar72", SNAP_MAX = 100, CACHE = new Map(), ERR = new Map(), ID_OK = /^[\w.-]{1,64}$/;
+const memo = (k, p) => { if (CACHE.size > 30) CACHE.delete(CACHE.keys().next().value); CACHE.set(k, p); return p.then(v => (v == null && CACHE.delete(k), v)); };
+const urlOf = path => { const e = S.events.get(path.split("?")[0].split("/")[2]); return HOSTS[0] + path + (e ? `${path.includes("?") ? "&" : "?"}v=${e.updated}` : ""); };
+async function pull(url, how, bin, key) {
+  const cut = typeof AbortController === "function" && !how?.signal ? new AbortController() : null, t = cut && setTimeout(() => cut.abort(), 8000);
+  try {
+    const r = await fetch(url, cut ? { ...how, signal: cut.signal } : how);
+    if (!r?.ok) { if (key) ERR.set(key, { status: r?.status ?? 0, wait: Number(r?.headers?.get?.("Retry-After")) || 0 }); return null; }
+    if (key) ERR.delete(key);
+    return bin && r.headers?.get?.("content-type")?.includes("octet-stream") ? await r.arrayBuffer() : await r.json();
+  } catch { if (key) ERR.set(key, { status: 0, wait: 0 }); return null; }
+  finally { if (t) clearTimeout(t); }
+}
+export const json = (path, how) => pull(path, how);
 export const S = {
   events: new Map(), total: 0, offset: 0, tiles: "", copy: false,
   get cloud() { return !!HOSTS[0] && !S.copy; },
-  ask: path => { const u = urlOf(path); return path.startsWith("api/events/") && u.includes("v=") ? CACHE.get(u) ?? memo(u, json(u)) : json(u); },
-  bin: path => { const u = urlOf(path); return CACHE.get(u) ?? memo(u, fetch(u).then(r => r.ok ? (r.headers?.get("content-type")?.includes("octet-stream") ? r.arrayBuffer() : r.json()) : null).catch(() => null)); },
-};             // total: son 72 saattekiler; copy: liste kopyadan geliyor (backup.js); ask/bin: motora sorar ve bellekte tutar
+  fail: path => ERR.get(path) ?? null,
+  ask: path => { const u = urlOf(path), run = () => pull(u, null, false, path); return path.startsWith("api/events/") && u.includes("v=") ? CACHE.get(u) ?? memo(u, run()) : run(); },
+  bin: path => { const u = urlOf(path); return CACHE.get(u) ?? memo(u, pull(u, null, true, path)); },
+};
 /* Hazır analiz raporunun bağlantısı */
 export const report = (e, text = "") => h("a", { class: "pdf", href: `${HOSTS[0]}api/events/${encodeURIComponent(e.id)}/rapor.pdf`, target: "_blank", rel: "noopener noreferrer", title: "Analiz raporu (PDF)", "aria-label": "Analiz raporu (PDF)" }, text);
 export const now = () => Date.now() / 1000 + S.offset;
@@ -63,28 +66,13 @@ function put(e) {
   if (held) tr.querySelector("a").focus({ preventScroll: true });
 }
 const sign = (list, total) => `${total}|${list.map(e => `${e.id}:${e.updated}:${e.pdf ?? 0}`).join(",")}`;
-const paint = list => {
-  const rows = list.map(row);
-  if (PAGE?.createDocumentFragment) { const f = PAGE.createDocumentFragment(); f.append(...rows); return f; }
-  return rows;
-};
-const loadSnap = () => {
-  try {
-    const raw = store[SNAP];
-    if (typeof raw !== "string") return null;
-    const d = JSON.parse(raw);
-    return Array.isArray(d?.events) && d.events.length ? d : null;
-  } catch { return null; }
-};
-const saveSnap = (events, total) => {
-  try { store[SNAP] = JSON.stringify({ now: now(), total, tiles: S.tiles, events: events.slice(0, SNAP_MAX) }); } catch {}
-};
-/* Son 72 saat penceresi: açılışta en yenileri gelir, aşağı inildikçe yalnız 72 saat içine dek eklenir; yenisi gelince alttan eskisi düşer */
-let left = false, asking = null, sig = "", cap = 0;                             // left: son 72 saatte motorda daha eskisi olabilir
+const frag = list => { const rows = list.map(row), f = PAGE?.createDocumentFragment?.(); return f ? (f.append(...rows), [f]) : rows; };
+const loadSnap = () => { try { const d = typeof store[SNAP] === "string" && JSON.parse(store[SNAP]); return d?.events?.length ? d : null; } catch { return null; } };
+const saveSnap = (events, total) => { try { store[SNAP] = JSON.stringify({ now: now(), total, tiles: S.tiles, events: events.slice(0, SNAP_MAX) }); } catch {} };
+let left = false, asking = null, sig = "", cap = 0;
 export const oldest = () => [...S.events.values()].reduce((t, e) => Math.min(t, e.t0), now());
 function trim(dropTail = false) {
-  const cut = now() - WINDOW;
-  let dropped = false;
+  const cut = now() - WINDOW; let dropped = false;
   for (const [id, e] of [...S.events]) if (e.t0 < cut) { S.events.delete(id); rowOf(id)?.remove(); S.total = Math.max(S.events.size, S.total - 1); dropped = true; }
   if (dropTail && left && cap > 0 && S.events.size > cap) {
     let oldId = null, oldT = Infinity;
@@ -96,19 +84,13 @@ function trim(dropTail = false) {
 export const more = () => !left ? Promise.resolve(0) : asking ??= (async () => {
   const cut = now() - WINDOW, from = oldest();
   if (from <= cut) { left = false; return 0; }
-  const got = await S.ask(`api/events?before=${from}`);
-  asking = null;
-  if (!got) return 0;                                                           // motora ulaşılamadı: sonra yine istenir
+  const got = await S.ask(`api/events?before=${from}`); asking = null;
+  if (!got) return 0;
   const fresh = got.filter(e => e.t0 >= cut && !S.events.has(e.id));
   left = got.length > 499 && got.at(-1).t0 >= cut;
   for (const e of fresh) S.events.set(e.id, e);
   cap = Math.max(cap, S.events.size);
-  if (fresh.length) {
-    const built = paint(fresh);
-    if (Array.isArray(built)) body.append(...built); else body.append(built);
-    sig = sign([...S.events.values()], S.total);
-    view?.update();
-  }
+  if (fresh.length) { body.append(...frag(fresh)); sig = sign([...S.events.values()], S.total); view?.update(); }
   return fresh.length;
 })();
 const tail = PAGE && new IntersectionObserver(async ([s]) => { if (s.isIntersecting && await more()) watch(); }, { rootMargin: "600px" }), watch = () => { tail.disconnect(); tail.observe($("#end")); };
@@ -120,18 +102,13 @@ export const ON = {
     const prevTiles = S.tiles;
     S.tiles = typeof m.tiles === "string" && /^https:\/\//.test(m.tiles) ? m.tiles : ""; S.offset = m.now - Date.now() / 1000;
     const cut = now() - WINDOW, fresh = m.events.filter(e => e.t0 >= cut);
-    const last = fresh.at(-1)?.t0 ?? cut, old = S.events.size > fresh.length ? [...S.events.values()].filter(e => e.t0 < last && e.t0 >= cut) : [], all = old.length && old.length < S.events.size ? [...fresh, ...old] : fresh;   // bağlantı kopup gelince, 72 saat içinde aşağı kaydırılmış eskiler durur
+    const last = fresh.at(-1)?.t0 ?? cut, old = S.events.size > fresh.length ? [...S.events.values()].filter(e => e.t0 < last && e.t0 >= cut) : [], all = old.length && old.length < S.events.size ? [...fresh, ...old] : fresh;
     S.total = Math.max(all.length, m.total ?? all.length);
     left = m.total != null ? all.length < m.total && (all.at(-1)?.t0 ?? cut) > cut : all === fresh && fresh.length >= SNAP_MAX;
     cap = old.length ? Math.max(cap, all.length) : all.length;
     const nextSig = sign(all, S.total), same = nextSig === sig && S.events.size === all.length && body.rows.length === all.length;
     S.events = new Map(all.map(e => [e.id, e]));
-    if (!same) {
-      sig = nextSig;
-      const built = paint(all);
-      if (Array.isArray(built)) body.replaceChildren(...built); else body.replaceChildren(built);
-      count();
-    }
+    if (!same) { sig = nextSig; body.replaceChildren(...frag(all)); count(); }
     watch();
     if (!same || S.tiles !== prevTiles) view?.update();
     if (opts?.cache !== false && fresh.length) saveSnap(fresh, S.total);
@@ -139,26 +116,16 @@ export const ON = {
   event({ event: e }) {
     if (e.t0 < now() - WINDOW) return;
     const known = S.events.has(e.id);
-    if (!known && left && S.events.size && e.t0 < oldest()) return;             // listenin henüz yüklenmemiş bölümünde
+    if (!known && left && S.events.size && e.t0 < oldest()) return;
     if (!known) S.total++;
-    S.events.set(e.id, e);
-    put(e);
-    trim(!known);
-    count();
+    S.events.set(e.id, e); put(e); trim(!known); count();
     const list = [...S.events.values()].sort((a, b) => b.t0 - a.t0);
-    sig = sign(list, S.total);
-    saveSnap(list, S.total);
-    if (!known && e.t0 > now() - 3600) {
-      $("#say").textContent = `Yeni deprem: ${num(e.mag)}, ${place(e)}`;
-      if (PAGE.hidden) PAGE.title = `${num(e.mag)} ${place(e)}`;
-    }
+    sig = sign(list, S.total); saveSnap(list, S.total);
+    if (!known && e.t0 > now() - 3600) { $("#say").textContent = `Yeni deprem: ${num(e.mag)}, ${place(e)}`; if (PAGE.hidden) PAGE.title = `${num(e.mag)} ${place(e)}`; }
     view?.update(e.id);
   },
   cancel({ id }) { if (S.events.delete(id)) S.total = Math.max(S.events.size, S.total - 1); rowOf(id)?.remove(); sig = sign([...S.events.values()], S.total); count(); view?.update(id); },
-  status(m) {
-    beat = Date.now(); S.offset = m.now - beat / 1000;
-    trim(false);
-  },
+  status(m) { beat = Date.now(); S.offset = m.now - beat / 1000; trim(false); },
 };
 const spare = () => backup ??= import("./backup.js");
 function connect() {
@@ -174,32 +141,23 @@ function connect() {
 }
 
 /* ---------- görünümler: #kimlik depremin ayrıntısı, #harita harita, boşsa liste ---------- */
-let view = null, at = 0;                                                        // at: listenin kaldığı yer
+let view = null, at = 0;
 const preload = () => { import("./detail.js").catch(() => {}); import("./charts.js").catch(() => {}); import("./map.js").catch(() => {}); };
-const warm = id => {
-  if (!/^[\w.-]{1,64}$/.test(id) || id === "harita") return;
-  preload();
-  if (S.cloud) S.ask(`api/events/${encodeURIComponent(id)}?slim=1`);
-};
+const warm = id => { if (ID_OK.test(id) && id !== "harita") { preload(); if (S.cloud) S.ask(`api/events/${encodeURIComponent(id)}?slim=1`); } };
 async function route() {
   let id = ""; try { id = decodeURIComponent(location.hash.slice(1)); } catch {}
   const more = $("#more"), last = view;
   if (!last) at = scrollY;
   view = null;
   $("#list").hidden = !!id; more.hidden = !id;
-  if (!id) {
-    more.replaceChildren();
-    scrollTo(0, at);
-    return last && rowOf(last.id)?.querySelector("a").focus({ preventScroll: true });
-  }
+  if (!id) { more.replaceChildren(); scrollTo(0, at); return last && rowOf(last.id)?.querySelector("a").focus({ preventScroll: true }); }
   const pane = h("div", {}, h("p", {}, "Yükleniyor…"));
-  more.replaceChildren(pane);
-  scrollTo(0, 0);
-  if (id !== "harita" && S.cloud && /^[\w.-]{1,64}$/.test(id)) S.ask(`api/events/${encodeURIComponent(id)}?slim=1`);
+  more.replaceChildren(pane); scrollTo(0, 0);
+  if (id !== "harita" && S.cloud && ID_OK.test(id)) S.ask(`api/events/${encodeURIComponent(id)}?slim=1`);
   try {
     const part = await import(id === "harita" ? "./map.js" : "./detail.js");
     if (pane.isConnected) view = { id, ...part.open(pane, id) };
-  } catch {                                                                     // sayfa açıkken site yenilendiyse eski parçalar artık yoktur
+  } catch {
     if (navigator.onLine && Date.now() - (store.reload ?? 0) > 60000) { store.reload = Date.now(); location.reload(); }
     else pane.textContent = "Bu bölüm yüklenemedi. Bağlantınızı denetleyip sayfayı yenileyin.";
   }
@@ -207,8 +165,8 @@ async function route() {
 if (PAGE) {
   history.scrollRestoration = "manual";
   body.addEventListener("click", e => { const id = e.target.closest("tr")?.dataset.id; if (id && !e.target.closest("a") && !String(getSelection())) location.hash = id; });
-  body.addEventListener("pointerover", preload, { once: true });                // tıklanınca parçalar şelalesiz hazır olsun
-  body.addEventListener("pointerdown", e => { const id = e.target.closest("tr")?.dataset.id; if (id && !e.target.closest("a.pdf")) warm(id); }, { passive: true });
+  body.addEventListener("pointerover", preload, { once: true });
+  body.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") return; const id = e.target.closest("tr")?.dataset.id; if (id && !e.target.closest("a.pdf")) warm(id); }, { passive: true });
   addEventListener("hashchange", route);
   PAGE.addEventListener("visibilitychange", () => { if (!PAGE.hidden) PAGE.title = TITLE; });
   setInterval(() => { if (socket?.readyState === 1 && Date.now() - beat > 20000) socket.close(); }, 5000);

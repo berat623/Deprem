@@ -23,7 +23,7 @@ SERVERS = [
     {"name": "earthscope", "host": "rtserve.earthscope.org", "proto": 3},
     {"name": "geofon", "host": "geofon.gfz.de", "proto": 4},
     {"name": "niggg", "host": "195.96.231.100", "proto": 3, "single": True, "only": r"TU\..*|BS\.PLD|H[ALT]\..*"},
-    {"name": "snac", "host": "snac.gein.noa.gr", "proto": 3, "single": True, "only": r"AM\.(RGF1A|RE950|RTBBF|RC574|R4EB6|R4F38|RG7FF|R62B3|RC057|RG730|R9D86)|HL\.SAVRV"},
+    {"name": "snac", "host": "snac.gein.noa.gr", "proto": 3, "single": True, "only": r"AM\.(RGF1A|RE950|RTBBF|RC574|R4EB6|R4F38|RG7FF|R62B3|RC057|RG730|R9D86|R1822|R4C5A|R58B0|R729D|R1784)|HL\.SAVRV"},
 ]
 # Açık dalga formu arşivleri (yaklaşık 5 dk geriden gelir); networks: taranan ağlar, lag: verinin arşive düşme gecikmesi (s), batch: istek başına istasyon,
 # lines: aynı anda açık istek, first: motor açılırken arşivin güncel ucundan ne kadar geriye bakılacağı (s; bir tur ve bir depremin çözümü kadar).
@@ -48,7 +48,7 @@ UNLISTED = {"TU.ELBA": (41.1469, 28.4307, 331), "TU.BAYC": (39.7413, 26.5469, 34
 # Ölçü: üç uzak deprem (18 Aralık 2026 Hokkaido M7,1; 30 Kasım Aleut M7,4; 28 Kasım Kamçatka M6,7). Böyle bir depremin 8–30 s'lik dalgası birkaç yüz km içinde her yerde aynıdır:
 # istasyon komşularından ne kadar ayrılıyorsa o kadar yanlıştır. Kısa periyotlu ve ivmeölçerli istasyonlar aynı yerdeki ikinci algılayıcıyla ve kendi depremlerimizle karşılaştırıldı.
 # Varış zamanı kullanılır, genliği kullanılmaz: bir yatayı ölü (BS, EVR, HORT, BLCB, LKR), sayımı kaymış (SALP), düşeyi sıkışık (KAND), yalnız yüksek frekansa duyarlı (AM), ivmeye duyarlı deniz dibi (IM)
-TIMING_ONLY = {"BS.RAZG", "BS.TRAN", "GE.SALP", "HL.EVR", "HT.HORT", "KO.BLCB", "HL.LKR", "KO.VRTB", "TU.KAND", "AM.RG730", "AM.R9D86", "IM.CY201", "IM.CY302", "IM.CY602"}
+TIMING_ONLY = {"BS.RAZG", "BS.TRAN", "GE.SALP", "HL.EVR", "HT.HORT", "KO.BLCB", "HL.LKR", "KO.VRTB", "TU.KAND", "AM.RG730", "AM.R9D86", "AM.R729D", "AM.R1784", "IM.CY201", "IM.CY302", "IM.CY602"}
 # Yayımlanan duyarlılık bu katla çarpılır: istasyon.bant → kat ya da (düşey, kuzey, doğu); eksi, ters bağlı demektir
 GAIN = {
     "TU.ANDN.HH": 2, "TU.AYDN.HH": 2.5, "KO.KULU.HH": 0.31, "HT.KNT.HH": 2.8, "HL.NISR.HH": 2.5, "HL.LKR.HN": 0.28, "GE.ARPR.SH": 0.6, "GE.THERA.HH": (1, 0.57, 1), "BS.DIM.HH": (0.52, 0.31, -0.44),
@@ -63,4 +63,5 @@ TURN = {"KO.SLVT": -62, "KO.KARA": 180, "KO.BLVD": 47, "KO.NMR5": 34, "KO.SHUT":
 CORNER = {"HA.ALIO": 10, "HA.ELEO": 10, "HA.PRDM": 10, "HA.PSAH": 10, "HA.THIV": 10, "HA.MDRA": 25, "KO.AYVL": 1, "KO.CAYL": 1, "KO.POLA": 1, "KO.SINE": 1}
 # Hiç kullanılmayanlar (istasyon ya da istasyon.bant): sinyal vermeyen algılayıcılar; ikinci satırdakilerin saati 1,5 ile 31 s arasında yanlış
 BROKEN = {"BS.JMB", "BS.LOZB", "BS.PLVB", "BS.YUND", "AB.TELL", "AB.MV02", "AB.MV03", "KO.YALI", "HA.SNT1", "HL.LIA.HH", "KO.KRBG.HN", "BS.KALB.HN",
-          "AB.SUMQ", "HT.NEST", "HL.AGXA", "HL.OREA", "HL.PSRA", "HL.SMHA", "HL.TNSA", "HI.NAX1", "HI.PAT5", "HI.GOR1", "KO.CANM", "KO.KOUK"}
+          "AB.SUMQ", "HT.NEST", "HL.AGXA", "HL.OREA", "HL.PSRA", "HL.SMHA", "HL.TNSA", "HI.NAX1", "HI.PAT5", "HI.GOR1", "KO.CANM", "KO.KOUK",
+          "AM.R7C7B", "AM.RAC91", "AM.R1C6C", "AM.R9AC0"}

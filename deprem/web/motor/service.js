@@ -148,8 +148,8 @@ export class Service {
     (async () => {
       while (!stop.on) {
         let busy = false;
-        try { busy = this.engine.step() || !!this.second?.step(); this.recall(); } catch (e) { warn(`motor adımı: ${e.stack}`); await rest(1); }        // tek bozuk veri bütün hizmeti durdurmasın
-        await rest(busy ? 0 : 0.2);
+        try { busy = this.engine.step() || !!this.second?.step(); if (!busy) this.recall(); } catch (e) { warn(`motor adımı: ${e.stack}`); await rest(1); }        // tek bozuk veri bütün hizmeti durdurmasın; yoğunlukta HTTP isteklerine nefes bırakılır
+        await rest(busy ? 0.015 : 0.2);
       }
     })();
     (async () => { while (!stop.on) { await rest(5); this.beat(); } })();
