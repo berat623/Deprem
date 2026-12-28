@@ -49,7 +49,7 @@ test("istekler dakikalarca sürse de okunanlar unutulmaz; her istasyonun dilimi 
   const { store, asked } = await scan({ start: T0 + WAIT, slow: 1500, until: T0 + WAIT + 20000 }), [e, ...more] = store.recent(0);
   assert.ok(e, "bulunamadı"); assert.equal(more.length, 0); assert.ok(km(e, ...PLACE) < 12, `${km(e, ...PLACE)} km`);
   const first = asked[0][0].a, whole = asked.flat().filter(r => r.a === first && wide(r)).map(r => r.key);
-  assert.deepEqual([...new Set(whole)].sort(), Object.keys(subset(FEED)).filter(k => "vel" in INV[k] && ["koeri", "noa", "orfeus", "niep"].includes(INV[k].src)).sort()); assert.equal(new Set(whole).size, whole.length);
+  assert.deepEqual([...new Set(whole)].sort(), Object.keys(subset(FEED)).filter(k => "vel" in INV[k] && ["koeri", "noa", "orfeus", "niep", "gsi"].includes(INV[k].src)).sort()); assert.equal(new Set(whole).size, whole.length);
 });
 
 test("iki dilimin sınırındaki deprem bir kez, bütün okumalarıyla bulunur", async () => {

@@ -35,6 +35,7 @@ ARCHIVES = {
     "noa": {"url": "http://eida.gein.noa.gr/fdsnws", "networks": ["HL", "HT", "HA", "HP", "HI", "HC"], "lag": 300, "batch": 45, "lines": 1, "first": 420},
     "orfeus": {"url": "https://www.orfeus-eu.org/fdsnws", "networks": ["TU"], "lag": 365, "batch": 45, "lines": 1, "first": 420, "pause": 10},
     "niep": {"url": "https://eida-sc3.infp.ro/fdsnws", "networks": ["BS", "RO"], "lag": 280, "batch": 45, "lines": 1, "first": 420, "pause": 10},
+    "gsi": {"url": "https://seis.gsi.gov.il/fdsnws", "networks": ["IS"], "lag": 60, "batch": 6, "lines": 1, "first": 240, "pause": 10},
 }
 # Yalnızca istasyon bilgisi alınan merkezler. Önce istasyonların sahipleri: Washington'daki kopyalar eskidir (GE.CSS'nin duyarlılığı orada 4 kat yüksek)
 METADATA = {
@@ -49,7 +50,7 @@ UNLISTED = {"TU.ELBA": (41.1469, 28.4307, 331), "TU.BAYC": (39.7413, 26.5469, 34
 # istasyon komşularından ne kadar ayrılıyorsa o kadar yanlıştır. Kısa periyotlu ve ivmeölçerli istasyonlar aynı yerdeki ikinci algılayıcıyla ve kendi depremlerimizle karşılaştırıldı.
 # Varış zamanı kullanılır, genliği kullanılmaz: bir yatayı ölü (BS, EVR, HORT, BLCB, LKR), sayımı kaymış (SALP), düşeyi sıkışık (KAND), yalnız yüksek frekansa duyarlı (AM), ivmeye duyarlı deniz dibi (IM)
 TIMING_ONLY = {"BS.RAZG", "BS.TRAN", "GE.SALP", "HL.EVR", "HT.HORT", "KO.BLCB", "HL.LKR", "KO.VRTB", "TU.KAND", "AM.RG730", "AM.R9D86", "AM.R729D", "AM.R1784", "IM.CY201", "IM.CY302", "IM.CY501", "IM.CY602",
-               "HC.CHAN", "HC.IPPL", "HC.KNSS", "HC.KOSP", "HC.STIA", "HC.THNO", "RO.ISR", "RO.MTUR", "RO.ZIMR"}
+               "HC.CHAN", "HC.IPPL", "HC.KNSS", "HC.KOSP", "HC.STIA", "HC.THNO", "RO.ISR", "RO.MTUR", "RO.ZIMR", "IS.BLGI"}
 # Yayımlanan duyarlılık bu katla çarpılır: istasyon.bant → kat ya da (düşey, kuzey, doğu); eksi, ters bağlı demektir
 GAIN = {
     "TU.ANDN.HH": 2, "TU.AYDN.HH": 2.5, "KO.KULU.HH": 0.31, "HT.KNT.HH": 2.8, "HL.NISR.HH": 2.5, "HL.LKR.HN": 0.28, "GE.ARPR.SH": 0.6, "GE.THERA.HH": (1, 0.57, 1), "BS.DIM.HH": (0.52, 0.31, -0.44),
