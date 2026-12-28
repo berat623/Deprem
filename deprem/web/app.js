@@ -105,7 +105,7 @@ export const ON = {
     const prevTiles = S.tiles;
     S.tiles = typeof m.tiles === "string" && /^https:\/\//.test(m.tiles) ? m.tiles : ""; S.offset = m.now - Date.now() / 1000;
     const cut = now() - WINDOW, fresh = m.events.filter(e => e.t0 >= cut);
-    const last = fresh.at(-1)?.t0 ?? cut, old = [...S.events.values()].filter(e => e.t0 < last && e.t0 >= cut), all = old.length && old.length < S.events.size ? [...fresh, ...old] : fresh;   // bağlantı kopup gelince, 72 saat içinde yüklenmiş eskiler durur
+    const last = fresh.at(-1)?.t0 ?? cut, old = S.events.size > fresh.length ? [...S.events.values()].filter(e => e.t0 < last && e.t0 >= cut) : [], all = old.length && old.length < S.events.size ? [...fresh, ...old] : fresh;   // bağlantı kopup gelince, 72 saat içinde aşağı kaydırılmış eskiler durur
     S.total = Math.max(all.length, m.total ?? all.length);
     left = m.total != null ? all.length < m.total && (all.at(-1)?.t0 ?? cut) > cut : all === fresh && fresh.length >= SNAP_MAX;
     cap = old.length ? Math.max(cap, all.length) : all.length;
