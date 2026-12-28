@@ -71,6 +71,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    private static func numVal(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+
     @discardableResult
     func pollEvents(completion: @escaping (Bool) -> Void) -> URLSessionDataTask? {
         var req = URLRequest(url: Self.apiURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
@@ -106,16 +108,16 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
             for e in arr where sent < 3 {
                 guard let id = e["id"] as? String, !id.isEmpty,
-                      let t0 = e["t0"] as? Double, now - t0 <= 2700,
-                      let mag = e["mag"] as? Double,
+                      let t0 = Self.numVal(e["t0"]), now - t0 <= 2700,
+                      let mag = Self.numVal(e["mag"]),
                       (mag * 10).rounded() >= (minMag * 10).rounded() else { continue }
                 let magType = e["magtype"] as? String ?? "ML"
                 let grade = e["grade"] as? String ?? "D"
-                let nsta = e["nsta"] as? Int ?? 0
+                let nsta = (e["nsta"] as? NSNumber)?.intValue ?? 0
                 if magType == "MLp" || grade == "D" || nsta < 8 { continue }
 
-                let lat = e["lat"] as? Double
-                let lon = e["lon"] as? Double
+                let lat = Self.numVal(e["lat"])
+                let lon = Self.numVal(e["lon"])
                 if maxKm > 0, hasLoc, let la = lat, let lo = lon {
                     if Self.haversineKm(prefs.lastLat, prefs.lastLon, la, lo) > Double(maxKm) { continue }
                 }
@@ -124,8 +126,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 let near = e["near"] as? String ?? ""
                 var place = e["place"] as? String ?? "Deprem"
                 if !near.isEmpty && !place.hasPrefix(near) { place = "\(near)–\(place)" }
-                let depth = e["depth"] as? Double ?? 0
-                let dur = e["dur"] as? Double ?? -1
+                let depth = Self.numVal(e["depth"]) ?? 0
+                let dur = Self.numVal(e["dur"]) ?? -1
                 self.postQuake(id: id, mag: mag, magType: magType, place: place, depth: depth, dur: dur, t0: t0, lat: lat, lon: lon, isTest: false)
                 sent += 1
             }

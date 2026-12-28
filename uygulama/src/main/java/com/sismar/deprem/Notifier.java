@@ -29,57 +29,63 @@ public final class Notifier {
 
     public static void ensureChannels(Context ctx) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null) return;
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
 
-        NotificationChannel loud = new NotificationChannel(CH_LOUD, "Deprem Bildirimleri", NotificationManager.IMPORTANCE_HIGH);
-        loud.setDescription("Ayarladığınız büyüklük eşiğindeki yeni depremler");
-        loud.enableVibration(true);
-        loud.setVibrationPattern(new long[]{0, 220, 120, 280});
-        loud.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        AudioAttributes aa = new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build();
-        loud.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), aa);
-        nm.createNotificationChannel(loud);
+            NotificationChannel loud = new NotificationChannel(CH_LOUD, "Deprem Bildirimleri", NotificationManager.IMPORTANCE_HIGH);
+            loud.setDescription("Ayarladığınız büyüklük eşiğindeki yeni depremler");
+            loud.enableVibration(true);
+            loud.setVibrationPattern(new long[]{0, 220, 120, 280});
+            loud.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            AudioAttributes aa = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+            loud.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), aa);
+            nm.createNotificationChannel(loud);
 
-        NotificationChannel quiet = new NotificationChannel(CH_QUIET, "Sessiz Deprem Bildirimleri", NotificationManager.IMPORTANCE_DEFAULT);
-        quiet.setDescription("Ses kapalıyken gelen deprem bildirimleri");
-        quiet.setSound(null, null);
-        quiet.enableVibration(false);
-        quiet.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        nm.createNotificationChannel(quiet);
+            NotificationChannel quiet = new NotificationChannel(CH_QUIET, "Sessiz Deprem Bildirimleri", NotificationManager.IMPORTANCE_DEFAULT);
+            quiet.setDescription("Ses kapalıyken gelen deprem bildirimleri");
+            quiet.setSound(null, null);
+            quiet.enableVibration(false);
+            quiet.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(quiet);
+        } catch (Throwable ignored) {}
     }
 
     public static boolean canPost(Context ctx) {
-        if (Build.VERSION.SDK_INT >= 33) {
-            if (ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
-                return false;
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                if (ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                    return false;
+                }
             }
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            return nm != null && nm.areNotificationsEnabled();
+        } catch (Throwable ignored) {
+            return false;
         }
-        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        return nm != null && nm.areNotificationsEnabled();
     }
 
     /** Yalnız bildirim açıksa 15 dakikalık Doze uyumlu hafif JobScheduler kurar; kapalıysa tamamen iptal eder. */
     public static void syncSchedule(Context ctx) {
-        JobScheduler js = (JobScheduler) ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-        if (js == null) return;
-        Prefs p = new Prefs(ctx);
-        if (!p.notifyEnabled()) {
-            js.cancel(JOB_ID);
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            if (js.getPendingJob(JOB_ID) != null) return;
-        }
-        JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(ctx, QuakePollJobService.class))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setPeriodic(15L * 60L * 1000L)
-            .setPersisted(true)
-            .build();
         try {
+            JobScheduler js = (JobScheduler) ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+            if (js == null) return;
+            Prefs p = new Prefs(ctx);
+            if (!p.notifyEnabled()) {
+                js.cancel(JOB_ID);
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                if (js.getPendingJob(JOB_ID) != null) return;
+            }
+            JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(ctx, QuakePollJobService.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(15L * 60L * 1000L)
+                .setPersisted(true)
+                .build();
             js.schedule(job);
         } catch (Throwable ignored) {}
     }

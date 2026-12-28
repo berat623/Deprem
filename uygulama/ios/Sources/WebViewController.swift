@@ -3,6 +3,15 @@ import SafariServices
 import UIKit
 import WebKit
 
+/// Retain-cycle önleyen zayıf WKScriptMessageHandler sarmalayıcısı.
+private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+    init(_ target: WKScriptMessageHandler) { self.target = target }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
 /// SİSMAR iOS ana görünümü: sıfır dış kütüphane, gömülü tek paket HTML/JS/Poppins (<10 ms açılış),
 /// Dynamic Island / çentik uyumlu güvenli alan, CoreLocation tek seferlik konum ve WebContent kurtarma.
 final class WebViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHandler, CLLocationManagerDelegate {
@@ -57,7 +66,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKScriptM
         }
 
         let ucc = WKUserContentController()
-        ucc.add(self, name: "sismar")
+        ucc.add(WeakMessageHandler(self), name: "sismar")
 
         // iOS köprü katmanı: Android'deki window.SismarNative arayüzünün birebir aynısı
         let initPrefs = Prefs.shared.jsonString(canNotify: Notifier.shared.authorized)
@@ -165,11 +174,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKScriptM
                   let data = raw.data(using: .utf8),
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             let notify = obj["notify"] as? Bool ?? true
-            let minMag = obj["minMag"] as? Double ?? 3.0
-            let maxKm = obj["maxKm"] as? Int ?? 0
+            let minMag = (obj["minMag"] as? NSNumber)?.doubleValue ?? 3.0
+            let maxKm = (obj["maxKm"] as? NSNumber)?.intValue ?? 0
             let sound = obj["sound"] as? Bool ?? true
             let vibrate = obj["vibrate"] as? Bool ?? true
-            let fontScale = obj["fontScale"] as? Int ?? 100
+            let fontScale = (obj["fontScale"] as? NSNumber)?.intValue ?? 100
             Prefs.shared.saveSettings(notify: notify, minMag: minMag, maxKm: maxKm, sound: sound, vibrate: vibrate, fontScale: fontScale)
             applyFontScale()
             if notify {
@@ -193,22 +202,22 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKScriptM
                   let data = raw.data(using: .utf8),
                   let e = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             guard let id = e["id"] as? String, !id.isEmpty,
-                  let t0 = e["t0"] as? Double, Date().timeIntervalSince1970 - t0 <= 1800,
-                  let mag = e["mag"] as? Double,
+                  let t0 = (e["t0"] as? NSNumber)?.doubleValue, Date().timeIntervalSince1970 - t0 <= 1800,
+                  let mag = (e["mag"] as? NSNumber)?.doubleValue,
                   (mag * 10).rounded() >= (Prefs.shared.minMag * 10).rounded() else { return }
             let magType = e["magtype"] as? String ?? "ML"
             let grade = e["grade"] as? String ?? "D"
-            let nsta = e["nsta"] as? Int ?? 0
+            let nsta = (e["nsta"] as? NSNumber)?.intValue ?? 0
             if magType == "MLp" || grade == "D" || nsta < 8 { return }
-            let lat = e["lat"] as? Double
-            let lon = e["lon"] as? Double
+            let lat = (e["lat"] as? NSNumber)?.doubleValue
+            let lon = (e["lon"] as? NSNumber)?.doubleValue
             if Prefs.shared.maxKm > 0, Prefs.shared.hasLoc, let la = lat, let lo = lon {
                 if Notifier.haversineKm(Prefs.shared.lastLat, Prefs.shared.lastLon, la, lo) > Double(Prefs.shared.maxKm) { return }
             }
             guard Prefs.shared.markNotified(id) else { return }
             let place = e["place"] as? String ?? "Deprem"
-            let depth = e["depth"] as? Double ?? 0
-            let dur = e["dur"] as? Double ?? -1
+            let depth = (e["depth"] as? NSNumber)?.doubleValue ?? 0
+            let dur = (e["dur"] as? NSNumber)?.doubleValue ?? -1
             Notifier.shared.postQuake(id: id, mag: mag, magType: magType, place: place, depth: depth, dur: dur, t0: t0, lat: lat, lon: lon, isTest: false)
 
         case "requestLocation":
@@ -224,6 +233,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKScriptM
     }
 
     private func openExternal(_ url: URL) {
+        if presentedViewController != nil {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            return
+        }
         let vc = SFSafariViewController(url: url)
         vc.preferredBarTintColor = view.backgroundColor
         vc.preferredControlTintColor = UIColor(red: 0x35 / 255.0, green: 0x1E / 255.0, blue: 0x13 / 255.0, alpha: 1)

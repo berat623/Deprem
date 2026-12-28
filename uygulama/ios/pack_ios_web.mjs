@@ -10,7 +10,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");
 const WEB = path.join(ROOT, "deprem", "web");
 const EXT = path.join(ROOT, "uygulama", "web_ext");
-const OUT = path.join(HERE, "Resources", "sismar_ios.html");
+const OUT = process.argv[2] ? path.resolve(process.argv[2]) : path.join(HERE, "Resources", "sismar_ios.html");
 
 const b64 = (file, mime) => `data:${mime};base64,${fs.readFileSync(file).toString("base64")}`;
 
@@ -36,7 +36,7 @@ try {
     ...(isWin ? ["/c", "npx"] : []),
     "--yes", "esbuild",
     path.join(tmp, "app.js"),
-    "--bundle", "--minify", "--format=iife", "--target=safari15",
+    "--bundle", "--minify", "--format=iife", "--target=chrome68,safari15",
     `--outfile=${bundleFile}`,
   ], { stdio: "inherit" });
 
