@@ -7,7 +7,7 @@ import { SERVERS, selection, stream } from "./seedlink.js";
 import { brief, reported } from "./store.js";
 
 const TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png", STALE = 300;    // s; en taze canlı veri bundan eskiyse hizmet sağlıksız sayılır
-const FIRST = 300, PAGE = 500;                                                  // sayfa açılışta en yeni bu kadar depremi alır; listenin sonuna yaklaştıkça eskiler bu kadarlık parçalarla gelir
+const FIRST = 100, PAGE = 500, SITE_SPAN = 72 * 3600;                           // sayfa açılışta son 72 saatten en yeni bu kadar depremi alır; eskiler istendikçe gelir, geçmiş kayıtlar rapor ve API için saklanır
 const REPORTS = 400;                                                            // saklanan en çok rapor (yaklaşık 350 MB): bulutta 1 GB yer var
 const rest = s => new Promise(r => setTimeout(r, 1000 * s)), number = (q, name, preset, lo, hi) => { const v = q?.has(name) ? Number(q.get(name) || NaN) : preset; return v >= lo && v <= hi ? v : null; };
 
@@ -108,7 +108,10 @@ export class Service {
     return this.past !== this.born;
   }
 
-  hello() { const week = this.store.recent(this.clock() - 7 * 86400); return { type: "hello", now: this.clock(), events: week.slice(0, FIRST).map(e => this.mark(e)), total: week.length, status: this.status, tiles: TILES }; }
+  hello() {
+    const span = this.store.recent(this.clock() - SITE_SPAN), { online, delayed, live_age } = this.status;
+    return { type: "hello", now: this.clock(), events: span.slice(0, FIRST).map(e => this.mark(e)), total: span.length, status: online == null && delayed == null && live_age == null ? {} : { online, delayed, live_age }, tiles: TILES };
+  }
 
   /* İstasyonların veri yaşı ve bağlantıların durumu */
   beat() {

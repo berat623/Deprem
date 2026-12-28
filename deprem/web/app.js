@@ -20,8 +20,10 @@ export function h(tag, attrs = {}, ...kids) {
 }
 
 /* ---------- liste ---------- */
+export const WINDOW = 72 * 3600;                                                // sitede gösterilen zaman penceresi (72 saat); eski kayıtlar raporlar ve API için motorda kalır
+const SNAP = "sismar72", SNAP_MAX = 100;
 export const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
-export const S = { events: new Map(), total: 0, offset: 0, tiles: "", copy: false, ask: path => { const e = S.events.get(path.split("/")[2]); return json(HOSTS[0] + path + (e ? `?v=${e.updated}` : "")); } };             // total: son 7 gündekiler; copy: liste kopyadan geliyor (backup.js); ask: motora sorar, yanıtlar saklandığı için eldeki sürümün numarasıyla
+export const S = { events: new Map(), total: 0, offset: 0, tiles: "", copy: false, ask: path => { const e = S.events.get(path.split("/")[2]); return json(HOSTS[0] + path + (e ? `?v=${e.updated}` : "")); } };             // total: son 72 saattekiler; copy: liste kopyadan geliyor (backup.js); ask: motora sorar, yanıtlar saklandığı için eldeki sürümün numarasıyla
 /* Hazır analiz raporunun bağlantısı */
 export const report = (e, text = "") => h("a", { class: "pdf", href: `${HOSTS[0]}api/events/${encodeURIComponent(e.id)}/rapor.pdf`, target: "_blank", rel: "noopener noreferrer", title: "Analiz raporu (PDF)", "aria-label": "Analiz raporu (PDF)" }, text);
 export const now = () => Date.now() / 1000 + S.offset;
@@ -36,58 +38,111 @@ function row(e) {
     h("td", {}, e.nsta), h("td", {}, e.grade, h("span", {}, ` ${GRADE[e.grade]}`)));
 }
 function count() {
-  $("#count").textContent = S.events.size ? `Son 7 günde otomatik çözülen ${S.total} deprem` : "Son depremler";
-  if (!S.events.size) body.replaceChildren(h("tr", {}, h("td", { colspan: 9 }, "Son 7 günde çözülmüş deprem yok. İstasyonlar dinleniyor, yeni deprem kendiliğinden görünür.")));
+  $("#count").textContent = S.events.size ? `Son 72 saatte otomatik çözülen ${S.total} deprem` : "Son depremler";
+  if (!S.events.size) body.replaceChildren(h("tr", {}, h("td", { colspan: 9 }, "Son 72 saatte çözülmüş deprem yok. İstasyonlar dinleniyor, yeni deprem kendiliğinden görünür.")));
 }
 function put(e) {
   const old = rowOf(e.id), held = old?.contains(PAGE.activeElement), tr = row(e);
   if (old) old.remove(); else if (S.events.size === 1) body.replaceChildren();
-  body.insertBefore(tr, [...body.rows].find(r => S.events.get(r.dataset.id).t0 < e.t0) ?? null);
+  body.insertBefore(tr, [...body.rows].find(r => (S.events.get(r.dataset?.id)?.t0 ?? -Infinity) < e.t0) ?? null);
   if (held) tr.querySelector("a").focus({ preventScroll: true });
 }
-/* Büyük bir artçı dizisinde binlerce deprem olur: açılışta en yenileri gelir, sayfanın sonuna yaklaştıkça ya da harita açılınca eskiler eklenir. Üst sınır yoktur */
-let left = false, asking = null;                                                // left: motorda daha eskisi olabilir
+const sign = (list, total) => `${total}|${list.map(e => `${e.id}:${e.updated}:${e.pdf ?? 0}`).join(",")}`;
+const paint = list => {
+  const rows = list.map(row);
+  if (PAGE?.createDocumentFragment) { const f = PAGE.createDocumentFragment(); f.append(...rows); return f; }
+  return rows;
+};
+const loadSnap = () => {
+  try {
+    const raw = store[SNAP];
+    if (typeof raw !== "string") return null;
+    const d = JSON.parse(raw);
+    return Array.isArray(d?.events) && d.events.length ? d : null;
+  } catch { return null; }
+};
+const saveSnap = (events, total) => {
+  try { store[SNAP] = JSON.stringify({ now: now(), total, tiles: S.tiles, events: events.slice(0, SNAP_MAX) }); } catch {}
+};
+/* Son 72 saat penceresi: açılışta en yenileri gelir, aşağı inildikçe yalnız 72 saat içine dek eklenir; yenisi gelince alttan eskisi düşer */
+let left = false, asking = null, sig = "", cap = 0;                             // left: son 72 saatte motorda daha eskisi olabilir
 export const oldest = () => [...S.events.values()].reduce((t, e) => Math.min(t, e.t0), now());
+function trim(dropTail = false) {
+  const cut = now() - WINDOW;
+  let dropped = false;
+  for (const [id, e] of [...S.events]) if (e.t0 < cut) { S.events.delete(id); rowOf(id)?.remove(); S.total = Math.max(S.events.size, S.total - 1); dropped = true; }
+  if (dropTail && left && cap > 0 && S.events.size > cap) {
+    let oldId = null, oldT = Infinity;
+    for (const [id, e] of S.events) if (e.t0 < oldT) { oldT = e.t0; oldId = id; }
+    if (oldId != null) { S.events.delete(oldId); rowOf(oldId)?.remove(); dropped = true; }
+  }
+  if (dropped) { sig = sign([...S.events.values()].sort((a, b) => b.t0 - a.t0), S.total); count(); view?.update(); }
+}
 export const more = () => !left ? Promise.resolve(0) : asking ??= (async () => {
-  const got = await S.ask(`api/events?before=${oldest()}`);
+  const cut = now() - WINDOW, from = oldest();
+  if (from <= cut) { left = false; return 0; }
+  const got = await S.ask(`api/events?before=${from}`);
   asking = null;
   if (!got) return 0;                                                           // motora ulaşılamadı: sonra yine istenir
-  const fresh = got.filter(e => !S.events.has(e.id));
-  left = got.length > 499;
+  const fresh = got.filter(e => e.t0 >= cut && !S.events.has(e.id));
+  left = got.length > 499 && got.at(-1).t0 >= cut;
   for (const e of fresh) S.events.set(e.id, e);
-  body.append(...fresh.map(row));
-  if (fresh.length) view?.update();
+  cap = Math.max(cap, S.events.size);
+  if (fresh.length) {
+    const built = paint(fresh);
+    if (Array.isArray(built)) body.append(...built); else body.append(built);
+    sig = sign([...S.events.values()], S.total);
+    view?.update();
+  }
   return fresh.length;
 })();
-const tail = PAGE && new IntersectionObserver(async ([s]) => { if (s.isIntersecting && await more()) watch(); }, { rootMargin: "2000px" }), watch = () => { tail.disconnect(); tail.observe($("#end")); };
+const tail = PAGE && new IntersectionObserver(async ([s]) => { if (s.isIntersecting && await more()) watch(); }, { rootMargin: "600px" }), watch = () => { tail.disconnect(); tail.observe($("#end")); };
 
 /* ---------- canlı bağlantı ---------- */
 let socket, beat = 0, tries = 0, backup;
 export const ON = {
-  hello(m) {
+  hello(m, opts) {
+    const prevTiles = S.tiles;
     S.tiles = typeof m.tiles === "string" && /^https:\/\//.test(m.tiles) ? m.tiles : ""; S.offset = m.now - Date.now() / 1000;
-    const last = m.events.at(-1)?.t0, old = [...S.events.values()].filter(e => e.t0 < last), all = old.length < S.events.size ? [...m.events, ...old] : m.events;                    // bağlantı kopup gelince, arada boşluk kalmıyorsa yüklenmiş eskiler durur
-    left ||= all === m.events; S.total = m.total ?? all.length;
+    const cut = now() - WINDOW, fresh = m.events.filter(e => e.t0 >= cut);
+    const last = fresh.at(-1)?.t0 ?? cut, old = [...S.events.values()].filter(e => e.t0 < last && e.t0 >= cut), all = old.length && old.length < S.events.size ? [...fresh, ...old] : fresh;   // bağlantı kopup gelince, 72 saat içinde yüklenmiş eskiler durur
+    S.total = Math.max(all.length, m.total ?? all.length);
+    left = m.total != null ? all.length < m.total && (all.at(-1)?.t0 ?? cut) > cut : all === fresh && fresh.length >= SNAP_MAX;
+    cap = old.length ? Math.max(cap, all.length) : all.length;
+    const nextSig = sign(all, S.total), same = nextSig === sig && S.events.size === all.length && body.rows.length === all.length;
     S.events = new Map(all.map(e => [e.id, e]));
-    body.replaceChildren(...all.map(row));
-    count(); watch();
-    view?.update();
+    if (!same) {
+      sig = nextSig;
+      const built = paint(all);
+      if (Array.isArray(built)) body.replaceChildren(...built); else body.replaceChildren(built);
+      count();
+    }
+    watch();
+    if (!same || S.tiles !== prevTiles) view?.update();
+    if (opts?.cache !== false && fresh.length) saveSnap(fresh, S.total);
   },
   event({ event: e }) {
+    if (e.t0 < now() - WINDOW) return;
     const known = S.events.has(e.id);
-    if (!known && left && e.t0 < oldest()) return;                              // listenin henüz yüklenmemiş bölümünde
-    S.total += !known;
+    if (!known && left && S.events.size && e.t0 < oldest()) return;             // listenin henüz yüklenmemiş bölümünde
+    if (!known) S.total++;
     S.events.set(e.id, e);
-    put(e); count();
+    put(e);
+    trim(!known);
+    count();
+    const list = [...S.events.values()].sort((a, b) => b.t0 - a.t0);
+    sig = sign(list, S.total);
+    saveSnap(list, S.total);
     if (!known && e.t0 > now() - 3600) {
       $("#say").textContent = `Yeni deprem: ${num(e.mag)}, ${place(e)}`;
       if (PAGE.hidden) PAGE.title = `${num(e.mag)} ${place(e)}`;
     }
     view?.update(e.id);
   },
-  cancel({ id }) { S.total -= S.events.delete(id); rowOf(id)?.remove(); count(); view?.update(id); },
+  cancel({ id }) { if (S.events.delete(id)) S.total = Math.max(S.events.size, S.total - 1); rowOf(id)?.remove(); sig = sign([...S.events.values()], S.total); count(); view?.update(id); },
   status(m) {
     beat = Date.now(); S.offset = m.now - beat / 1000;
+    trim(false);
   },
 };
 const spare = () => backup ??= import("./backup.js");
@@ -137,7 +192,9 @@ if (PAGE) {
   route();
   if (REPO && !MOTOR) spare().then(b => b.repo(REPO));
   else {
-    if (HOSTS[0]) json(`${HOSTS[0]}api/hello`).then(m => { if (m?.events && !S.events.size) ON.hello({ ...m, now: Date.now() / 1000 }); });
+    const cached = loadSnap();
+    if (cached) ON.hello({ ...cached, now: Date.now() / 1000 }, { cache: false });
+    if (HOSTS[0]) json(`${HOSTS[0]}api/hello`).then(m => { if (m?.events && !beat) ON.hello({ ...m, now: Date.now() / 1000 }); });
     connect();
   }
 }

@@ -10,6 +10,7 @@
 <meta name="theme-color" content="#efdfc7">
 <title>SİSMAR: Canlı Deprem Listesi</title>
 <link rel="icon" href="static/icon.svg" type="image/svg+xml">
+<link rel="modulepreload" href="static/app.js" fetchpriority="high">
 <link rel="preload" href="static/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="static/poppins-400-ext.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="static/poppins-600.woff2" as="font" type="font/woff2" crossorigin>
@@ -136,7 +137,7 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 </head>
 <body>
 <header>
-<h1><a href="#"><img src="static/logo.svg" width="188" height="188" alt=""><span><b>SİSMAR</b> Sismoloji ve Deprem Araştırma Merkezi</span></a></h1>
+<h1><a href="#"><img src="static/logo.svg" width="188" height="188" decoding="async" fetchpriority="low" alt=""><span><b>SİSMAR</b> Sismoloji ve Deprem Araştırma Merkezi</span></a></h1>
 <div class="top"><p id="count">Son depremler</p><nav aria-label="Görünüm"><a href="#">Liste</a> | <a href="#harita">Harita</a></nav></div>
 </header>
 <main>

@@ -41,7 +41,11 @@ function eventsTag(list) {
   for (let i = 0; i < list.length; i++) if (list[i].updated > maxU) maxU = list[i].updated;
   return `W/"e-${list.length}-${list[0]?.id ?? 0}-${Math.round(maxU * 10)}"`;
 }
-const helloTag = h => `W/"h-${h.total}-${h.events[0]?.id ?? 0}-${Math.round((h.events[0]?.updated ?? 0) * 10)}"`;
+function helloTag(h) {
+  let maxU = 0;
+  for (let i = 0; i < h.events.length; i++) if (h.events[i].updated > maxU) maxU = h.events[i].updated;
+  return `W/"h-${h.total}-${h.events[0]?.id ?? 0}-${Math.round(maxU * 10)}"`;
+}
 
 async function open({ host, port }) {
   const s = connect({ hostname: host, port }), reader = s.readable.getReader(), writer = s.writable.getWriter(), text = new TextEncoder();

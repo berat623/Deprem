@@ -187,16 +187,23 @@ test("arşiv: sürekli boş dönen istasyon seyrek yoklanır", () => {
   assert.deepEqual(a.scan(NOW + 1420).map(r => r.key), ["KO.S3"]);
 });
 
-test("hizmet: sayfa açılışta yalnız listenin kullandıklarını, en yeni 300 depremi alır; eskiler istendikçe sınırsız gelir", () => {
-  const store = new Memory(), full = i => ({ id: `2026${i}`, t0: NOW - 60 * i, lat: 38.2178, lon: 38.62, depth: 16.5, mag: 1.3, magtype: "ML", grade: "C", status: "otomatik", nsta: 6, npick: 11, updated: NOW, smaj: 3, front: [[1.5], [2.5]],
+test("hizmet: sayfa açılışta son 72 saatten yalnız listenin kullandıklarını, en yeni 100 depremi alır; geçmiş kayıtlar rapor ve API için saklanır", () => {
+  const store = new Memory(), full = (i, t0 = NOW - 60 * i) => ({ id: `2026${i}`, t0, lat: 38.2178, lon: 38.62, depth: 16.5, mag: 1.3, magtype: "ML", grade: "C", status: "otomatik", nsta: 6, npick: 11, updated: NOW, smaj: 3, front: [[1.5], [2.5]],
     place: { name: "Pütürge (Malatya)", near: "Söğütlü", km: 3.2, dir: "doğusu" }, first: { delay: 341 }, intensity: { max: 2, roman: "II", radii: {} }, stations: [{ key: "KO.MLTY" }], mech: i ? [] : [{ style: "Ters", quality: "B", planes: [] }, { style: "Normal", quality: "C" }] });
   for (let i = 0; i < 620; i++) store.save(full(i));
-  const s = new Service({ inv: {}, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => NOW }), h = s.hello();
-  assert.deepEqual(Object.keys(h).sort(), ["events", "now", "status", "tiles", "total", "type"]); assert.deepEqual([h.events.length, h.total, h.events[0].id], [300, 620, "20260"]);
-  const next = t => s.route("api/events", new URLSearchParams({ before: t })), rest = next(h.events.at(-1).t0).body;
-  assert.deepEqual([rest.length, rest[0].id, rest.at(-1).id, next(rest.at(-1).t0).body, next("x").status], [320, "2026300", "2026619", [], 400]);
+  store.save(full("eski", NOW - 5 * 86400));                                    // 72 saatten eski kayıt: hello'da gelmez ama silinmez (API + rapor için kalır)
+  const s = new Service({ inv: {}, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => NOW });
+  s.status = { ages: { "KO.MLTY": 4 }, online: 42, delayed: 190, live_age: 4 };
+  const h = s.hello();
+  assert.deepEqual(Object.keys(h).sort(), ["events", "now", "status", "tiles", "total", "type"]);
+  assert.deepEqual([h.events.length, h.total, h.events[0].id], [100, 620, "20260"]);
+  assert.deepEqual(h.status, { online: 42, delayed: 190, live_age: 4 });        // kullanılmayan istasyon yaşları (ages) hello'da taşınmaz
+  const next = t => s.route("api/events", new URLSearchParams({ before: t })), rest = next(h.events.at(-1).t0).body, tail = next(rest.at(-1).t0).body;
+  assert.deepEqual([rest.length, rest[0].id, rest.at(-1).id, tail.length, tail[0].id, tail.at(-1).id, next("x").status], [500, "2026100", "2026599", 21, "2026600", "2026eski", 400]);
+  assert.equal(s.route("api/events/2026eski").status, 200);
+  assert.equal(s.route("api/events", new URLSearchParams({ hours: "168" })).body.length, 621);
   assert.deepEqual([h.events[0].place, h.events[0].near, h.events[0].fault, h.events[1].fault], ["Pütürge (Malatya)", "Söğütlü", "Ters", undefined]);
-  assert.ok(JSON.stringify(h).length < 300 * 260, `${JSON.stringify(h).length} B`);
+  assert.ok(JSON.stringify(h).length < 100 * 260, `${JSON.stringify(h).length} B`);
 });
 
 test("hizmet: çözüm kaydedilir, ziyaretçilere duyurulur, sayfanın istediği yollar yanıtlanır", async () => {
