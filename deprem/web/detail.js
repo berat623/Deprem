@@ -72,6 +72,7 @@ export function open(pane, id) {
   let v = null, map = null, waves = null, wavesAt = 0, comp = 0, drawn = "";
   const film = h("div"), shape = () => `${pane.clientWidth} ${devicePixelRatio}`, path = `api/events/${encodeURIComponent(id)}`, back = () => h("p", {}, h("a", { href: "#" }, "← Listeye dön"));
   async function load() {
+    if (!/^[\w.-]{1,64}$/.test(id)) return pane.replaceChildren(back(), h("p", {}, "Bu deprem kayıtlarda bulunamadı."));
     const x = await S.ask(path);
     if (!pane.isConnected) return;
     if (x) { const first = !v, far = v && km(v, x) > 30; v = x; draw(first || far); if (first) pane.querySelector("h2").focus({ preventScroll: true }); }

@@ -13,8 +13,16 @@ export class Places {
 
   /* Uzaklığa göre sıralı [km, sıra no] */
   near(lat, lon, km) {
-    const out = [], kx = 111.32 * Math.cos(lat * RAD);
-    for (let i = 0; i < this.lat.length; i++) { const d = Math.hypot((this.lon[i] - lon) * kx, (this.lat[i] - lat) * 111.2); if (d < km) out.push([d, i]); }
+    const out = [], kx = 111.32 * Math.cos(lat * RAD), dlat = km / 111.2, dlon = km / (kx || 1e-6), km2 = km * km;
+    const loLat = lat - dlat, hiLat = lat + dlat, loLon = lon - dlon, hiLon = lon + dlon, lats = this.lat, lons = this.lon;
+    for (let i = 0, n = lats.length; i < n; i++) {
+      const la = lats[i];
+      if (la < loLat || la > hiLat) continue;
+      const lo = lons[i];
+      if (lo < loLon || lo > hiLon) continue;
+      const dx = (lo - lon) * kx, dy = (la - lat) * 111.2, d2 = dx * dx + dy * dy;
+      if (d2 < km2) out.push([Math.sqrt(d2), i]);
+    }
     return out.sort((a, b) => a[0] - b[0]);
   }
 

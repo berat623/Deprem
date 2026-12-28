@@ -55,11 +55,12 @@ export class Service {
   }
   /* Bu depremden önce hazırlanmış raporlar yenilenir: kendisininki ve çevresinde ondan önce olmuş depremlerinki */
   touch(e) { for (const r of this.done.values()) if (e.updated >= r.at && (r.id === e.id || e.t0 > r.t0 && e.t0 < r.t0 + 7 * 86400 && dist(e.lat, e.lon, r.lat, r.lon) <= 50)) this.renew(r, r.id !== e.id); }
-  /* Sırası gelen bir raporu hazırlar: önce ilk kez yapılacaklar ve depremi değişenler; çevresi değişenler dakikada bir, büyükten küçüğe (büyük bir artçı dizisinde yüzlercesi sıradadır) */
-  async prints() {
-    const now = this.clock(), ready = [...this.due].filter(([id, r]) => r.t <= now && !(this.halted.get(id) > now)), size = ([id]) => this.done.get(id).mag;
+  /* Sırası gelen bir raporu hazırlar: önce ilk kez yapılacaklar ve depremi değişenler; çevresi değişenler dakikada bir, büyükten küçüğe (büyük bir artçı dizisinde yüzlercesi sıradadır).
+     freshOnly: açılışta eski depremler yeniden okunurken (recall) yeni çözülen depremin raporu beklemesin */
+  async prints(freshOnly = false) {
+    const now = this.clock(), ready = [...this.due].filter(([id, r]) => r.t <= now && !(this.halted.get(id) > now) && (!freshOnly || !r.near && (this.store.list.get(id)?.t0 ?? 0) >= this.born - 1800)), size = ([id]) => this.done.get(id).mag;
     const [id, r] = ready.find(([, r]) => !r.near) ?? (now - this.turn < 60 ? [] : ready.sort((a, b) => size(b) - size(a))[0] ?? []);
-    if (!id) return;
+    if (!id) return false;
     if (r.near) this.turn = now;
     this.due.delete(id);
     const first = !this.done.has(id), good = () => { const v = this.store.get(id); return v && reported(v) ? v : null; };
@@ -78,6 +79,7 @@ export class Service {
       }
     } catch (err) { this.due.set(id, { ...r, t: now + 300 }); this.warn(`rapor ${id}: ${err.stack}`); }
     await this.store.attempt(id, null).catch(() => {});                         // yazılamıyorsa iz kalır: yeniden başlarsa altı saat bekler
+    return true;
   }
   async settle() { await this.saving; }
 
@@ -85,7 +87,7 @@ export class Service {
      Son yarım saattekiler henüz kapanmadı. → sürüyor mu */
   recall() {
     if (this.past === this.born) return false;
-    const batch = this.store.between(this.past, this.born - 1800, 10), past = batch.filter(e => !this.moved.has(e.id)), old = past.findIndex(e => e.rev !== REV);
+    const batch = this.store.between(this.past, this.born - 1800, 25), past = batch.filter(e => !this.moved.has(e.id)), old = past.findIndex(e => e.rev !== REV);
     if (old >= 0) past.length = old + 1;
     for (let e of past) {
       this.past = e.t0;
@@ -150,8 +152,9 @@ export class Service {
     (async () => { while (!stop.on) { await rest(5); this.beat(); } })();
     if (this.print) (async () => {
       while (!stop.on) {
-        await new Promise(r => { this.wake = r; setTimeout(r, 3000); });        // ilk raporu istenen deprem beklemez
-        if (this.past === this.born) await this.prints();                       // raporlar yeniden çözülmüş depremlerden hazırlanır (recall)
+        const ran = await this.prints(this.past !== this.born);
+        if (!ran) await new Promise(r => { this.wake = r; setTimeout(r, 3000); });
+        else await rest(0.05);                                                  // sırada başka yeni rapor varsa 3 sn beklemeden, ama canlı motora soluk bırakarak devam eder
       }
     })();
   }

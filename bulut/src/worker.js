@@ -29,7 +29,8 @@ const MAX_WS_PER_IP = 25, SNAP_TTL = 10000;                                     
 function keep(path, q) {
   let maxAge = 30;
   if (path.startsWith("api/trace/")) maxAge = 10;
-  else if (q.has("v") || path.endsWith(".pdf")) maxAge = 300;
+  else if (q.has("v")) maxAge = 3600;
+  else if (path.endsWith(".pdf")) maxAge = 300;
   else if (path === "api/events" && q.has("before") && Number(q.get("before")) < Date.now() / 1000 - 600) maxAge = 300;
   return { ...HEADERS, "Cache-Control": `public, max-age=${maxAge}${maxAge === 30 ? ", stale-while-revalidate=30" : ""}` };
 }
@@ -74,9 +75,16 @@ export class Motor extends DurableObject {
       const web = async server => { if (!quota.spare()) throw new Error("günlük istek hakkı azaldı"); const link = await socket(server); return { ...link, read: async () => { const b = quota.spare() ? await link.read() : null; if (b) quota.frame(); return b; } }; };
       if (env.BUFFER_KEY) this.share = new Share({ link: buffer(env.BUFFER_KEY), storage: ctx.storage });
       const town = new Places(towns);
-      /* Haritaların verisi yalnız rapor hazırlanırken bellekte durur */
-      const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await unzip(rapor), waves: waves && await json(waves) }) });
-      this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead, polar }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(), rescan: true,
+      /* Haritaların verisi art arda raporlarda yeniden açılmasın diye 90 sn tutulur, boşta bırakılır */
+      let mapData = null, dropMap = null;
+      const maps = async () => {
+        clearTimeout(dropMap);
+        mapData ??= await unzip(rapor);
+        dropMap = setTimeout(() => { mapData = null; }, 90000);
+        return mapData;
+      };
+      const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await maps(), waves: waves && await json(waves) }) });
+      this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead, polar }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(), rescan: false,
         store: this.store, open, web, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
       this.snaps = new Map();
       this.service.start();
@@ -84,8 +92,8 @@ export class Motor extends DurableObject {
   }
   /* Günlük yazma sınırı dolduysa uyanma kurulamaz: motor durmasın, dakikada bir gelen nabızda (scheduled) yeniden denensin */
   async wake() { this.awake = Date.now(); try { await this.ctx.storage.setAlarm(this.awake + BEAT); } catch (e) { console.warn(`uyanma kurulamadı: ${e.message}`); } }
-  /* Açılan sayfaya giden ilk ileti. Sel sırasında her sayfa için yeniden hazırlanmaz; yeni bir çözüm gelince eskir */
-  greet() { if (Date.now() - (this.greeted ?? 0) > 2000) { this.greeted = Date.now(); this.greeting = JSON.stringify(this.service.hello()); } return this.greeting; }
+  /* Açılan sayfaya giden ilk ileti. HTTP /api/hello ile aynı önbelleği paylaşır; yeni bir çözüm gelince eskir */
+  greet() { return this.snap("hello", () => { const body = this.service.hello(); return { text: JSON.stringify(body), etag: helloTag(body) }; }).text; }
   /* Sıcak uç noktaların seri hâlini kısa süre nesne belleğinde tutar: onlarca veri merkezinin önbelleği aynı anda dolunca JSON yeniden üretilmez */
   snap(key, build) {
     const now = Date.now(), cur = this.snaps?.get(key);
@@ -95,7 +103,7 @@ export class Motor extends DurableObject {
     return made;
   }
   tell(message) {
-    if (message.type !== "status") { this.greeted = 0; this.snaps?.clear(); }
+    if (message.type !== "status") this.snaps?.clear();
     this.share?.see(message).catch(e => console.warn(`paylaşım: ${e.stack}`));
     const text = JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets()) try { ws.send(text); } catch { /* sayfa kapanıyor */ }

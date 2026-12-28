@@ -38,7 +38,7 @@ export class OsmMap {
     Object.assign(this, { points, paint, fingers: new Map(), layer: h("div"), top: svg("svg") });
     const button = (text, label, d) => h("button", { "aria-label": label, onclick: () => this.zoom(d) }, text);
     /* OpenStreetMap kaynağının yazılmasını şart koşar; 5 saniye sonra ya da haritaya dokununca © işaretine küçülmesine izin verir (osmfoundation.org/wiki/Licence/Attribution_Guidelines) */
-    const credit = h("p", { class: credited ? "small" : null }, h("a", { href: "https://www.openstreetmap.org/copyright", rel: "noopener", title: "© OpenStreetMap katkıcıları" }, "©", h("span", {}, " OpenStreetMap katkıcıları"))), shrink = () => { credited = true; credit.classList.add("small"); };
+    const credit = h("p", { class: credited ? "small" : null }, h("a", { href: "https://www.openstreetmap.org/copyright", target: "_blank", rel: "noopener noreferrer", title: "© OpenStreetMap katkıcıları" }, "©", h("span", {}, " OpenStreetMap katkıcıları"))), shrink = () => { credited = true; credit.classList.add("small"); };
     setTimeout(shrink, 5000);
     this.box = h("div", { class: "map", tabindex: 0, role: "group", "aria-label": "Harita; ok tuşlarıyla kayar, + ve − ile yakınlaşır", ...attrs }, this.layer,
       h("div", { class: "zoom" }, button("+", "Yaklaş", 1), button("−", "Uzaklaş", -1)), credit);
@@ -98,7 +98,7 @@ export class OsmMap {
       const key = `${z}/${x}/${y}`;
       if (this.have.has(key)) continue;
       this.have.add(key);
-      this.sheet.append(h("img", { src: S.tiles.replace("{z}", z).replace("{x}", x).replace("{y}", y), alt: "", draggable: "false", style: `left: ${x * T - bx}px; top: ${y * T - by}px` }));
+      this.sheet.append(h("img", { src: S.tiles.replace("{z}", z).replace("{x}", x).replace("{y}", y), alt: "", decoding: "async", draggable: "false", style: `left: ${x * T - bx}px; top: ${y * T - by}px` }));
     }
   }
 }

@@ -127,9 +127,24 @@ class Flow {
 const nice = (range, n) => [.1, .2, .5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(s => range / s <= n) ?? 2000, steps = (lo, hi, n) => { const s = nice(hi - lo, n), out = []; for (let v = Math.ceil(lo / s - 1e-9) * s; v <= hi + 1e-9; v += s) out.push(Math.round(v * 10) / 10); return out; };
 
 /* Merkez üssüne en yakın diri faylar: { km, az (yönü), run (uzanımı), kind, rate } */
+const FAULT_BOX = new WeakMap();
+function faultBox(l) {
+  let b = FAULT_BOX.get(l);
+  if (b) return b;
+  let a = 0, c = 0, west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+  for (let i = 0, n = l.length; i < n; i += 2) {
+    a += l[i]; c += l[i + 1];
+    if (a < west) west = a; if (a > east) east = a;
+    if (c < south) south = c; if (c > north) north = c;
+  }
+  FAULT_BOX.set(l, b = [west / 1000, east / 1000, south / 1000, north / 1000]);
+  return b;
+}
 function faults(list, lat, lon, reach) {
-  const kx = 111.32 * Math.cos(lat * RAD), out = [];
+  const kx = 111.32 * Math.cos(lat * RAD), dlat = reach / 111.2, dlon = reach / (kx || 1e-6), out = [];
   for (const [type, rate, , l] of list) {
+    const [west, east, south, north] = faultBox(l);
+    if (east < lon - dlon || west > lon + dlon || north < lat - dlat || south > lat + dlat) continue;
     let a = 0, b = 0, p = null, best = null;
     for (let i = 0; i < l.length; i += 2) {
       const q = [((a += l[i]) / 1000 - lon) * kx, ((b += l[i + 1]) / 1000 - lat) * 111.2];
@@ -140,6 +155,7 @@ function faults(list, lat, lon, reach) {
   }
   return out.sort((x, y) => x.km - y.km);
 }
+const yieldTurn = () => new Promise(r => setTimeout(r, 0));
 
 /* e: depremin bütün kaydı; near: 50 km içindeki öteki depremler (since'ten bu yana, sistemin kendi kataloğu); waves: dalga kayıtları. → PDF baytları */
 export async function report(e, { data, places: P, near = [], since, now, waves = null }) {
@@ -244,6 +260,7 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
   }
 
   /* ---------- 2. şiddet ---------- */
+  await yieldTurn();
   const I = e.intensity, most = Math.max(1, Math.min(10, Math.round(I.max))), zones = Object.entries(I.radii).map(([l, r]) => [+l, r]).filter(([, r]) => r >= 1).sort((a, b) => b[1] - a[1]);
   flow.head("2. Depremin Şiddet Dağılımı");
   flow.text(`Şiddet, bir depremin insanlar, yapılar ve yeryüzü üzerindeki etkisinin ölçüsüdür; büyüklükten farklı olarak yerden yere değişir ve Romen rakamlarıyla gösterilir. Bu bölümdeki değerler, depremin büyüklüğü ve odak derinliğinden Allen ve diğ. (2012) azalım bağıntısı ile hesaplanan tahminlerdir; yerel zemin koşullarını ve yapıların durumunu içermez. Bağıntı, büyüklüğü 5.0–7.9 olan sığ kabuk depremleri için türetilmiştir; daha küçük ya da derin odaklı depremlerde değerler yaklaşıktır.`);
@@ -266,6 +283,7 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
   }
 
   /* ---------- 3. tektonik ---------- */
+  await yieldTurn();
   flow.head("3. Bölgenin Tektoniği, Depremselliği ve Deprem Tehlikesi");
   flow.text(GENERAL);
   const area = region(e.lat, e.lon);
@@ -301,6 +319,7 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
   }
 
   /* ---------- 4. odak mekanizması ---------- */
+  await yieldTurn();
   flow.head("4. Odak Mekanizması Çözümü");
   const main = m.style.split(" (")[0], extra = m.style.match(/\((.+) bileşenli\)/)?.[1], slip = r => Math.abs(r) < 90 ? "sol yanal" : "sağ yanal", [p1, p2] = m.planes, wide1 = Math.max({ A: 15, B: 25, C: 30 }[m.quality], Math.round((m.spread ?? 0) / 5) * 5), spread = m.quality === "C" ? `${wide1}° ve üzerinde` : `yaklaşık ${wide1}°`;
   flow.text(m.kind === "mt" ? `Depremin odak mekanizması, bölgesel moment tensörü ters çözümü ile hesaplanmıştır. Bu yöntemde, ${m.n ?? m.fits.length} istasyonun uzun periyotlu üç bileşen kayıtları, farklı odak derinlikleri için hesaplanan kuramsal dalga şekilleriyle karşılaştırılır ve kayıtlara en iyi uyan kaynak belirlenir. En iyi uyum ${fix(m.depth, 0)} km merkez derinliğinde, %${Math.round(m.vr)} dalga uyumu ile elde edilmiştir. Çözümün çift kuvvet çifti bileşeni %${Math.round(m.dc)} oranındadır.`

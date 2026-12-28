@@ -10,6 +10,19 @@ const NAMES = [["KARADENİZ", 1, 3000, [42.6, 34.5], [42, 31.3], [41.6, 29.7], [
   ["YUNANİSTAN", 0, 1500, [39.4, 22], [41.1, 25.3], [37.6, 22.2], [40.9, 23.4], [36.2, 27.97]], ["BULGARİSTAN", 0, 1500, [42.6, 25.4], [42.15, 26.9], [42, 24.2]], ["ROMANYA", 0, 1500, [45.4, 25.2], [44.3, 27.8]], ["GÜRCİSTAN", 0, 1500, [42, 43.6], [41.5, 43.4], [41.6, 45]], ["ERMENİSTAN", 0, 1500, [40.35, 44.6], [40.8, 44], [39.6, 45.9]], ["AZERBAYCAN", 0, 1500, [40.4, 47.6], [39.4, 48.3], [39.35, 45.35]], ["İRAN", 0, 1500, [37.4, 46.5], [38.9, 44.75], [38.3, 44.6], [37.6, 44.9], [35.6, 47], [38.2, 47.6]], ["IRAK", 0, 1500, [35.6, 43.4], [36.8, 43.3], [37.05, 42.9]], ["SURİYE", 0, 1500, [35.1, 38.2], [36.3, 37.7], [36.6, 40.3], [35.6, 36.6]], ["LÜBNAN", 0, 900, [33.95, 35.95]], ["KIBRIS", 0, 1500, [35, 33.15]], ["ÜRDÜN", 0, 1500, [31.3, 36.6]], ["MISIR", 0, 1500, [30.6, 31]], ["LİBYA", 0, 1500, [31.8, 22]],
   ["ARNAVUTLUK", 0, 1500, [41.1, 20.05]], ["KUZEY MAKEDONYA", 0, 900, [41.5, 21.6]], ["SIRBİSTAN", 0, 1500, [43.7, 21]], ["RUSYA", 0, 1500, [44, 43], [43.4, 45.5]], ["UKRAYNA", 0, 1500, [46.6, 32.8]], ["TÜRKİYE", 0, 1500, [39.2, 33.6], [38.4, 42.9], [37.15, 28.95], [41.35, 42], [36.95, 37.5], [39.7, 43.5], [41.2, 27.2], [37.4, 43.3], [39.3, 27.4]]];
 const CENTRE = { Sakarya: "Adapazarı", Kocaeli: "İzmit", Hatay: "Antakya" }, plain = s => s.toLowerCase().replaceAll("â", "a");
+const BOXES = new WeakMap();
+function bounds(l) {
+  let b = BOXES.get(l);
+  if (b) return b;
+  let a = 0, c = 0, west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+  for (let i = 0, n = l.length; i < n; i += 2) {
+    a += l[i]; c += l[i + 1];
+    if (a < west) west = a; if (a > east) east = a;
+    if (c < south) south = c; if (c > north) north = c;
+  }
+  BOXES.set(l, b = [west / 1000, east / 1000, south / 1000, north / 1000]);
+  return b;
+}
 export const upper = s => s.replaceAll("i", "İ").replaceAll("ı", "I").toUpperCase();
 /* Yerleşim bir il merkezi mi */
 export const capital = (P, i) => { const [, region, country] = P.areas[P.area[i]]; return country === "Türkiye" && P.town[i] && (plain(P.name(i)) === plain(region) || CENTRE[region] === P.name(i)); };
@@ -27,11 +40,10 @@ export class Chart {
   /* Sıkışık çizgi (1/1000 derece farklar) → sayfadaki noktalar */
   route(l) { const out = []; let a = 0, b = 0; for (let i = 0; i < l.length; i += 2) out.push(this.at((b += l[i + 1]) / 1000, (a += l[i]) / 1000)); return out; }
   thin(points) { const out = []; let p = null; for (const q of points) if (!p || Math.hypot(q[0] - p[0], q[1] - p[1]) > .45 || q === points.at(-1)) out.push(p = q); return out; }
-  /* Çizgi görünüme girebilir mi: haritaların çoğu verinin küçük bir parçasını gösterir */
+  /* Çizgi görünüme girebilir mi: sınır kutusu bir kez hesaplanıp WeakMap'te tutulur */
   near(l) {
-    let a = 0, b = 0, west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
-    for (let i = 0; i < l.length; i += 2) { a += l[i]; b += l[i + 1]; west = Math.min(west, a); east = Math.max(east, a); south = Math.min(south, b); north = Math.max(north, b); }
-    const [x0, y0] = this.at(north / 1000, west / 1000), [x1, y1] = this.at(south / 1000, east / 1000);
+    const [west, east, south, north] = bounds(l);
+    const [x0, y0] = this.at(north, west), [x1, y1] = this.at(south, east);
     return x1 > this.x - 4 && x0 < this.x + this.w + 4 && y1 > this.y - 4 && y0 < this.y + this.h + 4;
   }
   /* Çizgilerin çerçeveye değen parçaları */

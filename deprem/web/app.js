@@ -23,7 +23,7 @@ export function h(tag, attrs = {}, ...kids) {
 export const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
 export const S = { events: new Map(), total: 0, offset: 0, tiles: "", copy: false, ask: path => { const e = S.events.get(path.split("/")[2]); return json(HOSTS[0] + path + (e ? `?v=${e.updated}` : "")); } };             // total: son 7 gündekiler; copy: liste kopyadan geliyor (backup.js); ask: motora sorar, yanıtlar saklandığı için eldeki sürümün numarasıyla
 /* Hazır analiz raporunun bağlantısı */
-export const report = (e, text = "") => h("a", { class: "pdf", href: `${HOSTS[0]}api/events/${encodeURIComponent(e.id)}/rapor.pdf`, target: "_blank", rel: "noopener", title: "Analiz raporu (PDF)", "aria-label": "Analiz raporu (PDF)" }, text);
+export const report = (e, text = "") => h("a", { class: "pdf", href: `${HOSTS[0]}api/events/${encodeURIComponent(e.id)}/rapor.pdf`, target: "_blank", rel: "noopener noreferrer", title: "Analiz raporu (PDF)", "aria-label": "Analiz raporu (PDF)" }, text);
 export const now = () => Date.now() / 1000 + S.offset;
 const $ = q => PAGE.querySelector(q), body = PAGE && $("#list tbody"), rowOf = id => body.querySelector(`[data-id="${CSS.escape(id)}"]`);
 
@@ -65,7 +65,7 @@ const tail = PAGE && new IntersectionObserver(async ([s]) => { if (s.isIntersect
 let socket, beat = 0, tries = 0, backup;
 export const ON = {
   hello(m) {
-    S.tiles = m.tiles; S.offset = m.now - Date.now() / 1000;
+    S.tiles = typeof m.tiles === "string" && /^https:\/\//.test(m.tiles) ? m.tiles : ""; S.offset = m.now - Date.now() / 1000;
     const last = m.events.at(-1)?.t0, old = [...S.events.values()].filter(e => e.t0 < last), all = old.length < S.events.size ? [...m.events, ...old] : m.events;                    // bağlantı kopup gelince, arada boşluk kalmıyorsa yüklenmiş eskiler durur
     left ||= all === m.events; S.total = m.total ?? all.length;
     S.events = new Map(all.map(e => [e.id, e]));
@@ -106,7 +106,8 @@ function connect() {
 /* ---------- görünümler: #kimlik depremin ayrıntısı, #harita harita, boşsa liste ---------- */
 let view = null, at = 0;                                                        // at: listenin kaldığı yer
 async function route() {
-  const id = decodeURIComponent(location.hash.slice(1)), more = $("#more"), last = view;
+  let id = ""; try { id = decodeURIComponent(location.hash.slice(1)); } catch {}
+  const more = $("#more"), last = view;
   if (!last) at = scrollY;
   view = null;
   $("#list").hidden = !!id; more.hidden = !id;
@@ -134,5 +135,9 @@ if (PAGE) {
   PAGE.addEventListener("visibilitychange", () => { if (!PAGE.hidden) PAGE.title = TITLE; });
   setInterval(() => { if (socket?.readyState === 1 && Date.now() - beat > 20000) socket.close(); }, 5000);
   route();
-  if (REPO && !MOTOR) spare().then(b => b.repo(REPO)); else connect();
+  if (REPO && !MOTOR) spare().then(b => b.repo(REPO));
+  else {
+    if (HOSTS[0]) json(`${HOSTS[0]}api/hello`).then(m => { if (m?.events && !S.events.size) ON.hello({ ...m, now: Date.now() / 1000 }); });
+    connect();
+  }
 }

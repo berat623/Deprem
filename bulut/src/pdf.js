@@ -5,10 +5,17 @@ const rgb = c => [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) /
 const deflate = async text => new Uint8Array(await new Response(new Response(text).body.pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
 export const unpack = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
+const FONT_CACHE = new WeakMap();
+const fontBytes = f => { let b = FONT_CACHE.get(f); if (!b) FONT_CACHE.set(f, b = unpack(f.data)); return b; };
+
 export class Pdf {
   constructor(fonts, { paper, ink, W = 595.28, H = 841.89 }) {
     Object.assign(this, { paper, ink, W, H, pages: [], objs: [], alphas: new Set(), forms: [] });
-    this.fonts = Object.fromEntries(Object.entries(fonts).map(([k, f]) => [k, { ...f, map: new Map([...f.chars].map((c, i) => [c, f.ids[i]])) }]));
+    this.fonts = Object.fromEntries(Object.entries(fonts).map(([k, f]) => {
+      const map = new Map();
+      for (let i = 0; i < f.chars.length; i++) map.set(f.chars[i], f.ids[i]);
+      return [k, { ...f, raw: f, map, q: map.get("?") }];
+    }));
   }
   page() {
     this.ops = [`1 0 0 -1 0 ${n(this.H)} cm`, `${rgb(this.paper)} rg`, `0 0 ${n(this.W)} ${n(this.H)} re f`];
@@ -16,8 +23,13 @@ export class Pdf {
   }
 
   /* ---------- yazı: size punto, y yazının oturduğu çizgi ---------- */
-  ids(s, font) { const { map } = this.fonts[font]; return [...s].map(c => map.get(c) ?? map.get("?")); }
-  width(s, { font = "r", size = 11 } = {}) { const { widths } = this.fonts[font]; return this.ids(s, font).reduce((sum, g) => sum + widths[g], 0) * size / 1000; }
+  ids(s, font) { const { map, q } = this.fonts[font], out = []; for (const c of s) out.push(map.get(c) ?? q); return out; }
+  width(s, { font = "r", size = 11 } = {}) {
+    const { map, widths, q } = this.fonts[font];
+    let sum = 0;
+    for (const c of s) sum += widths[map.get(c) ?? q];
+    return sum * size / 1000;
+  }
   text(s, x, y, { font = "r", size = 11, color = this.ink, align = "left", angle = 0, halo = null } = {}) {
     const w = align === "left" ? 0 : this.width(s, { font, size }) * (align === "center" ? .5 : 1), a = angle * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
     const body = `/F${font} ${n(size)} Tf\n${[cos, -sin, -sin, -cos].map(n4).join(" ")} ${n(x - w * cos)} ${n(y + w * sin)} Tm\n[<${this.ids(s, font).map(hex).join("")}>] TJ`;
@@ -81,19 +93,32 @@ export class Pdf {
 
   /* ---------- dosya ---------- */
   async save({ title = "", author = "", date = 0 } = {}) {
-    const objs = [], add = (dict, data) => objs.push({ dict, data }), ref = id => `${id} 0 R`, stream = async text => add("/Filter /FlateDecode", await deflate(text));
-    const fonts = [];
-    for (const [k, f] of Object.entries(this.fonts)) {
-      const name = `SISMAR+LiberationSerif${{ b: "-Bold", i: "-Italic" }[k] ?? ""}`, pairs = [...f.map].map(([c, g]) => `<${hex(g)}> <${utf16(c)}>`), groups = [];
+    const objs = [], add = (dict, data) => objs.push({ dict, data }), ref = id => `${id} 0 R`;
+    const fontEntries = Object.entries(this.fonts);
+    const cmapTexts = fontEntries.map(([, f]) => {
+      const pairs = [...f.map].map(([c, g]) => `<${hex(g)}> <${utf16(c)}>`), groups = [];
       while (pairs.length) { const g = pairs.splice(0, 100); groups.push(`${g.length} beginbfchar\n${g.join("\n")}\nendbfchar`); }
-      const file = add(`/Length1 ${f.size} /Filter /FlateDecode`, unpack(f.data));
+      return `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Harfler def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${groups.join("\n")}\nendcmap\nend\nend`;
+    });
+    const [packedCmaps, packedPages] = await Promise.all([
+      Promise.all(cmapTexts.map(deflate)),
+      Promise.all(this.pages.map(p => deflate(p.ops.join("\n")))),
+    ]);
+    const fonts = [];
+    for (let idx = 0; idx < fontEntries.length; idx++) {
+      const [k, f] = fontEntries[idx];
+      const name = `SISMAR+LiberationSerif${{ b: "-Bold", i: "-Italic" }[k] ?? ""}`;
+      const file = add(`/Length1 ${f.size} /Filter /FlateDecode`, fontBytes(f.raw));
       const desc = add(`<< /Type /FontDescriptor /FontName /${name} /Flags ${k === "i" ? 70 : 6} /FontBBox [${f.box.join(" ")}] /ItalicAngle ${k === "i" ? -16 : 0} /Ascent 891 /Descent -216 /CapHeight 662 /StemV ${k === "b" ? 140 : 80} /FontFile2 ${ref(file)} >>`);
-      const uni = await stream(`/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Harfler def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${groups.join("\n")}\nendcmap\nend\nend`);
+      const uni = add("/Filter /FlateDecode", packedCmaps[idx]);
       fonts.push(`/F${k} ${ref(add(`<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /ToUnicode ${ref(uni)} /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /CIDToGIDMap /Identity /FontDescriptor ${ref(desc)} /DW 500 /W [0 [${f.widths.join(" ")}]] >>] >>`))}`);
     }
     const forms = this.forms.map((f, i) => `/X${i + 1} ${ref(add(f.dict, f.data))}`), states = [...this.alphas].map(v => `/A${v} << /ca ${v / 100} /CA ${v / 100} >>`);
     const res = add(`<< /Font << ${fonts.join(" ")} >> /XObject << ${forms.join(" ")} >> /ExtGState << ${states.join(" ")} >> >>`), tree = objs.length + 2 * this.pages.length + 1, kids = [];
-    for (const p of this.pages) kids.push(ref(add(`<< /Type /Page /Parent ${ref(tree)} /MediaBox [0 0 ${n(this.W)} ${n(this.H)}] /Contents ${ref(await stream(p.ops.join("\n")))}${p.links.length ? ` /Annots [${p.links.join(" ")}]` : ""} >>`)));
+    for (let idx = 0; idx < this.pages.length; idx++) {
+      const p = this.pages[idx], content = add("/Filter /FlateDecode", packedPages[idx]);
+      kids.push(ref(add(`<< /Type /Page /Parent ${ref(tree)} /MediaBox [0 0 ${n(this.W)} ${n(this.H)}] /Contents ${ref(content)}${p.links.length ? ` /Annots [${p.links.join(" ")}]` : ""} >>`)));
+    }
     add(`<< /Type /Pages /Count ${kids.length} /Kids [${kids.join(" ")}] /Resources ${ref(res)} >>`);
     const info = add(`<< /Title <FEFF${utf16(title)}> /Author <FEFF${utf16(author)}> /CreationDate (D:${new Date(date * 1000).toISOString().replace(/\D/g, "").slice(0, 14)}Z) >>`), root = add(`<< /Type /Catalog /Pages ${ref(tree)} /Lang (tr-TR) /ViewerPreferences << /DisplayDocTitle true >> >>`);
     const text = new TextEncoder(), out = [], at = [];
