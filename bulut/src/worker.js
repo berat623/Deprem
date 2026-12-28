@@ -18,6 +18,7 @@ import { buildTable } from "../../deprem/web/motor/ttimes.js";
 import { MAX_HOURS, MAX_URL, SEC_HEADERS, busy, fail, gate, limited, preflight } from "./kapi.js";
 import { Store, inflate } from "./kayit.js";
 import { Quota } from "./kota.js";
+import { gzipBytes, packDetail, packWaves } from "./paket.js";
 import { Share, buffer } from "./paylas.js";
 import { FORMAT, filename, report, unzip } from "./rapor.js";
 
@@ -29,7 +30,7 @@ const MAX_WS_PER_IP = 25, SNAP_TTL = 10000;                                     
 function keep(path, q) {
   let maxAge = 30;
   if (path.startsWith("api/trace/")) maxAge = 10;
-  else if (q.has("v")) maxAge = 3600;
+  else if (q.has("v")) return { ...HEADERS, "Cache-Control": "public, max-age=86400, immutable" };
   else if (path.endsWith(".pdf")) maxAge = 300;
   else if (path === "api/events" && q.has("before") && Number(q.get("before")) < Date.now() / 1000 - 600) maxAge = 300;
   return { ...HEADERS, "Cache-Control": `public, max-age=${maxAge}${maxAge === 30 ? ", stale-while-revalidate=30" : ""}` };
@@ -154,7 +155,21 @@ export class Motor extends DurableObject {
       if (path === "healthz") r.body.share = this.share?.state ?? null;
       const headers = r.status === 200 && path !== "healthz" ? keep(path, searchParams) : HEADERS;
       if (r.type) return new Response(r.body, { headers: { ...headers, "Content-Type": r.type, "Content-Disposition": `inline; filename="${String(r.name).replace(/["\\\r\n]/g, "")}"` } });
-      if (r.body instanceof Uint8Array) return new Response(r.body, { headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip" } });
+      if (r.body instanceof Uint8Array) {
+        if (searchParams.has("c") && path.endsWith("/waves")) {
+          const c = Number(searchParams.get("c"));
+          if (c === 0 || c === 1 || c === 2) {
+            const raw = JSON.parse(await inflate(r.body));
+            const packed = await gzipBytes(packWaves(raw, c));
+            return new Response(packed, { headers: { ...headers, "Content-Type": "application/octet-stream", "X-Packed": "gzip", ETag: `W/"w-${path.split("/")[2]}-${c}-${packed.byteLength}"` } });
+          }
+        }
+        return new Response(r.body, { headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip" } });
+      }
+      if (r.status === 200 && searchParams.get("slim") === "1" && /^api\/events\/[\w.-]+$/.test(path)) {
+        const slim = packDetail(r.body);
+        return Response.json(slim, { status: 200, headers: { ...headers, ETag: `W/"d-${slim.id}-${Math.round((slim.updated ?? 0) * 10)}-${slim.pdf ?? 0}"` } });
+      }
       if (r.status === 200 && path === "api/events" && Array.isArray(r.body)) return Response.json(r.body, { status: 200, headers: { ...headers, ETag: eventsTag(r.body) } });
       return Response.json(r.body, { status: r.status, headers });
     } catch (e) {

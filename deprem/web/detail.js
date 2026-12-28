@@ -5,11 +5,25 @@ import { OsmMap, svg } from "./map.js";
 import { text } from "./metin.js";
 import { mechanism } from "./motor/store.js";
 
-const RAD = Math.PI / 180, ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+const RAD = Math.PI / 180, ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"], DEC = new TextDecoder();
 const FELT = ["", "hissedilmez", "çok hafif", "hafif", "orta", "kuvvetli", "çok kuvvetli", "hasar yapabilir", "yıkıcı", "çok yıkıcı", "ağır yıkıcı"];
 const step = x => Math.max(1, Math.min(10, Math.round(x))), km = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos(a.lat * RAD)) * 111.2;
 const span = s => s < 120 ? `${Math.round(s)} sn` : `${num(s / 60, s < 600 ? 1 : 0)} dk`;
 const settled = v => v.status === "kesin" || now() - v.t0 > 1800;                // motor yeniden açıldıysa son durum yazılmamış olabilir
+
+/* Sadeleştirilmiş ayrıntı (?slim=1) ve tek bileşenlik ikili dalga akışı (SW1) açıcıları */
+export const unpackDetail = v => v?._s ? { ...v, stations: v.stations.map(([key, d, lat, lon, p, pres, s, sres, ml, pga, mmi]) => ({ key, d, lat, lon, p, pres, s, sres, ml, pga, mmi })) } : v;
+export function unpackWaves(buf, comp) {
+  const b = new Uint8Array(buf);
+  if (b.length < 8 || b[0] !== 83 || b[1] !== 87 || b[2] !== 49 || b[3] !== 0) return null;
+  const hl = new DataView(buf).getUint32(4, true), meta = JSON.parse(DEC.decode(b.subarray(8, 8 + hl)));
+  let p = 8 + hl; const k = 999 / 127;
+  return meta.map(([key, d, t, sps, pt, st, n, mask, len]) => {
+    let arr = null;
+    if (n) { arr = new Int16Array(n); let acc = 0; for (let i = 0; i < n; i++) { acc = (acc + b[p++]) << 24 >> 24; arr[i] = Math.round(acc * k); } }
+    return { key, d, t, sps, p: pt, s: st, _m: mask, _n: len, x: [comp === 0 ? arr : null, comp === 1 ? arr : null, comp === 2 ? arr : null] };
+  });
+}
 
 const facts = rows => h("dl", { class: "facts" }, rows.filter(Boolean).map(([k, ...v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))));
 const table = (head, rows) => h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, head.map(x => h("th", { scope: "col" }, x)))), h("tbody", {}, rows.map(r => h("tr", {}, r.map(x => h("td", {}, x)))))));
@@ -48,14 +62,24 @@ function summary(v) {
     ["Durum", settled(v) ? "Son otomatik çözüm" : v.status === "ilk" ? "İlk çözüm, düzeliyor" : "Veri geldikçe düzeliyor"],
   ]);
 }
-function fault(v, w, fold) {
+function fault(v, w, fold, path, pane) {
   const m = mechanism(v), side = rake => /atımlı|yanal/.test(m.style) ? ` (${Math.abs(rake) < 90 ? "sol" : "sağ"} yanal)` : "", deg = x => `${x}°`, [m0, ten] = m?.mw ? (10 ** (1.5 * m.mw + 9.1)).toExponential(2).split("e+") : [];
   /* İki çizelgenin sütunları aynı hizadadır, bu yüzden eksenlerin son sütunu boştur */
   return m ? part(`Fay düzlemi: ${m.style}`, h("div", { class: "two fault" }, ball(m, 480), h("div", {},
     table(["Düzlem", "Doğrultu (strike)", "Eğim (dip)", "Kayma (rake)"], m.planes.map((p, i) => [`${i + 1}${side(p[2])}`, ...p.map(deg)])),
     table(["Eksen", "Azimut", "Dalım", ""], [["P", "Basınç (P)"], ["T", "Gerilme (T)"], ["B", "Nötr (B)"]].map(([k, name]) => [name, ...m.axes[k].map(deg), ""])),
     m.kind === "mt" && facts([["Moment büyüklüğü", h("b", {}, `Mw ${num(m.mw, 2)}`), `, M₀ ${m0} × 10`, h("sup", {}, ten), " N·m"], ["Merkez derinliği", `${num(m.depth, 0)} km`], ["Çift kuvvet payı", `%${m.dc}`], ["Dalga uyumu", `%${m.vr}, ${m.n ?? m.fits.length} istasyon, ${m.gap}° açıklık`]]))),
-    m.kind === "mt" && fold("uyum", "Hesaplanan ve kaydedilen dalgalar", () => [h("p", { class: "keys" }, key("var(--ink)", "Kayıt"), key(SW, "Hesaplanan")), fits(m.fits, w), note("Derinliğe göre uyum:"), depthCurve(m, w)])) : "";
+    m.kind === "mt" && fold("uyum", "Hesaplanan ve kaydedilen dalgalar", () => {
+      if (m.fits) return [h("p", { class: "keys" }, key("var(--ink)", "Kayıt"), key(SW, "Hesaplanan")), fits(m.fits, w), note("Derinliğe göre uyum:"), depthCurve(m, w)];
+      const box = h("div", {}, note("Dalga uyumu yükleniyor…"));
+      S.ask(path).then(full => {
+        const fm = full && mechanism(full);
+        if (!box.isConnected) return;
+        if (fm?.fits) { m.fits = fm.fits; box.replaceChildren(h("p", { class: "keys" }, key("var(--ink)", "Kayıt"), key(SW, "Hesaplanan")), fits(fm.fits, pane.clientWidth), note("Derinliğe göre uyum:"), depthCurve(m, pane.clientWidth)); }
+        else box.replaceChildren(note("Dalga uyumu alınamadı."));
+      });
+      return box;
+    })) : "";
 }
 function shaking({ intensity: I }) {
   return part("Şiddet (tahmin)", facts([["Merkezde", h("b", {}, I.roman), `, ${FELT[step(I.max)]}`], I.radii[3] && ["Hissedilen alan", `yaklaşık ${I.radii[3]} km yarıçap (III ve üzeri)`]]),
@@ -70,20 +94,50 @@ const past = v => table(["Süre", "Büyüklük", "Derinlik", "Kayma", "Okuma"], 
 /* ---------- görünüm ---------- */
 export function open(pane, id) {
   let v = null, map = null, waves = null, wavesAt = 0, comp = 0, drawn = "";
-  const film = h("div"), shape = () => `${pane.clientWidth} ${devicePixelRatio}`, path = `api/events/${encodeURIComponent(id)}`, back = () => h("p", {}, h("a", { href: "#" }, "← Listeye dön"));
+  const have = new Set(), busy = new Set(), film = h("div"), shape = () => `${pane.clientWidth} ${devicePixelRatio}`, path = `api/events/${encodeURIComponent(id)}`, back = () => h("p", {}, h("a", { href: "#" }, "← Listeye dön"));
+  const brief = S.events.get(id);
+  if (brief) {
+    const [date, time] = when(brief.t0);
+    pane.replaceChildren(back(), h("h2", { tabindex: -1 }, `${num(brief.mag)} ${kind(brief.magtype)} · ${place(brief)}`), h("p", {}, `${date} ${time} Türkiye saati`), note("Ayrıntılar yükleniyor…"));
+  }
   async function load() {
     if (!/^[\w.-]{1,64}$/.test(id)) return pane.replaceChildren(back(), h("p", {}, "Bu deprem kayıtlarda bulunamadı."));
-    const x = await S.ask(path);
+    const raw = await S.ask(S.cloud ? `${path}?slim=1` : path);
+    const x = unpackDetail(raw);
     if (!pane.isConnected) return;
     if (x) { const first = !v, far = v && km(v, x) > 30; v = x; draw(first || far); if (first) pane.querySelector("h2").focus({ preventScroll: true }); }
     else if (!v) pane.replaceChildren(back(), h("p", {}, S.copy ? "Ayrıntılar şu an alınamadı. Birazdan yeniden deneyin." : "Bu deprem kayıtlarda bulunamadı. Çözüm geri çekilmiş olabilir."));
   }
-  /* Dalga çizimleri büyüktür: ancak bölümü açılınca istenir; gelince ve bileşen değişince sayfanın yalnız bu bölümü yenilenir */
+  /* Dalga çizimleri yalnız etkin bileşen için sıkışık ikili akıştan (SW1) istenir; öbür bileşenler tıklanınca iner ve bellekte kalır */
   function plots() {
-    if (wavesAt !== v.updated) { wavesAt = v.updated; S.ask(`${path}/waves`).then(x => { waves = x ?? []; if (pane.isConnected) plots(); }); }
+    if (wavesAt !== v.updated) { wavesAt = v.updated; waves = null; have.clear(); busy.clear(); }
+    if (!have.has(comp) && !busy.has(comp)) {
+      const c = comp; busy.add(c);
+      const req = S.cloud ? S.bin(`${path}/waves?c=${c}`) : S.ask(`${path}/waves`);
+      req.then(res => {
+        busy.delete(c);
+        if (res instanceof ArrayBuffer) {
+          const got = unpackWaves(res, c);
+          if (got) {
+            if (!waves || !waves.length) waves = got;
+            else { const by = new Map(got.map(r => [r.key, r.x[c]])); for (const r of waves) r.x[c] = by.get(r.key) ?? null; }
+          }
+          have.add(c);
+        } else if (Array.isArray(res)) {
+          waves = res; have.add(0); have.add(1); have.add(2);
+        } else {
+          waves ??= []; have.add(c);
+        }
+        if (pane.isConnected) plots();
+      });
+    }
     const held = film.contains(document.activeElement);
-    film.replaceChildren(...waves?.length ? [h("p", {}, ["Düşey", "Kuzey–güney", "Doğu–batı"].map((name, i) => h("button", { "aria-pressed": String(comp === i), onclick: () => { comp = i; plots(); } }, name))),
-      h("p", { class: "keys" }, key(P, "P okuması"), key(SW, "S okuması")), section(waves, v, comp, pane.clientWidth)] : [note(waves ? "Bu deprem için saklanmış kayıt yok." : "Kayıtlar yükleniyor…")]);
+    const tabs = () => h("p", {}, ["Düşey", "Kuzey–güney", "Doğu–batı"].map((name, i) => h("button", { "aria-pressed": String(comp === i), onclick: () => { comp = i; plots(); } }, name)));
+    if (waves?.length) {
+      film.replaceChildren(tabs(), ...(have.has(comp) ? [h("p", { class: "keys" }, key(P, "P okuması"), key(SW, "S okuması")), section(waves, v, comp, pane.clientWidth)] : [note("Kayıtlar yükleniyor…")]));
+    } else {
+      film.replaceChildren(note(waves ? "Bu deprem için saklanmış kayıt yok." : "Kayıtlar yükleniyor…"));
+    }
     if (held) film.querySelector("[aria-pressed=true]")?.focus({ preventScroll: true });
     return film;
   }
@@ -99,7 +153,7 @@ export function open(pane, id) {
     else { map.paint = overlay(v); map.repaint(look ? around(v, 60) : null); }
     pane.replaceChildren(back(), h("h2", { tabindex: -1 }, name), h("p", {}, `${date} ${time} Türkiye saati (UTC ${new Date(v.t0 * 1000).toISOString().slice(11, 19)})`), v.pdf ? h("p", {}, report(v, "Analiz raporu")) : "",
       h("div", { class: "two" }, map.box, summary(v)),
-      part("Paylaşım metni", h("p", { style: "white-space: pre-line; -webkit-user-select: all; user-select: all" }, text({ ...v, place: v.place.name, near: v.place.near }, settled(v)))), fault(v, w, fold), shaking(v),
+      part("Paylaşım metni", h("p", { style: "white-space: pre-line; -webkit-user-select: all; user-select: all" }, text({ ...v, place: v.place.name, near: v.place.near }, settled(v)))), fault(v, w, fold, path, pane), shaking(v),
       fold("istasyon", `İstasyonlar (${v.nsta})`, () => stations(v)), fold("dalga", "Dalga kayıtları", plots), fold("gecmis", "Çözümün geçmişi", () => past(v)));
     if (!wavesAt) { soon.disconnect(); soon.observe(pane.querySelector("#dalga")); }
     if (held && !held.isConnected) (spot ? pane.querySelector(`#${spot} ${held.tagName === "BUTTON" ? "[aria-pressed=true]" : "summary"}`) : pane.querySelector("h2"))?.focus({ preventScroll: true });

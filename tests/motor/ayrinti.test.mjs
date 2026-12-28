@@ -71,3 +71,38 @@ test("dalgalar başlığı ekrana girince bir kez istenir: dokunulduğunda hazı
   fold().attrs.open = ""; fold().on.toggle(); assert.ok(fold().all("canvas").length > 1, "açılır açılmaz çizilir");
   await settle(); assert.equal(count(), 1);
 });
+
+test("sıkışık ayrıntı (?slim=1) ve tek bileşenlik ikili dalga akışı (SW1) kayıpsız/piksel-altı doğrulukla açılır", async () => {
+  const { packDetail, packWaves } = await import("../../bulut/src/paket.js");
+  const full = {
+    ...quake,
+    mech: [
+      { kind: "mt", quality: "B", style: "Ters", planes: [[10, 45, 90], [190, 45, 90]], axes: { P: [100, 0], T: [100, 90], B: [10, 0] }, m: [1, -1, 0, 0, 0, 0], mw: 4.5, depth: 8, dc: 85, vr: 70, gap: 90, curve: [[4, 60], [8, 70]], fits: [{ key: "KO.S0", d: 50, az: 10, vr: 70, data: [[1, 2]], syn: [[1, 2]] }] },
+      { kind: "fm", quality: "D", style: "Normal", planes: [[0, 45, -90], [180, 45, -90]], axes: { P: [0, 90], T: [90, 0], B: [0, 0] }, m: [0, 0, 0, 0, 0, 0] },
+    ],
+    stations: [{ key: "KO.S0", d: 12.3, az: 45, p: T0 + 2, pres: 0.1, pprob: 0.9, s: T0 + 4, sres: -0.2, sprob: 0.8, ml: 2.1, pga: 1.5, pgv: 0.1, mmi: 3.2, pol: 1, lat: 39.123456, lon: 30.654321 }],
+  };
+  const slim = packDetail(full), opened = detail.unpackDetail(slim);
+  assert.equal(slim._s, 1); assert.equal(slim.mech.length, 1); assert.equal(slim.mech[0].fits, undefined); assert.equal(slim.mech[0].hasFits, 1);
+  assert.equal(opened.stations[0].key, "KO.S0"); assert.equal(opened.stations[0].p, T0 + 2); assert.equal(opened.stations[0].pga, 1.5); assert.equal(opened.stations[0].lat, 39.1235);
+
+  const sampleWaves = [
+    { key: "KO.S0", d: 15.2, t: T0 - 5, sps: 20, p: T0 + 3, s: T0 + 6, x: [[-999, -500, 0, 500, 999, -999, 123], [10, -20, 30, -40, 50, -60, 70], null] },
+    { key: "KO.S1", d: 42.0, t: T0 - 5, sps: 20, p: T0 + 7, s: null, x: [[0, 100, -100, 250, -250], null, [400, -400, 800, -800, 0]] },
+  ];
+  for (const c of [0, 1, 2]) {
+    const bin = packWaves(sampleWaves, c);
+    const out = detail.unpackWaves(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength), c);
+    assert.equal(out.length, 2);
+    for (let i = 0; i < 2; i++) {
+      assert.equal(out[i].key, sampleWaves[i].key);
+      assert.equal(out[i].p, sampleWaves[i].p);
+      const orig = sampleWaves[i].x[c], got = out[i].x[c];
+      if (!orig) assert.equal(got, null);
+      else {
+        assert.equal(got.length, orig.length);
+        for (let k = 0; k < orig.length; k++) assert.ok(Math.abs(got[k] - orig[k]) <= 4, `c=${c} i=${i} k=${k}: ${got[k]} vs ${orig[k]}`);
+      }
+    }
+  }
+});

@@ -29,11 +29,13 @@ function canvas(w, h, draw, head = h, H = h) {
 }
 /* Çizgide kalacak örneklerin sıraları: bir piksele düşenlerin yalnız en küçüğü ve en büyüğü. Görüntü aynı kalır, iş beşte bire iner */
 export function thin(d, x) {
-  const keep = [];
-  for (let i = 0; i < d.length;) {
-    const px = Math.floor(x(i)); let lo = i, hi = i;
-    while (++i < d.length && Math.floor(x(i)) === px) { if (d[i] < d[lo]) lo = i; if (d[i] > d[hi]) hi = i; }
-    keep.push(...new Set([Math.min(lo, hi), Math.max(lo, hi)]));
+  const keep = [], n = d.length;
+  for (let i = 0; i < n;) {
+    const px = Math.floor(x(i)); let lo = i, hi = i, vLo = d[i], vHi = vLo;
+    while (++i < n && Math.floor(x(i)) === px) { const v = d[i]; if (v < vLo) { vLo = v; lo = i; } if (v > vHi) { vHi = v; hi = i; } }
+    if (lo === hi) keep.push(lo);
+    else if (lo < hi) keep.push(lo, hi);
+    else keep.push(hi, lo);
   }
   return keep;
 }
@@ -70,13 +72,17 @@ export function ball({ m, planes, axes, style }, size) {
   c.width = c.height = size;
   c.setAttribute("role", "img");
   c.setAttribute("aria-label", `Odak mekanizması: ${style}; doğrultu ${planes[0][0]}, eğim ${planes[0][1]}, kayma ${planes[0][2]} derece`);
-  const img = g.createImageData(size, size);
-  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
-    const e = (i - o) / R, n = (o - j) / R, r2 = e * e + n * n;
-    if (r2 > 1) continue;
-    const s = Math.sqrt(2 - r2), X = n * s, Y = e * s, Z = 1 - r2;           // eşit alan: sin i = r√(2−r²), cos i = 1−r²
-    const a = xx * X * X + yy * Y * Y + zz * Z * Z + 2 * (xy * X * Y + xz * X * Z + yz * Y * Z), k = 4 * (j * size + i);
-    img.data.set(a > 0 ? [184, 158, 118, 255] : [255, 250, 238, 255], k);
+  const img = g.createImageData(size, size), px = img.data;
+  for (let j = 0; j < size; j++) {
+    const n = (o - j) / R, n2 = n * n;
+    for (let i = 0; i < size; i++) {
+      const e = (i - o) / R, r2 = e * e + n2;
+      if (r2 > 1) continue;
+      const s = Math.sqrt(2 - r2), X = n * s, Y = e * s, Z = 1 - r2;           // eşit alan: sin i = r√(2−r²), cos i = 1−r²
+      const a = xx * X * X + yy * Y * Y + zz * Z * Z + 2 * (xy * X * Y + xz * X * Z + yz * Y * Z), k = 4 * (j * size + i);
+      if (a > 0) { px[k] = 184; px[k + 1] = 158; px[k + 2] = 118; px[k + 3] = 255; }
+      else { px[k] = 255; px[k + 1] = 250; px[k + 2] = 238; px[k + 3] = 255; }
+    }
   }
   g.putImageData(img, 0, 0);
   for (const p of planes) line(g, INK, 2.5, arc(p, size));
@@ -119,7 +125,7 @@ export function fits(list, w) {
 }
 
 export function section(waves, { t0 }, comp, w) {
-  const H = 46, l = 78, top = 22, end = Math.max(...waves.map(r => r.t + r.x.find(Boolean).length / r.sps)) - t0, x = t => l + (w - l - 6) * (t + 5) / (end + 5);
+  const H = 46, l = 78, top = 22, end = Math.max(10, Math.max(...waves.map(r => r.t + (r._n ?? r.x.find(Boolean)?.length ?? 0) / r.sps)) - t0), x = t => l + (w - l - 6) * (t + 5) / (end + 5), amp = H * .46 / 999;
   return plot(canvas(w, top + H * waves.length + 6, (g, from, to) => {
     const dt = step(end, 7);
     g.textAlign = "center";
@@ -130,8 +136,10 @@ export function section(waves, { t0 }, comp, w) {
       g.textAlign = "left"; g.fillStyle = INK; g.fillText(r.key, 8, y - 8);
       g.fillStyle = MUTED; g.fillText(`${Math.round(r.d)} km`, 8, y + 9);
       if (d) {
-        g.lineJoin = "round";
-        line(g, INK, .9, thin(d, at).map(k => [at(k), y - d[k] / 999 * H * .46]));
+        g.lineJoin = "round"; g.strokeStyle = INK; g.lineWidth = .9; g.beginPath();
+        const idx = thin(d, at);
+        for (let j = 0, m = idx.length; j < m; j++) { const k = idx[j], px = at(k), py = y - d[k] * amp; j ? g.lineTo(px, py) : g.moveTo(px, py); }
+        g.stroke();
       } else { g.fillText("bu bileşen yok", l + 8, y); }
       for (const [t, color] of [[r.p, P], [r.s, SW]]) if (t) line(g, color, 2.5, [[x(t - t0), y - H * .45], [x(t - t0), y + H * .45]]);
     });

@@ -22,8 +22,23 @@ export function h(tag, attrs = {}, ...kids) {
 /* ---------- liste ---------- */
 export const WINDOW = 72 * 3600;                                                // sitede gösterilen zaman penceresi (72 saat); eski kayıtlar raporlar ve API için motorda kalır
 const SNAP = "sismar72", SNAP_MAX = 100;
+const CACHE = new Map();
+const memo = (k, p) => {
+  if (CACHE.size > 30) CACHE.delete(CACHE.keys().next().value);
+  CACHE.set(k, p);
+  return p.then(v => { if (v == null) CACHE.delete(k); return v; });
+};
+const urlOf = path => {
+  const id = path.split("?")[0].split("/")[2], e = S.events.get(id);
+  return HOSTS[0] + path + (e ? `${path.includes("?") ? "&" : "?"}v=${e.updated}` : "");
+};
 export const json = async (path, how) => { const r = await fetch(path, how).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
-export const S = { events: new Map(), total: 0, offset: 0, tiles: "", copy: false, ask: path => { const e = S.events.get(path.split("/")[2]); return json(HOSTS[0] + path + (e ? `?v=${e.updated}` : "")); } };             // total: son 72 saattekiler; copy: liste kopyadan geliyor (backup.js); ask: motora sorar, yanıtlar saklandığı için eldeki sürümün numarasıyla
+export const S = {
+  events: new Map(), total: 0, offset: 0, tiles: "", copy: false,
+  get cloud() { return !!HOSTS[0] && !S.copy; },
+  ask: path => { const u = urlOf(path); return path.startsWith("api/events/") && u.includes("v=") ? CACHE.get(u) ?? memo(u, json(u)) : json(u); },
+  bin: path => { const u = urlOf(path); return CACHE.get(u) ?? memo(u, fetch(u).then(r => r.ok ? (r.headers?.get("content-type")?.includes("octet-stream") ? r.arrayBuffer() : r.json()) : null).catch(() => null)); },
+};             // total: son 72 saattekiler; copy: liste kopyadan geliyor (backup.js); ask/bin: motora sorar ve bellekte tutar
 /* Hazır analiz raporunun bağlantısı */
 export const report = (e, text = "") => h("a", { class: "pdf", href: `${HOSTS[0]}api/events/${encodeURIComponent(e.id)}/rapor.pdf`, target: "_blank", rel: "noopener noreferrer", title: "Analiz raporu (PDF)", "aria-label": "Analiz raporu (PDF)" }, text);
 export const now = () => Date.now() / 1000 + S.offset;
@@ -160,6 +175,12 @@ function connect() {
 
 /* ---------- görünümler: #kimlik depremin ayrıntısı, #harita harita, boşsa liste ---------- */
 let view = null, at = 0;                                                        // at: listenin kaldığı yer
+const preload = () => { import("./detail.js").catch(() => {}); import("./charts.js").catch(() => {}); import("./map.js").catch(() => {}); };
+const warm = id => {
+  if (!/^[\w.-]{1,64}$/.test(id) || id === "harita") return;
+  preload();
+  if (S.cloud) S.ask(`api/events/${encodeURIComponent(id)}?slim=1`);
+};
 async function route() {
   let id = ""; try { id = decodeURIComponent(location.hash.slice(1)); } catch {}
   const more = $("#more"), last = view;
@@ -174,6 +195,7 @@ async function route() {
   const pane = h("div", {}, h("p", {}, "Yükleniyor…"));
   more.replaceChildren(pane);
   scrollTo(0, 0);
+  if (id !== "harita" && S.cloud && /^[\w.-]{1,64}$/.test(id)) S.ask(`api/events/${encodeURIComponent(id)}?slim=1`);
   try {
     const part = await import(id === "harita" ? "./map.js" : "./detail.js");
     if (pane.isConnected) view = { id, ...part.open(pane, id) };
@@ -185,7 +207,8 @@ async function route() {
 if (PAGE) {
   history.scrollRestoration = "manual";
   body.addEventListener("click", e => { const id = e.target.closest("tr")?.dataset.id; if (id && !e.target.closest("a") && !String(getSelection())) location.hash = id; });
-  body.addEventListener("pointerover", () => import("./detail.js").catch(() => {}), { once: true });                    // tıklanınca hazır olsun
+  body.addEventListener("pointerover", preload, { once: true });                // tıklanınca parçalar şelalesiz hazır olsun
+  body.addEventListener("pointerdown", e => { const id = e.target.closest("tr")?.dataset.id; if (id && !e.target.closest("a.pdf")) warm(id); }, { passive: true });
   addEventListener("hashchange", route);
   PAGE.addEventListener("visibilitychange", () => { if (!PAGE.hidden) PAGE.title = TITLE; });
   setInterval(() => { if (socket?.readyState === 1 && Date.now() - beat > 20000) socket.close(); }, 5000);

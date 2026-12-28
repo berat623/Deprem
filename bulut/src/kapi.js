@@ -83,9 +83,17 @@ export function canonical(rawUrl) {
   if (ev) {
     const [, id, part = ""] = ev;
     if (part === "/rapor.pdf") return { origin, url: `${origin}/api/events/${id}/rapor.pdf`, ws: false, cacheable: true, stale: false };
+    const p = new URLSearchParams();
+    if (part === "/waves" && searchParams.has("c")) {
+      const c = searchParams.get("c")?.trim();
+      if (c !== "0" && c !== "1" && c !== "2") return { error: fail(400, "c 0, 1 veya 2 olmalı") };
+      p.set("c", c);
+    }
+    if (!part && searchParams.get("slim") === "1") p.set("slim", "1");
     const v = searchParams.has("v") ? num(searchParams, "v", null, 0, 1e11) : null;
-    const qs = v !== null ? `?v=${Math.round(v * 100) / 100}` : "";
-    return { origin, url: `${origin}/api/events/${id}${part}${qs}`, ws: false, cacheable: true, stale: false };
+    if (v !== null) p.set("v", String(Math.round(v * 100) / 100));
+    const qs = p.toString();
+    return { origin, url: qs ? `${origin}/api/events/${id}${part}?${qs}` : `${origin}/api/events/${id}${part}`, ws: false, cacheable: true, stale: false };
   }
   if (pathname.startsWith("/api/trace/")) {
     let key;

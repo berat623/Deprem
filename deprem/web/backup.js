@@ -25,7 +25,7 @@ function start() {
     else if (d.type === "fail") { stop(); offer(`Motor bu cihazda başlatılamadı: ${d.error}.`); }
     else if (d.type !== "hello" || !S.events.size) { if (d.type === "event") mine.add(d.event.id); ON[d.type](d); }        // eldeki liste kalsın
   };
-  S.ask = path => mine.has(path.split("/")[2]) ? new Promise(done => { waiting.set(++serial, done); brain.postMessage({ id: serial, path }); }) : ask(path);
+  S.ask = path => { const clean = path.split("?")[0]; return mine.has(clean.split("/")[2]) ? new Promise(done => { waiting.set(++serial, done); brain.postMessage({ id: serial, path: clean }); }) : ask(path); };
 }
 
 /* ---------- kopya: motor yeni bağlantı almıyorsa (ziyaretçi seli) liste onun veri merkezinde saklanan yanıtından, o da yoksa sitenin yarım saatte bir yenilenen dosyasından okunur ----------
@@ -50,7 +50,7 @@ export async function copy(hosts, tired) {
 export function repo(name) {
   const base = `https://raw.githubusercontent.com/${name}/veri/`;
   let last = null, rung = 0, soon;
-  ask = S.ask = path => { const [, , id, waves] = path.split("/"), e = S.events.get(id); return e ? json(`${base}${waves ? "dalga" : "deprem"}/${id}-${Math.round(e.updated * 10)}.json`) : null; };
+  ask = S.ask = path => { const [, , id, waves] = path.split("?")[0].split("/"), e = S.events.get(id); return e ? json(`${base}${waves ? "dalga" : "deprem"}/${id}-${Math.round(e.updated * 10)}.json`) : null; };
   function take(m) {
     if (!m || m.now <= (last?.now ?? 0)) return;
     if (!last) { ON.hello({ ...m, now: Date.now() / 1000 }); listen(m.bell); }                                                  // dosyanın saati eski olabilir, sayfanın saati ona uymasın
