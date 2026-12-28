@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { mock, test } from "node:test";
-import { gate } from "../../bulut/src/kapi.js";
+import { canonical, gate, preflight } from "../../bulut/src/kapi.js";
 import { Quota } from "../../bulut/src/kota.js";
 import { open, settle } from "./sayfa.mjs";
 
@@ -120,4 +120,82 @@ test("ayrıntı, listedeki sürümün numarasıyla istenir: saklanan eski yanıt
   const { S } = await import("../../deprem/web/app.js"), asked = []; globalThis.fetch = async url => { asked.push(String(url)); return { ok: false }; };
   S.events = new Map([["q", { id: "q", updated: 12.5 }]]); await S.ask("api/events/q"); await S.ask("api/events/q/waves"); await S.ask("api/events?before=5");
   assert.deepEqual(asked.map(u => u.replace(/^https:\/\/..?dev\//, "").replace(/^https:\/\/[ab]\.dev\//, "")), ["api/events/q?v=12.5", "api/events/q/waves?v=12.5", "api/events?before=5"]);
+});
+
+test("harici API kotası EarthScope yedeğini ve api/hello'yu tüketmez; saniyedeki önbellek dışı API sınırı çalışır", () => {
+  let now = START + DAY / 2;
+  const q = new Quota(table(), () => now);
+  q.spend(84000);                                                               // kalan ~1250: harici API durur, EarthScope yedeği (>1000) ve api/hello sürer
+  assert.ok(q.refuse("api/events", 0) > 60);
+  assert.equal(q.refuse("api/hello", 0), 0); assert.equal(q.refuse("healthz", 0), 0); assert.ok(q.spare());
+  now = START + DAY + 5;
+  const burst = Array.from({ length: 45 }, () => q.refuse("api/events", 0));
+  assert.equal(burst.filter(w => !w).length, 40); assert.equal(burst.at(-1), 2);
+  now++; assert.equal(q.refuse("api/events", 0), 0);
+});
+
+test("API kenar koruması: önbellek delme engellenir, geçersiz yol/parametre ve bozuk kodlama motora ulaşmaz", async () => {
+  const { ask, calls } = stage(q => Response.json([{ id: "1" }], { headers: { "Cache-Control": "public, max-age=30", ETag: 'W/"e-1"' } }));
+  /* Aynı sorgunun farklı yazımları ve bilinmeyen parametreler tek önbellek anahtarına iner */
+  for (const p of ["api/events", "api/events?_=1&utm_source=x", "api/events?hours=168&minmag=-9"]) assert.equal((await ask(p)).status, 200);
+  assert.equal(calls.length, 1);
+  for (const p of ["api/events?minmag=2.01&hours=24.0001", "api/events?hours=24&minmag=2&foo=bar"]) assert.equal((await ask(p)).status, 200);
+  assert.equal(calls.length, 2);
+  /* Sınır dışı saat (SQLite tarama saldırısı), geçersiz sayı, bozuk URL kodlaması ve prototip adları motora ulaşmaz */
+  assert.equal((await ask("api/events?hours=999999")).status, 400);
+  assert.equal((await ask("api/events?hours=abc")).status, 400);
+  assert.equal((await ask("api/events?before=-1")).status, 400);
+  assert.equal((await ask("api/trace/%ZZ")).status, 400);
+  assert.equal((await ask("api/trace/toString")).status, 404);
+  assert.equal((await ask("api/trace/__proto__")).status, 404);
+  assert.equal((await ask("api/bilinmeyen")).status, 404);
+  assert.equal((await ask(`api/events/${"a".repeat(80)}`)).status, 404);
+  assert.equal(calls.length, 2);
+  assert.equal(canonical("https://m.dev/api/events?before=100.123&hours=999999").url, "https://m.dev/api/events?before=100.12");
+  assert.equal(preflight().status, 204);
+  assert.equal(preflight().headers.get("Access-Control-Allow-Methods"), "GET, HEAD, OPTIONS");
+});
+
+test("IP hız sınırı: önbellek isabetleri miss sınırını harcamaz, sınır aşılınca 429 döner ve motor çağrılmaz", async () => {
+  const counts = { api: 0, miss: 0, ws: 0 }, make = (name, max) => ({ limit: async () => ({ success: ++counts[name] <= max }) });
+  const kept = new Map(), calls = [], jobs = [];
+  const cache = { match: async k => kept.get(String(k))?.clone(), put: async (k, r) => void kept.set(String(k), r) };
+  const motor = { fetch: async q => { calls.push(q.url); return Response.json([1], { headers: { "Cache-Control": "public, max-age=30" } }); } };
+  const opts = { cache, motor, later: p => jobs.push(p), limits: { api: make("api", 6), miss: make("miss", 2), ws: make("ws", 1) } };
+  const send = (path, ip = "1.2.3.4") => gate(new Request(`https://m.dev/${path}`, { headers: { "CF-Connecting-IP": ip } }), opts);
+  for (let k = 0; k < 4; k++) { const r = await send("api/events"); await Promise.all(jobs); assert.equal(r.status, 200); }
+  assert.deepEqual([calls.length, counts.miss], [1, 1]);                        // 3 önbellek isabeti miss kotasından düşmedi
+  assert.equal((await send("healthz")).status, 200);                            // miss=2
+  const blocked = await send("healthz");                                        // miss=3 > 2 -> 429
+  assert.equal(blocked.status, 429); assert.equal(blocked.headers.get("Retry-After"), "60"); assert.equal(blocked.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal((await send("api/events")).status, 429);                         // api=7 > 6 -> 429
+  assert.equal(calls.length, 2);
+  assert.equal((await send("ws")).status, 200);
+  assert.equal((await send("ws")).status, 429);                                 // ws=2 > 1 -> 429
+});
+
+test("ETag 304, HEAD, güvenlik başlıkları ve motor çökerse ya da doluysa /api/events bayat yedekten sürer", async () => {
+  let now = 0, down = false;
+  const kept = new Map(), calls = [], jobs = [];
+  const cache = { match: async k => { const r = kept.get(String(k)); return r && r.until > now ? r.copy.clone() : undefined; }, put: async (k, r) => void kept.set(String(k), { copy: r, until: now + +/max-age=(\d+)/.exec(r.headers.get("Cache-Control"))[1] }) };
+  const motor = { fetch: async q => { calls.push(q.url); if (down) return new Response("dolu", { status: 503, headers: { "Retry-After": "300" } }); return Response.json([{ id: "e1" }], { headers: { "Cache-Control": "public, max-age=30", ETag: 'W/"e-1"' } }); } };
+  const req = (path, init) => gate(new Request(`https://m.dev/${path}`, init), { cache, motor, later: p => jobs.push(p) });
+  const first = await req("api/events"); await Promise.all(jobs);
+  assert.equal(first.status, 200); assert.equal(first.headers.get("X-Cache"), "MISS"); assert.equal(first.headers.get("X-Frame-Options"), "DENY");
+  assert.deepEqual(await first.json(), [{ id: "e1" }]);
+  const second = await req("api/events");
+  assert.equal(second.status, 200); assert.equal(second.headers.get("X-Cache"), "HIT"); assert.equal(calls.length, 1);
+  /* If-None-Match -> 304, HEAD -> boş gövde */
+  const notMod = await req("api/events", { headers: { "If-None-Match": 'W/"e-1"' } });
+  assert.equal(notMod.status, 304); assert.equal(await notMod.text(), "");
+  const head = await req("api/events", { method: "HEAD" });
+  assert.equal(head.status, 200); assert.equal(await head.text(), ""); assert.equal(head.headers.get("X-Content-Type-Options"), "nosniff");
+  /* 40 sn sonra ana önbellek doldu ve motor 503 döndü: /api/events bayat yedekten 200 verir */
+  now += 40; down = true;
+  const stale = await req("api/events"); await Promise.all(jobs);
+  assert.equal(stale.status, 200); assert.equal(stale.headers.get("X-Cache"), "STALE"); assert.equal(stale.headers.get("Cache-Control"), "public, max-age=15");
+  assert.deepEqual(await stale.json(), [{ id: "e1" }]);
+  /* Sonraki istek devre kesiciye takılır ama yine motora gitmeden bayat yedekten döner */
+  const stale2 = await req("api/events");
+  assert.equal(stale2.status, 200); assert.equal(stale2.headers.get("X-Cache"), "STALE"); assert.equal(calls.length, 2);
 });

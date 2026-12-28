@@ -15,7 +15,7 @@ import { Places } from "../../deprem/web/motor/places.js";
 import { socket } from "../../deprem/web/motor/seedlink.js";
 import { Service } from "../../deprem/web/motor/service.js";
 import { buildTable } from "../../deprem/web/motor/ttimes.js";
-import { busy, gate } from "./kapi.js";
+import { MAX_HOURS, MAX_URL, SEC_HEADERS, busy, fail, gate, limited, preflight } from "./kapi.js";
 import { Store, inflate } from "./kayit.js";
 import { Quota } from "./kota.js";
 import { Share, buffer } from "./paylas.js";
@@ -23,10 +23,24 @@ import { FORMAT, filename, report, unzip } from "./rapor.js";
 
 const BEAT = 10000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı
 const SITE = "https://berat623.github.io/Deprem/";
-const HEADERS = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" };
+const HEADERS = { ...SEC_HEADERS, "Cache-Control": "no-cache" };
+const MAX_WS_PER_IP = 25, SNAP_TTL = 10000;                                     // tek IP'den en çok açık WebSocket; sıcak liste yanıtının nesne içi önbellek süresi (ms)
 /* s; yanıtın veri merkezinde ve tarayıcıda saklanma süresi (kapi.js). v: sayfanın bildiği sürüm numarası, çözüm değişince o da değişir */
-const keep = (path, q) => ({ ...HEADERS, "Cache-Control": `public, max-age=${path.startsWith("api/trace/") ? 10 : q.has("v") || path.endsWith(".pdf") ? 300 : 30}` });
+function keep(path, q) {
+  let maxAge = 30;
+  if (path.startsWith("api/trace/")) maxAge = 10;
+  else if (q.has("v") || path.endsWith(".pdf")) maxAge = 300;
+  else if (path === "api/events" && q.has("before") && Number(q.get("before")) < Date.now() / 1000 - 600) maxAge = 300;
+  return { ...HEADERS, "Cache-Control": `public, max-age=${maxAge}${maxAge === 30 ? ", stale-while-revalidate=30" : ""}` };
+}
 const AGENT = { "User-Agent": "seismic-monitor/1.0" }, OWN = "motor";             // OWN: motorun kendi nabzının adresi, ziyaretçiyle karışmaz
+
+function eventsTag(list) {
+  let maxU = 0;
+  for (let i = 0; i < list.length; i++) if (list[i].updated > maxU) maxU = list[i].updated;
+  return `W/"e-${list.length}-${list[0]?.id ?? 0}-${Math.round(maxU * 10)}"`;
+}
+const helloTag = h => `W/"h-${h.total}-${h.events[0]?.id ?? 0}-${Math.round((h.events[0]?.updated ?? 0) * 10)}"`;
 
 async function open({ host, port }) {
   const s = connect({ hostname: host, port }), reader = s.readable.getReader(), writer = s.writable.getWriter(), text = new TextEncoder();
@@ -64,6 +78,7 @@ export class Motor extends DurableObject {
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await unzip(rapor), waves: waves && await json(waves) }) });
       this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead, polar }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(), rescan: true,
         store: this.store, open, web, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
+      this.snaps = new Map();
       this.service.start();
     });
   }
@@ -71,8 +86,16 @@ export class Motor extends DurableObject {
   async wake() { this.awake = Date.now(); try { await this.ctx.storage.setAlarm(this.awake + BEAT); } catch (e) { console.warn(`uyanma kurulamadı: ${e.message}`); } }
   /* Açılan sayfaya giden ilk ileti. Sel sırasında her sayfa için yeniden hazırlanmaz; yeni bir çözüm gelince eskir */
   greet() { if (Date.now() - (this.greeted ?? 0) > 2000) { this.greeted = Date.now(); this.greeting = JSON.stringify(this.service.hello()); } return this.greeting; }
+  /* Sıcak uç noktaların seri hâlini kısa süre nesne belleğinde tutar: onlarca veri merkezinin önbelleği aynı anda dolunca JSON yeniden üretilmez */
+  snap(key, build) {
+    const now = Date.now(), cur = this.snaps?.get(key);
+    if (cur && now - cur.at < SNAP_TTL) return cur;
+    const made = { at: now, ...build() };
+    (this.snaps ??= new Map()).set(key, made);
+    return made;
+  }
   tell(message) {
-    if (message.type !== "status") this.greeted = 0;
+    if (message.type !== "status") { this.greeted = 0; this.snaps?.clear(); }
     this.share?.see(message).catch(e => console.warn(`paylaşım: ${e.stack}`));
     const text = JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets()) try { ws.send(text); } catch { /* sayfa kapanıyor */ }
@@ -93,32 +116,62 @@ export class Motor extends DurableObject {
     const wait = hostname === OWN ? 0 : this.quota.refuse(path, this.ctx.getWebSockets().length);
     if (wait) return busy(wait);
     if (path === "ws") {
-      if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket bekleniyor", { status: 426 });
+      if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return fail(426, "WebSocket bekleniyor");
+      const ip = req.headers.get("CF-Connecting-IP")?.trim(), tag = ip ? `ip:${ip.slice(0, 64)}` : null;
+      if (tag && this.ctx.getWebSockets(tag).length >= MAX_WS_PER_IP) return limited(60, "Bu IP adresinden çok fazla açık bağlantı var.");
       const { 0: client, 1: server } = new WebSocketPair();
-      this.ctx.acceptWebSocket(server);
+      this.ctx.acceptWebSocket(server, tag ? [tag] : []);
       server.send(this.greet());
       return new Response(null, { status: 101, webSocket: client });
     }
-    const r = this.service.route(path, searchParams);
-    if (!r) return new Response("Bulunamadı", { status: 404 });
-    if (path === "healthz") r.body.share = this.share?.state ?? null;
-    const headers = r.status === 200 && path !== "healthz" ? keep(path, searchParams) : HEADERS;
-    if (r.type) return new Response(r.body, { headers: { ...headers, "Content-Type": r.type, "Content-Disposition": `inline; filename="${r.name}"` } });
-    return r.body instanceof Uint8Array ? new Response(r.body, { headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip" } }) : Response.json(r.body, { status: r.status, headers });
+    try {
+      if (path === "api/events" && !searchParams.size) {
+        const s = this.snap("events", () => { const body = this.service.route("api/events", searchParams).body; return { text: JSON.stringify(body), etag: eventsTag(body) }; });
+        return new Response(s.text, { status: 200, headers: { ...keep(path, searchParams), "Content-Type": "application/json", ETag: s.etag } });
+      }
+      if (path === "api/hello") {
+        const s = this.snap("hello", () => { const body = this.service.hello(); return { text: JSON.stringify(body), etag: helloTag(body) }; });
+        return new Response(s.text, { status: 200, headers: { ...keep(path, searchParams), "Content-Type": "application/json", ETag: s.etag } });
+      }
+      if (path === "api/events" && !searchParams.has("before") && searchParams.has("hours")) {
+        const h = Number(searchParams.get("hours"));
+        if (!Number.isFinite(h) || h < 0 || h > MAX_HOURS) return fail(400, `hours en fazla ${MAX_HOURS} (30 gün) olabilir; daha eski kayıtlar için before parametresini kullanın`);
+      }
+      const r = this.service.route(path, searchParams);
+      if (!r) return fail(404, "Bulunamadı");
+      if (path === "healthz") r.body.share = this.share?.state ?? null;
+      const headers = r.status === 200 && path !== "healthz" ? keep(path, searchParams) : HEADERS;
+      if (r.type) return new Response(r.body, { headers: { ...headers, "Content-Type": r.type, "Content-Disposition": `inline; filename="${String(r.name).replace(/["\\\r\n]/g, "")}"` } });
+      if (r.body instanceof Uint8Array) return new Response(r.body, { headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip" } });
+      if (r.status === 200 && path === "api/events" && Array.isArray(r.body)) return Response.json(r.body, { status: 200, headers: { ...headers, ETag: eventsTag(r.body) } });
+      return Response.json(r.body, { status: r.status, headers });
+    } catch (e) {
+      console.warn(`istek hatası (${path}): ${e.message}`);
+      return fail(500, "Geçici sunucu hatası");
+    }
   }
-  webSocketMessage() {}                                                         // sayfadan gelen iletiler yok sayılır
-  webSocketClose(ws) { ws.close(); }
+  webSocketMessage(ws) { this.quota.spend(1 / 20); try { ws.close(1008, "Salt okunur"); } catch {} }   // salt okunur yayın: istemciden ileti gelirse kota suistimaline karşı kapatılır
+  webSocketClose(ws) { try { ws.close(); } catch {} }
+  webSocketError(ws) { try { ws.close(1011); } catch {} }
 }
 
 const motor = env => env.MOTOR.get(env.MOTOR.idFromName("motor"), { locationHint: "weur" });
 const pulse = async env => void await (await motor(env).fetch(`https://${OWN}/healthz`)).text();     // gelen her istek nesnenin işlemci hakkını (30 s) yeniler, nesne kapanmışsa yeniden açar
 export default {
   fetch(req, env, ctx) {
-    const { pathname } = new URL(req.url);
-    if (pathname === "/") return Response.redirect(SITE);
-    if (req.method !== "GET") return new Response(null, { status: 405 });
-    if (!/^\/(ws$|healthz$|api\/)/.test(pathname)) return new Response("Bulunamadı", { status: 404 });
-    return gate(req, { cache: caches.default, motor: motor(env), later: p => ctx.waitUntil(p) });
+    if (req.url.length > MAX_URL) return fail(414, "İstek adresi çok uzun");
+    const { hostname, pathname } = new URL(req.url);
+    if (hostname === OWN) return fail(403, "Yasak");
+    if (pathname === "/" && (req.method === "GET" || req.method === "HEAD")) return Response.redirect(SITE);
+    if (req.method === "OPTIONS") return preflight();
+    if (req.method !== "GET" && req.method !== "HEAD") return fail(405, "Yalnız GET, HEAD ve OPTIONS desteklenir", { Allow: "GET, HEAD, OPTIONS" });
+    if (pathname === "/ws" && req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return fail(426, "WebSocket bekleniyor");
+    return gate(req, {
+      cache: caches.default,
+      motor: motor(env),
+      later: p => ctx.waitUntil(p),
+      limits: { api: env.RL_API, miss: env.RL_MISS, ws: env.RL_WS },
+    });
   },
   scheduled: (_, env) => pulse(env),                                            // dakikada bir: nesne bir nedenle durduysa yeniden açılsın
 };
