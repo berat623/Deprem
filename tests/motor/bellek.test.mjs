@@ -59,11 +59,16 @@ test("yeniden açılışta dakikalar sonra bulunan depremin ve şüphelinin kayd
   const quake = (eng, now) => eng.events.push(Object.assign(makeEvent(sol, [], 5, now), { ml: [1.5, 0.2, 5] }));
   assert.ok(!held(() => {}), "sahipsiz eski kayıt durmamalı"); assert.ok(held(eng => eng.suspect(sol, [], 1)), "şüphelinin kaydı"); assert.ok(held(quake), "depremin kaydı"); assert.ok(!held(quake, 600), "çözülen depremin kaydı bırakılmalı");
 });
-test("bellek sınırı zorlanınca önce depremin uzağındaki kayıtlar bırakılır", () => {
+test("bellek sınırı zorlanınca önce depremin uzağındaki kayıtlar bırakılır, yine yetmezse sakin süreler daralır", () => {
   const { eng } = quarter(eng => { eng.review = () => {}; eng.aim = () => {}; eng.events.push(Object.assign(makeEvent({ t0: T + 400, lat: S.lat + 2.5, lon: S.lon, depth: 10, smaj: 5, dist: [] }, [], 5, T + 430), { ml: [3, 0.2, 5] })); });
   const held = eng.waves.bytes;
   eng.tidy(T + 900, held / 2);
   assert.ok(eng.waves.bytes < 0.75 * held, `${held} → ${eng.waves.bytes}`); assert.ok(header(record("KO", "A", "", "HHZ", T, 100, [1, 2])).n === 2);
+  /* Deprem yokken bile bütçe sakin eşikten küçükse tampon orantılı daralır */
+  const quiet = quarter();
+  const full = quiet.eng.waves.bytes;
+  quiet.eng.tidy(T + 900, full * 0.5);
+  assert.ok(quiet.eng.waves.bytes < 0.7 * full, `sakin daralma: ${full} → ${quiet.eng.waves.bytes}`);
 });
 test("bir kez istenen yatay kayıt ve susan istasyonun kaydı sonsuza dek durmaz", () => {
   let now = T;

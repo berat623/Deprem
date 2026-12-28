@@ -22,7 +22,7 @@ import { gzipBytes, packDetail, packWaves } from "./paket.js";
 import { Share, buffer } from "./paylas.js";
 import { FORMAT, filename, report, unzip } from "./rapor.js";
 
-const BEAT = 10000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı
+const BEAT = 20000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı (20 s: 30 s işlemci sınırının altında, günlük istek yarısı)
 const SITE = "https://berat623.github.io/Deprem/";
 const HEADERS = { ...SEC_HEADERS, "Cache-Control": "no-cache" };
 const MAX_WS_PER_IP = 25, SNAP_TTL = 10000;                                     // tek IP'den en çok açık WebSocket; sıcak liste yanıtının nesne içi önbellek süresi (ms)
@@ -80,17 +80,18 @@ export class Motor extends DurableObject {
       const web = async server => { if (!quota.spare()) throw new Error("günlük istek hakkı azaldı"); const link = await socket(server); return { ...link, read: async () => { const b = quota.spare() ? await link.read() : null; if (b) quota.frame(); return b; } }; };
       if (env.BUFFER_KEY) this.share = new Share({ link: buffer(env.BUFFER_KEY), storage: ctx.storage });
       const town = new Places(towns);
-      /* Haritaların verisi art arda raporlarda yeniden açılmasın diye 90 sn tutulur, boşta bırakılır */
+      /* Haritaların verisi art arda raporlarda yeniden açılmasın diye 15 sn tutulur, hemen boşaltılır (128 MB RAM güvenliği) */
       let mapData = null, dropMap = null;
       const maps = async () => {
         clearTimeout(dropMap);
         mapData ??= await unzip(rapor);
-        dropMap = setTimeout(() => { mapData = null; }, 90000);
+        dropMap = setTimeout(() => { mapData = null; }, 15000);
         return mapData;
       };
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await maps(), waves: waves && await json(waves) }) });
       this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead, polar }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(), rescan: false,
         store: this.store, open, web, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
+      this.service.engine.work = 2;                                             // tek adımda 2 pencere: yoğunlukta HTTP/WS ve SeedLink gecikmesin
       this.snaps = new Map();
       this.service.start();
     });
@@ -110,8 +111,10 @@ export class Motor extends DurableObject {
   tell(message) {
     if (message.type !== "status") this.snaps?.clear();
     this.share?.see(message).catch(e => console.warn(`paylaşım: ${e.stack}`));
+    const sockets = this.ctx.getWebSockets();
+    if (!sockets.length) return;
     const text = JSON.stringify(message);
-    for (const ws of this.ctx.getWebSockets()) try { ws.send(text); } catch { /* sayfa kapanıyor */ }
+    for (const ws of sockets) try { ws.send(text); } catch { /* sayfa kapanıyor */ }
   }
 
   async alarm() {
@@ -126,6 +129,7 @@ export class Motor extends DurableObject {
     const { hostname, pathname, searchParams } = new URL(req.url), path = pathname.slice(1);
     this.quota.spend();
     if (Date.now() - this.awake > 50000) { await this.wake(); this.store.flush(); }
+    if (hostname === OWN && path === "nabiz") return new Response(null, { status: 204 });
     const wait = hostname === OWN ? 0 : this.quota.refuse(path, this.ctx.getWebSockets().length);
     if (wait) { console.warn(`kota reddi (${path}): wait=${wait} used=${Math.round(this.quota.used)} left=${Math.round(this.quota.left())} open=${this.ctx.getWebSockets().length}`); return busy(wait); }
     if (path === "ws") {
@@ -152,7 +156,10 @@ export class Motor extends DurableObject {
       }
       const r = this.service.route(path, searchParams);
       if (!r) return fail(404, "Bulunamadı");
-      if (path === "healthz") r.body.share = this.share?.state ?? null;
+      if (path === "healthz") {
+        r.body.share = this.share?.state ?? null;
+        r.body.quota = { used: Math.round(this.quota.used), left: Math.round(this.quota.left()), web: Date.now() / 1000 - this.quota.web < 600 };
+      }
       const headers = r.status === 200 && path !== "healthz" ? keep(path, searchParams) : HEADERS;
       if (r.type) return new Response(r.body, { headers: { ...headers, "Content-Type": r.type, "Content-Disposition": `inline; filename="${String(r.name).replace(/["\\\r\n]/g, "")}"` } });
       if (r.body instanceof Uint8Array) {
@@ -183,7 +190,7 @@ export class Motor extends DurableObject {
 }
 
 const motor = env => env.MOTOR.get(env.MOTOR.idFromName("motor"), { locationHint: "weur" });
-const pulse = async env => void await (await motor(env).fetch(`https://${OWN}/healthz`)).text();     // gelen her istek nesnenin işlemci hakkını (30 s) yeniler, nesne kapanmışsa yeniden açar
+const pulse = async env => void await (await motor(env).fetch(`https://${OWN}/nabiz`)).body?.cancel();     // gelen her istek nesnenin işlemci hakkını (30 s) yeniler, JSON üretmeden sıfır çöp bellek ile döner
 export default {
   fetch(req, env, ctx) {
     if (req.url.length > MAX_URL) return fail(414, "İstek adresi çok uzun");

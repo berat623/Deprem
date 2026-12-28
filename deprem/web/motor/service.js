@@ -157,7 +157,7 @@ export class Service {
       while (!stop.on) {
         const ran = await this.prints(this.past !== this.born);
         if (!ran) await new Promise(r => { this.wake = r; setTimeout(r, 3000); });
-        else await rest(0.05);                                                  // sırada başka yeni rapor varsa 3 sn beklemeden, ama canlı motora soluk bırakarak devam eder
+        else await rest(1.5);                                                   // art arda raporlarda V8 çöp toplama ve canlı HTTP/WS isteklerine nefes bırakır
       }
     })();
   }

@@ -93,13 +93,14 @@ async function session({ open, server, stations, onData, clock, backlog, patienc
    quota: oradan günde alınacak en çok ileti. shortcut: Cloudflare gelen 20 iletiyi bir istek sayabilir, ücretsiz sınır günde 100.000 istek; 56 istasyonun düşeyi günde 1,28 milyon ileti */
 export async function stream({ open, web, server, stations, onData, clock = () => Date.now() / 1000, backlog = 180, retry = 2, patience = 10, quota = 1.3e6, stop = {}, warn = () => {} }) {
   const last = new Map(), lean = new Map([...stations].map(([key, [[loc, band]]]) => [key, [[loc, band, "Z"]]])), day = () => Math.floor(clock() / 86400);
-  let spare = false, today = day(), spent = 0;
+  let spare = false, today = day(), spent = 0, miss = 0;
   for (let wait = retry; !stop.on;) {
-    const t = clock();
+    const t = clock(), lease = Math.min(3600, LEASE * 2 ** Math.max(0, miss - 1));                              // asıl kapı üst üste kapalıysa 15 dk → 30 dk → 1 saate seyrelir
     let got = false;
-    try { await session({ open: spare ? web : open, server, stations: spare ? lean : stations, onData: b => { got = true; spent += spare; onData(b); }, clock, backlog, patience, going: () => !stop.on && (!spare || clock() < t + LEASE && spent < quota) }, last); }
+    try { await session({ open: spare ? web : open, server, stations: spare ? lean : stations, onData: b => { got = true; spent += spare; onData(b); }, clock, backlog, patience, going: () => !stop.on && (!spare || clock() < t + lease && spent < quota) }, last); }
     catch (e) { warn(`${server.name} ${spare ? "yedek " : ""}bağlantısı: ${e.message}, ${wait.toFixed(0)} s sonra yeniden`); }
     if (day() !== today) { today = day(); spent = 0; }
+    if (!spare) miss = got ? 0 : Math.min(miss + 1, 3);
     spare = !spare && !got && !!web && !!server.web && spent < quota;
     await sleep(wait);
     wait = clock() - t > 120 ? retry : Math.min(wait * 2, 30);

@@ -1,6 +1,6 @@
 /* Motorun günlük istek hakkı. Cloudflare'in ücretsiz planında bu nesne günde 100 bin istek alır: sayfanın bağlantısı ve soruları, uyanmalar, gelen her 20 WebSocket iletisi. Hak dolarsa motor 03.00'e dek durur.
    Bu yüzden önce motorun kendi işi ayrılır, ziyaretçiye artanı verilir */
-const LIMIT = 95000, OWN = 19500, WEB = 65000;                                  // istek/gün: sayım hatasına pay bırakan sınır; motorun kendisi (on saniyede bir uyanma ve nabız, dakikada bir dış nabız); EarthScope'un yedek kapısı
+const LIMIT = 95000, OWN = 11000, WEB = 65000;                                  // istek/gün: sayım hatasına pay bırakan sınır; motorun kendisi (20 s'de bir uyanma ve hafif nabız, dakikada bir dış nabız ≈ 10.080); EarthScope'un yedek kapısı
 const OPEN = 2000, RATE = 50, API_RATE = 40, API_RESERVE = 1500, SHUT = 300;    // aynı anda açık sayfa; saniyede yeni bağlantı; saniyede önbellek dışı API; harici API'nin dokunamayacağı pay; s, hak yokken yeniden sorma aralığı
 
 export class Quota {

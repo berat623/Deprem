@@ -29,7 +29,7 @@ const rail = key => /^(KO|TU)\./.test(key) ? 5.1e6 : /^(IU|II|IM)\./.test(key) ?
 const AFTER = [1.2, 3, 7, 14, 24], LATE = [4, 24];                              // s; tetikten sonra seçicinin çalıştığı anlar: canlıda, toplu gelen kayıtta
 const AIM = [4, 9, 14];                                                         // s; dalganın beklendiği yere bakan pencereler: seçici aynı dalgayı bir pencerede görür, ötekinde görmez
 const KEEP = { live: 720, archive: 1260 };                                      // s; ham kaydın en uzun saklanma süresi (arşivden tek istekte 1200 s gelebilir); sakin zamanda QUIET kadarı durur (tidy)
-const QUIET = { live: 600, flat: 300, strong: 120, archive: 400 }, BUDGET = 24e6;                                // s; canlı düşey, canlı yatay, hız ölçeri olan istasyonun ivmeölçeri, arşiv; bayt
+const QUIET = { live: 600, flat: 300, strong: 120, archive: 400 }, BUDGET = 20e6;                                // s; canlı düşey, canlı yatay, hız ölçeri olan istasyonun ivmeölçeri, arşiv; bayt (128 MB Cloudflare sınırı için güvenli pay)
 
 export const makeEvent = (sol, members, q, born) => ({
   id: "", sol, members, q, born, sta: new Map(), ml: null, early: true, fm: null, rows: "", wave: null, mt: null, mtAt: 0, mtN: 0, asked: new Set(), history: [], first: null, echo: null,
@@ -122,11 +122,16 @@ export class Engine {
       this.waves.trim((k, kind, i, end) => Math.min(from.get(k), this.since(k, kind, i, end, now, loud)));
       if (this.waves.bytes <= budget) return;
     }
+    /* İstasyon sayısı arttığında sakin eşik de bütçeyi aşabilir: seçici kuyruğunu bozmadan sakin süreleri orantılı daralt */
+    for (const scale of [0.75, 0.55, 0.4]) {
+      this.waves.trim((k, kind, i, end) => Math.min(busy.get(k) ?? Infinity, this.since(k, kind, i, end, now, loud, scale)));
+      if (this.waves.bytes <= budget) return;
+    }
   }
   /* Depremin ya da şüphelinin çevresindeki kayıt saklansın mı? Yeniden açılışta deprem dakikalar sonra bulunur */
   keeps(o, now) { return now - o.sol.t0 < KEEP.live || now - o.born < 300; }
   /* Sakin zamanda kaydın saklandığı ilk an */
-  since(k, kind, i, end, now, loud) { return Math.max(end, now - 600) - (kind === "acc" && this.kind[k] === "vel" && !loud.has(k) ? QUIET.strong : !("live" in this.inv[k]) ? QUIET.archive : i && !this.blind.has(k) ? QUIET.flat : QUIET.live); }
+  since(k, kind, i, end, now, loud, scale = 1) { return Math.max(end, now - 600) - scale * (kind === "acc" && this.kind[k] === "vel" && !loud.has(k) ? QUIET.strong : !("live" in this.inv[k]) ? QUIET.archive : i && !this.blind.has(k) ? QUIET.flat : QUIET.live); }
 
   /* ---- pikleme ---- */
 

@@ -9,12 +9,12 @@ import { open, settle } from "./sayfa.mjs";
 const DAY = 86400, START = 20000 * DAY;                                         // UTC gece yarısı
 const table = () => { const db = new DatabaseSync(":memory:"); return { exec(q, ...v) { const s = db.prepare(q), rows = s.columns().length ? s.all(...v) : (s.run(...v), []); return { toArray: () => rows }; } }; };
 
-/* Bir gün: motorun kendi işi (10 s'de bir uyanma ve nabız, dakikada bir dış nabız), saniyede `rate` ziyaretçi; web: EarthScope'un yedek kapısı da açık */
+/* Bir gün: motorun kendi işi (20 s'de bir uyanma ve nabız, dakikada bir dış nabız), saniyede `rate` ziyaretçi; web: EarthScope'un yedek kapısı da açık */
 function day(rate, web = 0) {
   let now = START, used = 0, served = 0;
   const q = new Quota(table(), () => now), spend = () => { q.spend(); used++; }, shut = {};
   for (let s = 0; s < DAY; s++, now++) {
-    if (s % 10 === 0) { spend(); spend(); }
+    if (s % 20 === 0) { spend(); spend(); }
     if (s % 60 === 0) spend();
     if (web && q.spare()) { for (let k = 0; k < web; k++) q.frame(); used += web / 20; }
     for (let k = 0; k < rate; k++) {
@@ -28,8 +28,8 @@ function day(rate, web = 0) {
 }
 
 test("ziyaretçi ne kadar çok olursa olsun motorun günlük hakkı bitmez", () => {
-  const calm = day(0); assert.ok(calm.used < 19500);
-  for (const [rate, web] of [[1, 0], [6, 0], [6, 15]]) { const { used, served } = day(rate, web); assert.ok(used < 1e5, `${rate}/s: ${used}`); assert.ok(served > (web ? 5000 : 50000), `${served}`); }
+  const calm = day(0); assert.ok(calm.used < 11000);
+  for (const [rate, web] of [[1, 0], [6, 0], [6, 15]]) { const { used, served } = day(rate, web); assert.ok(used < 1e5, `${rate}/s: ${used}`); assert.ok(served > (web ? 10000 : 60000), `${served}`); }
 });
 test("yedek kapı açıkken yeni bağlantılar ona yer bırakır; hak azalınca önce ziyaretçi, sonra yedek kapı durur", () => {
   let now = START + DAY / 2;
@@ -37,7 +37,7 @@ test("yedek kapı açıkken yeni bağlantılar ona yer bırakır; hak azalınca 
   q.spend(60000); assert.equal(q.refuse("ws", 5), 0);
   q.frame(); assert.ok(q.refuse("ws", 5) > 60); assert.equal(q.refuse("api/hello", 5), 0); assert.ok(q.spare());
   now += 700; assert.equal(q.refuse("ws", 5), 0);                              // yedek kapı kapanalı on dakikadan çok oldu
-  q.spend(25500); assert.ok(q.refuse("ws", 5) && q.refuse("api/hello", 5) && !q.spare());
+  q.spend(29600); assert.ok(q.refuse("ws", 5) && q.refuse("api/hello", 5) && !q.spare());
   now = START + DAY; assert.equal(q.refuse("ws", 5), 0);                       // 03.00'te sayaç sıfırlanır
 });
 test("bağlantılar birden gelirse saniyede elliden çoğu ve iki binden fazlası beklemeye alınır", () => {
@@ -125,7 +125,7 @@ test("ayrıntı, listedeki sürümün numarasıyla istenir: saklanan eski yanıt
 test("harici API kotası EarthScope yedeğini ve api/hello'yu tüketmez; saniyedeki önbellek dışı API sınırı çalışır", () => {
   let now = START + DAY / 2;
   const q = new Quota(table(), () => now);
-  q.spend(84000);                                                               // kalan ~1250: harici API durur, EarthScope yedeği (>1000) ve api/hello sürer
+  q.spend(88250);                                                               // kalan ~1250: harici API durur, EarthScope yedeği (>1000) ve api/hello sürer
   assert.ok(q.refuse("api/events", 0) > 60);
   assert.equal(q.refuse("api/hello", 0), 0); assert.equal(q.refuse("healthz", 0), 0); assert.ok(q.spare());
   now = START + DAY + 5;

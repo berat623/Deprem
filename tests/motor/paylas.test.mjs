@@ -101,4 +101,17 @@ test("Buffer: X kanalı bulunur, gönderi hemen paylaşılır; 200 ile gelen hat
   await assert.rejects(link.post("x"), /Invalid post/);
   await assert.rejects(buffer("k", async () => Response.json({ data: { account: { organizations: [] } } })).find(), /X hesabı/);
   await assert.rejects(buffer("k", async () => new Response("hayır", { status: 401 })).find(), /401/);
+  /* Kayıtlı kanal kimliği varsa yeniden açılışta iki Buffer API isteği harcanmaz */
+  let calls = 0;
+  const cached = buffer("K", async () => { calls++; return Response.json({ data: { createPost: { post: { id: "p2" } } } }); });
+  assert.equal(await cached.find("c1"), "c1"); assert.equal(calls, 0);
+  await cached.post("test"); assert.equal(calls, 1);
+});
+
+test("yeniden açılışta son paylaşım zamanı ve günlük/aylık sayaçlar kayıttan geri yüklenir", async () => {
+  const saved = new Map(), s = kur(saved);
+  await s.event();
+  const again = kur(saved); again.now = s.now + 30;
+  await again.tick(1);
+  assert.deepEqual([again.share.state.today, again.share.state.month, again.share.state.min, again.share.state.last], [1, 1, 2, Math.round(s.now)]);
 });
