@@ -110,14 +110,29 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 .sheet { transform-origin: 0 0; }
 .map img { width: 256px; height: 256px; pointer-events: none; filter: sepia(.35) saturate(.75); }
 .map svg { z-index: 1; overflow: visible; width: 1px; height: 1px; font-size: 13px; font-weight: 600; }
-.map a circle { fill: currentColor; fill-opacity: .4; stroke: currentColor; stroke-width: 1.5; }
-.map a .m2 { color: var(--blue); }
-.map a .m5 { fill: var(--red); stroke: var(--red); }
-.map .zoom { position: absolute; z-index: 2; right: 8px; top: 8px; display: grid; gap: 6px; }
-.map .zoom button { width: 42px; height: 42px; margin: 0; font-size: 20px; line-height: 1; padding: 0; display: grid; place-items: center; border-radius: 6px; }
-.map .zoom button.loc-map svg { width: 20px; height: 20px; }
+.map g[data-eq] circle[class] { fill: currentColor; fill-opacity: .42; stroke: currentColor; stroke-width: 1.5; }
+.map g[data-eq] .m2 { color: var(--blue); }
+.map g[data-eq] .m5 { fill: var(--red); stroke: var(--red); }
+.map .zoom { position: absolute; z-index: 3; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.map .zoom button { width: 42px; height: 42px; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; background: rgba(239, 223, 199, .95); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 8px; box-shadow: 0 2px 6px rgba(53, 30, 19, .16); }
+.map .zoom button svg { width: 20px; height: 20px; display: block; flex: none; }
 .map .zoom button.loc-map.on { background: var(--blue); color: #fff; border-color: var(--blue); }
-.map .pill { position: absolute; z-index: 2; left: 8px; top: 8px; max-width: calc(100% - 64px); padding: 6px 10px; background: rgba(239, 223, 199, .95); border: 1px solid var(--ink); border-radius: 6px; font-size: .82rem; font-weight: 600; color: var(--ink); pointer-events: none; }
+.map .span-bar { position: absolute; z-index: 3; left: 10px; top: 10px; display: inline-flex; background: rgba(239, 223, 199, .95); border: 1.5px solid var(--ink); border-radius: 8px; overflow: hidden; box-shadow: 0 2px 6px rgba(53, 30, 19, .16); }
+.map .span-bar button { margin: 0; border: 0; border-right: 1px solid var(--rule); border-radius: 0; padding: 0 11px; height: 38px; background: transparent; color: var(--dim); font-size: .82rem; font-weight: 600; }
+.map .span-bar button:last-child { border-right: 0; }
+.map .span-bar button.on { background: var(--ink); color: var(--paper); }
+.map .pill { position: absolute; z-index: 3; left: 10px; top: 56px; max-width: calc(100% - 68px); padding: 5px 10px; background: rgba(239, 223, 199, .95); border: 1px solid var(--ink); border-radius: 6px; font-size: .8rem; font-weight: 600; color: var(--ink); pointer-events: none; }
+.map .eq-card { position: absolute; z-index: 4; left: 10px; right: 10px; bottom: 10px; background: var(--paper); border: 1.5px solid var(--ink); border-radius: 10px; padding: 11px 12px; box-shadow: 0 6px 18px rgba(53, 30, 19, .24); display: grid; gap: 8px; }
+.map .eq-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.map .eq-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.map .eq-mag { font-size: 1.2rem; font-weight: 600; line-height: 1.1; white-space: nowrap; }
+.map .eq-mag.m4, .map .eq-mag.m5 { color: var(--red); }
+.map .eq-place { font-size: .95rem; font-weight: 600; color: var(--ink); line-height: 1.25; }
+.map .eq-x { width: 30px; height: 30px; margin: -2px -2px 0 0; padding: 0; flex: none; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--dim); font-size: 18px; border-radius: 6px; }
+.map .eq-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .84rem; color: var(--dim); }
+.map .eq-meta b { color: var(--ink); font-weight: 600; }
+.map .eq-go { display: block; width: 100%; text-align: center; text-decoration: none; padding: 9px 12px; background: var(--ink); color: var(--paper); border: 1.5px solid var(--ink); border-radius: 6px; font-size: .9rem; font-weight: 600; }
+.map .eq-go:active { opacity: .88; }
 .map p { position: absolute; z-index: 2; right: 0; bottom: 0; padding: 0 6px; background: var(--paper); font-size: 10px; }
 .map p a { color: var(--dim); text-decoration: none; }
 .map p.small { background: none; }

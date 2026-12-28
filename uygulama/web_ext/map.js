@@ -1,5 +1,5 @@
-/* OpenStreetMap haritası: sağ üstte konum butonu + sürükleme/yakınlaştırma. */
-import { S, USER_LOC, WINDOW, h, haversine, locIconSvg, more, now, num, oldest, onLoc, place, requestUserLocation, size, when } from "./app.js";
+/* OpenStreetMap haritası: hizalı konum/+/- kontrolleri, 24/48/72 saat filtresi ve minimal deprem önizleme kartı. */
+import { S, USER_LOC, WINDOW, h, haversine, kind, locIconSvg, more, now, num, oldest, onLoc, place, requestUserLocation, size, when } from "./app.js";
 
 const RAD = Math.PI / 180, T = 256, MIN = 4, MAX = 16;
 export const project = (lat, lon, z) => { const n = T * 2 ** z; return [n * (lon + 180) / 360, n * (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2]; };
@@ -25,22 +25,26 @@ export function svg(tag, attrs = {}, ...kids) {
   n.append(...kids);
   return n;
 }
+function signSvg(plus) {
+  return svg("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.2", "stroke-linecap": "round" },
+    svg("path", { d: plus ? "M12 5v14M5 12h14" : "M5 12h14" }));
+}
 
 let credited = false;
 export class OsmMap {
   constructor(points, paint, attrs = {}, onLocClick = null) {
     Object.assign(this, { points, paint, fingers: new Map(), layer: h("div"), top: svg("svg") });
-    const button = (text, label, d) => h("button", { "aria-label": label, onclick: () => this.zoom(d) }, text);
-    const locBtn = onLocClick ? h("button", { class: "loc-map", type: "button", title: "Konumumu göster", "aria-label": "Konumumu göster", onclick: onLocClick }, locIconSvg()) : null;
+    const button = (plus, label, d) => h("button", { type: "button", "aria-label": label, onclick: () => this.zoom(d) }, signSvg(plus));
+    const locBtn = onLocClick ? h("button", { class: "loc-map", type: "button", title: "Konumum", "aria-label": "Konumum", onclick: onLocClick }, locIconSvg()) : null;
     this.locBtn = locBtn;
     const credit = h("p", { class: credited ? "small" : null }, h("a", { href: "https://www.openstreetmap.org/copyright", target: "_blank", rel: "noopener noreferrer" }, "©", h("span", {}, " OpenStreetMap"))), shrink = () => { credited = true; credit.classList.add("small"); };
     setTimeout(shrink, 5000);
     this.box = h("div", { class: "map", tabindex: 0, role: "group", ...attrs }, this.layer,
-      h("div", { class: "zoom" }, locBtn, button("+", "Yaklaş", 1), button("−", "Uzaklaş", -1)), credit);
+      h("div", { class: "zoom" }, locBtn, button(true, "Yaklaş", 1), button(false, "Uzaklaş", -1)), credit);
     for (const touch of ["pointerdown", "wheel"]) this.box.addEventListener(touch, shrink, { once: true, passive: true });
     const at = (x, y) => { const r = this.box.getBoundingClientRect(); return [x - r.left - r.width / 2, y - r.top - r.height / 2]; };
-    this.box.addEventListener("dblclick", e => { if (!e.target.closest("button, a")) this.zoom(1, ...at(e.clientX, e.clientY)); });
-    this.box.addEventListener("pointerdown", e => { if (e.target.closest("button, a")) return; this.box.setPointerCapture(e.pointerId); this.fingers.set(e.pointerId, [e.clientX, e.clientY]); this.gap = this.spread(); });
+    this.box.addEventListener("dblclick", e => { if (!e.target.closest("button, a, .eq-card, .span-bar")) this.zoom(1, ...at(e.clientX, e.clientY)); });
+    this.box.addEventListener("pointerdown", e => { if (e.target.closest("button, a, .eq-card, .span-bar, [data-eq]")) return; this.box.setPointerCapture(e.pointerId); this.fingers.set(e.pointerId, [e.clientX, e.clientY]); this.gap = this.spread(); });
     this.box.addEventListener("pointermove", e => {
       const old = this.fingers.get(e.pointerId);
       if (!old) return;
@@ -84,14 +88,60 @@ export class OsmMap {
   }
 }
 
-/* Ana harita görünümü: sağ üstteki konum ikonuyla konumunuzu ve en yakın depremi gösterir */
+/* Ana harita: 24/48/72 saat filtresi, konum butonu ve tıklanınca açılan minimal deprem kartı */
 export function open(pane) {
-  let showUser = false;
+  let showUser = false, hours = 24, selectedId = null;
   const pill = h("div", { class: "pill", hidden: "" });
+  const card = h("div", { class: "eq-card", hidden: "" });
+  const visible = () => {
+    const cut = now() - hours * 3600;
+    return [...S.events.values()].filter(e => e.t0 >= cut);
+  };
+
+  function renderCard() {
+    const e = selectedId ? S.events.get(selectedId) : null;
+    if (!e || e.t0 < now() - hours * 3600) {
+      selectedId = null;
+      card.hidden = true;
+      card.replaceChildren();
+      return;
+    }
+    const [date, time] = when(e.t0), cls = size(e.mag);
+    const meta = [
+      h("span", {}, "Saat ", h("b", {}, time), ` (${date.slice(0, 5)})`),
+      h("span", {}, "Derinlik ", h("b", {}, `${num(e.depth)} km`)),
+      e.dur != null && h("span", {}, "Süre ", h("b", {}, `${num(e.dur)} sn`)),
+      showUser && USER_LOC.lat != null && h("span", {}, "Uzaklık ", h("b", {}, `${num(haversine(USER_LOC.lat, USER_LOC.lon, e.lat, e.lon), 0)} km`)),
+    ];
+    card.hidden = false;
+    card.replaceChildren(
+      h("div", { class: "eq-head" },
+        h("div", { class: "eq-title" },
+          h("span", { class: `eq-mag ${cls}` }, `${num(e.mag)} ${kind(e.magtype)}`),
+          h("span", { class: "eq-place" }, place(e)),
+        ),
+        h("button", { class: "eq-x", type: "button", "aria-label": "Kapat", onclick: () => { selectedId = null; renderCard(); map.repaint(); } }, "×"),
+      ),
+      h("div", { class: "eq-meta" }, meta),
+      h("a", { class: "eq-go", href: `#${e.id}` }, "Detay"),
+    );
+  }
+
   const paint = xy => {
-    const out = [...S.events.values()].sort((a, b) => b.mag - a.mag).map(e => {
-      const [cx, cy] = xy(e.lat, e.lon), [date, time] = when(e.t0);
-      return svg("a", { href: `#${e.id}` }, svg("circle", { cx, cy, r: 4 + Math.max(0, e.mag) ** 1.5, class: size(e.mag) }, svg("title", {}, `${num(e.mag)} ${place(e)}, ${date} ${time}`)));
+    const out = visible().sort((a, b) => a.mag - b.mag).map(e => {
+      const [cx, cy] = xy(e.lat, e.lon), r = 4 + Math.max(0, e.mag) ** 1.5, active = e.id === selectedId;
+      const g = svg("g", { "data-eq": e.id, style: "cursor:pointer" },
+        svg("circle", { cx, cy, r: Math.max(14, r + 5), fill: "transparent", stroke: "none" }),
+        svg("circle", { cx, cy, r, class: size(e.mag), ...(active ? { "fill-opacity": ".85", "stroke-width": "2.6" } : {}) }),
+        ...(active ? [svg("circle", { cx, cy, r: r + 5, fill: "none", stroke: "var(--ink)", "stroke-width": "1.6" })] : []),
+      );
+      g.addEventListener("click", ev => {
+        ev.stopPropagation();
+        selectedId = e.id;
+        renderCard();
+        map.repaint();
+      });
+      return g;
     });
     if (showUser && USER_LOC.lat != null && USER_LOC.lon != null) {
       const [ux, uy] = xy(USER_LOC.lat, USER_LOC.lon);
@@ -102,34 +152,61 @@ export function open(pane) {
     }
     return out;
   };
+
   const updatePill = () => {
     if (!showUser) { pill.hidden = true; return; }
     pill.hidden = false;
-    if (USER_LOC.busy) { pill.textContent = "Konumunuz alınıyor…"; return; }
+    if (USER_LOC.busy) { pill.textContent = "Konum alınıyor…"; return; }
     if (USER_LOC.err) { pill.textContent = USER_LOC.err; return; }
     if (USER_LOC.lat == null) { pill.hidden = true; return; }
     let best = null, bestKm = Infinity;
-    for (const e of S.events.values()) {
+    for (const e of visible()) {
       const d = haversine(USER_LOC.lat, USER_LOC.lon, e.lat, e.lon);
       if (d < bestKm) { bestKm = d; best = e; }
     }
-    pill.textContent = best ? `En yakın deprem: ${num(bestKm, 0)} km (M ${num(best.mag)})` : "Konumunuz haritada";
+    pill.textContent = best ? `En yakın: ${num(bestKm, 0)} km (M ${num(best.mag)})` : "Konumunuz haritada";
   };
+
+  const spanBar = h("div", { class: "span-bar", role: "group", "aria-label": "Zaman aralığı" },
+    [24, 48, 72].map(hr => h("button", {
+      type: "button",
+      class: hours === hr ? "on" : "",
+      onclick: () => {
+        hours = hr;
+        for (const b of spanBar.children) b.classList.toggle("on", b.textContent === `${hr} sa`);
+        updatePill();
+        renderCard();
+        map.repaint();
+        span();
+      },
+    }, `${hr} sa`)),
+  );
+
   const onLocClick = () => { showUser = true; updatePill(); requestUserLocation(); };
   const map = new OsmMap([[35, 25.5], [42.3, 45]], paint, { class: "map big" }, onLocClick);
-  map.box.append(pill);
+  map.box.addEventListener("click", e => {
+    if (selectedId && !e.target.closest(".eq-card, .span-bar, .zoom, [data-eq]")) {
+      selectedId = null;
+      renderCard();
+      map.repaint();
+    }
+  });
+  map.box.append(spanBar, pill, card);
   pane.replaceChildren(map.box);
+
   const unsub = onLoc(() => {
     if (!pane.isConnected || !showUser) return;
     map.setLocActive(USER_LOC.lat != null);
     updatePill();
+    renderCard();
     if (USER_LOC.lat != null) map.repaint([[USER_LOC.lat - 1.4, USER_LOC.lon - 1.4], [USER_LOC.lat + 1.4, USER_LOC.lon + 1.4]]);
     else map.repaint();
   });
-  const span = () => { if (oldest() > now() - WINDOW && S.events.size < 1500) more(); };
+
+  const span = () => { if (oldest() > now() - Math.min(WINDOW, hours * 3600) && S.events.size < 1500) more(); };
   span();
   return {
-    update: () => { updatePill(); map.repaint(); span(); },
+    update: () => { updatePill(); renderCard(); map.repaint(); span(); },
     destroy: () => unsub(),
   };
 }
