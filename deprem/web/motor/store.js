@@ -1,7 +1,7 @@
 /* Depremlerin kaydı. Memory: tarayıcıda ve testte bellekte; Cloudflare'de aynı arayüzü SQLite karşılar (bulut/kayit.js). Python sürümü: deprem/store.py */
 import { dist } from "./geo.js";
 
-const KEYS = ["id", "t0", "lat", "lon", "depth", "mag", "magtype", "grade", "status", "nsta", "npick", "updated", "twin"];         // twin: aynı yerde saniyeler arayla olan öbür depremin kimliği
+const KEYS = ["id", "t0", "lat", "lon", "depth", "dur", "mag", "magtype", "grade", "status", "nsta", "npick", "updated", "twin"];         // twin: aynı yerde saniyeler arayla olan öbür depremin kimliği
 /* Listenin kullandıkları; gerisi (hata payı, istasyonlar, şiddet, fay düzlemi) deprem açılınca istenir */
 export function brief(e) {
   const out = Object.fromEntries(KEYS.filter(k => k in e).map(k => [k, e[k]])), m = mechanism(e);

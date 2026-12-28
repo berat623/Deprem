@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Share, buffer } from "../../bulut/src/paylas.js";
-import { text } from "../../deprem/web/metin.js";
+import { text } from "../../bulut/src/metin.js";
 
-const VAN = { id: "20261224093221", t0: 1798104741, lat: 38.97, lon: 43.7, depth: 8.7, mag: 3.1, magtype: "ML", grade: "A", nsta: 26, place: "Muradiye (Van)", near: "Açıkyol" };
+const VAN = { id: "20261224093221", t0: 1798104741, lat: 38.97, lon: 43.7, depth: 8.7, dur: 4.2, mag: 3.1, magtype: "ML", grade: "A", nsta: 26, place: "Muradiye (Van)", near: "Açıkyol" };
 /* Kayıt gerçek depo gibi kopya tutar; saat ve Buffer elde */
 function kur(saved = new Map()) {
   if (!saved.has("acilis")) saved.set("acilis", true);
@@ -17,9 +17,18 @@ function kur(saved = new Map()) {
   return s;
 }
 
-test("gönderi: yer, büyüklük, Türkiye saati, derinlik ve etiketler; X'in 280 harfine sığar", () => {
-  assert.equal(text(VAN), "DEPREM\nAçıkyol–Muradiye (Van)\nBüyüklük: 3.1 ML\nTarih: 24.12.2026 12:32:21 (TSİ)\nDerinlik: 8.7 km\nİlk çözüm, güncellenebilir.\n#deprem #Van");
-  assert.equal(text({ ...VAN, place: "Ege Denizi", near: undefined, depth: 10, mag: 4 }), "DEPREM\nEge Denizi\nBüyüklük: 4.0 ML\nTarih: 24.12.2026 12:32:21 (TSİ)\nDerinlik: 10 km\nİlk çözüm, güncellenebilir.\n#deprem");
+test("gönderi: X algoritmasına uygun biçim, süre (sn) içerir, ilk çözüm uyarısı yok, 280 harfe sığar", () => {
+  const msg = text(VAN);
+  assert.match(msg, /^🟡 #DEPREM \| 3\.1 ML\n📍 Açıkyol–Muradiye \(Van\)/);
+  assert.match(msg, /📉 Derinlik: 8\.7 km\n⏱️ Süre: 4\.2 sn\n🕒 24\.12\.2026 12:32:21 \(TSİ\)/);
+  assert.match(msg, /#SonDakika #Van$/);
+  assert.ok(!/İlk çözüm|güncellenebilir|değişebilir/i.test(msg));
+  assert.ok(msg.length <= 280);
+  const big = text({ ...VAN, place: "Ege Denizi", near: undefined, depth: 10, dur: undefined, mag: 4.5 });
+  assert.match(big, /^🟠 #DEPREM \| 4\.5 ML\n📍 Ege Denizi/);
+  assert.match(big, /⏱️ Süre: ~\d+\.\d sn/);
+  assert.match(big, /#SonDakika$/);
+  assert.ok(text({ ...VAN, mag: 5.2 }).startsWith("🔴 #DEPREM | 5.2 ML"));
   assert.ok(text({ ...VAN, place: "Yukarı Karabağ yakınlarında uzun bir yer (Kuzey Makedonya)" }).length <= 280);
   assert.match(text({ ...VAN, place: "Gevgeli (Kuzey Makedonya)" }), /#KuzeyMakedonya$/);
 });
@@ -43,11 +52,11 @@ test("bir deprem bir kez paylaşılır: güncellenince, kimliği değişince ve 
   assert.equal(s.posts.length, 2);
 });
 
-test("küçük, ön büyüklükte, zayıf, az istasyonlu ya da eski deprem paylaşılmaz; koşul sonradan sağlanınca paylaşılır", async () => {
+test("3.0 altı, ön büyüklükte, zayıf, az istasyonlu ya da eski deprem paylaşılmaz; koşul sonradan sağlanınca paylaşılır", async () => {
   const s = kur();
-  for (const e of [{ mag: 1.94 }, { magtype: "MLp" }, { grade: "D" }, { nsta: 7 }]) await s.event(e);
+  for (const e of [{ mag: 2.94 }, { magtype: "MLp" }, { grade: "D" }, { nsta: 7 }]) await s.event(e);
   assert.equal(s.posts.length, 0);
-  await s.event({ mag: 1.95 });
+  await s.event({ mag: 2.95 });
   assert.equal(s.posts.length, 1);
   const late = kur(); late.now = VAN.t0 + 1300;
   await late.event();
@@ -56,15 +65,13 @@ test("küçük, ön büyüklükte, zayıf, az istasyonlu ya da eski deprem payla
 
 test("büyük bir artçı dizisinde sınır yükselir: küçükler payı bitirmez, büyükler hep paylaşılır; pay açılınca sınır iner", async () => {
   const s = kur(), at = (n, mag) => { s.now = VAN.t0 + n * 60 + 50; return s.event({ id: `a${n}`, t0: VAN.t0 + n * 60, mag }); };
-  for (let n = 0; n < 60; n++) await at(n, 2.1);
-  assert.equal(s.posts.length, 40);
-  for (let n = 60; n < 80; n++) await at(n, 3);
-  assert.equal(s.posts.length, 48);
-  await at(80, 4); assert.equal(s.posts.length, 49);
-  await at(1600, 2.1); assert.equal(s.posts.length, 50);                         // ertesi gün
-  const month = kur(new Map([["paylasilan", Array.from({ length: 800 }, (_, i) => ({ id: `b${i}`, t0: 0, lat: 0, lon: 0, at: VAN.t0 - 86400 * (2 + i / 40), gone: 0 }))]]));
-  await month.event({ mag: 2.9 }); assert.equal(month.posts.length, 0);
-  await month.event({ mag: 3 }); assert.equal(month.posts.length, 1);
+  for (let n = 0; n < 50; n++) await at(n, 3.1);
+  assert.equal(s.posts.length, 42);
+  await at(50, 4); assert.equal(s.posts.length, 43);
+  await at(1600, 3.1); assert.equal(s.posts.length, 44);                         // ertesi gün
+  const month = kur(new Map([["paylasilan", Array.from({ length: 850 }, (_, i) => ({ id: `b${i}`, t0: 0, lat: 0, lon: 0, at: VAN.t0 - 86400 * (2 + i / 40), gone: 0 }))]]));
+  await month.event({ mag: 3.9 }); assert.equal(month.posts.length, 0);
+  await month.event({ mag: 4 }); assert.equal(month.posts.length, 1);
 });
 
 test("geri çekilen deprem için üç dakika sonra düzeltme paylaşılır; deprem bu arada dönerse paylaşılmaz", async () => {
@@ -113,5 +120,5 @@ test("yeniden açılışta son paylaşım zamanı ve günlük/aylık sayaçlar k
   await s.event();
   const again = kur(saved); again.now = s.now + 30;
   await again.tick(1);
-  assert.deepEqual([again.share.state.today, again.share.state.month, again.share.state.min, again.share.state.last], [1, 1, 2, Math.round(s.now)]);
+  assert.deepEqual([again.share.state.today, again.share.state.month, again.share.state.min, again.share.state.last], [1, 1, 3, Math.round(s.now)]);
 });

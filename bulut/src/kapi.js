@@ -82,7 +82,6 @@ export function canonical(rawUrl) {
   const ev = pathname.match(EVENT_PATH);
   if (ev) {
     const [, id, part = ""] = ev;
-    if (part === "/rapor.pdf") return { origin, url: `${origin}/api/events/${id}/rapor.pdf`, ws: false, cacheable: true, stale: false };
     const p = new URLSearchParams();
     if (part === "/waves" && searchParams.has("c")) {
       const c = searchParams.get("c")?.trim();

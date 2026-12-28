@@ -2,12 +2,12 @@
 import { GRADE, S, h, kind, num, now, place, report, size, when } from "./app.js";
 import { P, SW, ball, depthCurve, fits, section } from "./charts.js";
 import { OsmMap, svg } from "./map.js";
-import { text } from "./metin.js";
 import { mechanism } from "./motor/store.js";
 
 const RAD = Math.PI / 180, ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"], DEC = new TextDecoder();
 const FELT = ["", "hissedilmez", "çok hafif", "hafif", "orta", "kuvvetli", "çok kuvvetli", "hasar yapabilir", "yıkıcı", "çok yıkıcı", "ağır yıkıcı"];
 const step = x => Math.max(1, Math.min(10, Math.round(x))), km = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos(a.lat * RAD)) * 111.2;
+const estDur = m => Math.max(1.5, Math.round(10 ** (0.42 * (m ?? 3) - 0.78) * 10) / 10);
 const span = s => s < 120 ? `${Math.round(s)} sn` : `${num(s / 60, s < 600 ? 1 : 0)} dk`;
 const settled = v => v.status === "kesin" || now() - v.t0 > 1800;                // motor yeniden açıldıysa son durum yazılmamış olabilir
 
@@ -52,6 +52,7 @@ function summary(v) {
   return facts([
     ["Büyüklük", h("b", {}, `${kind(v.magtype)} ${num(v.mag)}`), `${v.nmag > 1 ? ` ± ${num(v.magerr)}` : ""} (${v.nmag} istasyon)`, mw && `, ML ${num(v.ml.value)}`],
     ["Derinlik", h("b", {}, `${num(v.depth)} km`), v.fixed ? " (veri yetersiz, sabit alındı)" : ` ± ${num(v.zerr)}`],
+    ["Süre", h("b", {}, v.dur != null ? `${num(v.dur)} sn` : `~${num(estDur(v.mag))} sn`), v.dur != null ? "" : " (tahmini)"],
     ["Konum", `${num(v.lat, 4)} K, ${num(v.lon, 4)} D ± ${num(v.smaj)} km`],
     near.near && ["En yakın yerleşim", `${near.near}, ${num(near.km)} km ${near.dir}${near.dir.endsWith("i") ? "nde" : "nda"}`],
     ["Şiddet (tahmin)", h("b", {}, v.intensity.roman), `, ${FELT[step(v.intensity.max)]}`],
@@ -168,7 +169,7 @@ export function open(pane, id) {
     else { map.paint = overlay(v); map.repaint(look ? around(v, 60) : null); }
     pane.replaceChildren(back(), h("h2", { tabindex: -1 }, name), h("p", {}, `${date} ${time} Türkiye saati (UTC ${new Date(v.t0 * 1000).toISOString().slice(11, 19)})`), v.pdf ? h("p", {}, report(v, "Analiz raporu")) : "",
       h("div", { class: "two" }, map.box, summary(v)),
-      part("Paylaşım metni", h("p", { style: "white-space: pre-line; -webkit-user-select: all; user-select: all" }, text({ ...v, place: v.place.name, near: v.place.near }, settled(v)))), fault(v, w, fold, path, pane), shaking(v),
+      fault(v, w, fold, path, pane), shaking(v),
       fold("istasyon", `İstasyonlar (${v.nsta})`, () => stations(v)), fold("dalga", "Dalga kayıtları", plots), fold("gecmis", "Çözümün geçmişi", () => past(v)));
     if (!wavesAt) { soon.disconnect(); soon.observe(pane.querySelector("#dalga")); }
     if (held && !held.isConnected) (spot ? pane.querySelector(`#${spot} ${held.tagName === "BUTTON" ? "[aria-pressed=true]" : "summary"}`) : pane.querySelector("h2"))?.focus({ preventScroll: true });

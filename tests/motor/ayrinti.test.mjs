@@ -47,9 +47,15 @@ test("seyreltilen çizgi görüntüyü bozmaz: her pikselin en küçük ve en b�
   assert.ok(keep.length <= 2 * Math.ceil(d.length / 7.3), `${keep.length}`);
   assert.deepEqual(thin([5, 1, 9], i => 10 * i), [0, 1, 2]);                    // geniş ekranda bütün örnekler kalır
 });
-test("ayrıntıda paylaşım metni X botunun biçimiyle durur; kesinleşen çözümde ilk çözüm denmez", async () => {
+test("ayrıntıda paylaşım metni yoktur; derinliğin hemen altında süre (sn) gösterilir", async () => {
   const { pane } = await show(), words = n => (n.kids ?? []).flatMap(k => k?.kids ? words(k) : [String(k)]);
-  assert.deepEqual(words(pane).filter(t => t.startsWith("DEPREM")), ["DEPREM\nEmet (Kütahya)\nBüyüklük: 2.1 ML\nTarih: 15.11.2023 01:13:20 (TSİ)\nDerinlik: 7 km\n#deprem #Kütahya"]);
+  const all = words(pane);
+  assert.ok(!all.some(t => t.includes("Paylaşım metni")), "Paylaşım metni kaldırılmış olmalı");
+  const dts = pane.all("dt").map(d => words(d).join(""));
+  const di = dts.indexOf("Derinlik");
+  assert.ok(di >= 0 && dts[di + 1] === "Süre", `dt sırası: ${dts.join(", ")}`);
+  const dds = pane.all("dd").map(d => words(d).join(""));
+  assert.match(dds[di + 1], /sn/);
 });
 
 test("gelen dalgalar yalnız kendi bölümünü yeniler; adres çubuğu gizlenince (genişlik aynı) sayfa baştan çizilmez", async () => {

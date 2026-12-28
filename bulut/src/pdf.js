@@ -1,12 +1,22 @@
 /* Küçük PDF yazıcısı: gömülü yazı tipi, satır bölme, çizgi ve dolgu, saydamlık, resim, bağlantı. Başlangıç sayfanın sol üst köşesi, birim punto (1/72 inç), renkler "#rrggbb".
    Yazı tipleri rapor_veri.py'nin hazırladığı biçimdedir: { data, size, chars, ids, widths, box } */
-const n = v => String(Math.round(v * 100) / 100), n4 = v => String(Math.round(v * 1e4) / 1e4 || 0), hex = v => v.toString(16).toUpperCase().padStart(4, "0");
+const n = v => String(Math.round(v * 100) / 100), n1 = v => String(Math.round(v * 10) / 10), n4 = v => String(Math.round(v * 1e4) / 1e4 || 0), hex = v => v.toString(16).toUpperCase().padStart(4, "0");
 const rgb = c => [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) / .255) / 1000).join(" "), utf16 = s => Array.from({ length: s.length }, (_, i) => hex(s.charCodeAt(i))).join("");
 const deflate = async text => new Uint8Array(await new Response(new Response(text).body.pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
 export const unpack = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
-const FONT_CACHE = new WeakMap();
+const FONT_CACHE = new WeakMap(), CMAP_CACHE = new WeakMap();
 const fontBytes = f => { let b = FONT_CACHE.get(f); if (!b) FONT_CACHE.set(f, b = unpack(f.data)); return b; };
+const cmapBytes = f => {
+  let p = CMAP_CACHE.get(f.raw);
+  if (!p) {
+    const pairs = [...f.map].map(([c, g]) => `<${hex(g)}> <${utf16(c)}>`), groups = [];
+    while (pairs.length) { const g = pairs.splice(0, 100); groups.push(`${g.length} beginbfchar\n${g.join("\n")}\nendbfchar`); }
+    p = deflate(`/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Harfler def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${groups.join("\n")}\nendcmap\nend\nend`);
+    CMAP_CACHE.set(f.raw, p);
+  }
+  return p;
+};
 
 export class Pdf {
   constructor(fonts, { paper, ink, W = 595.28, H = 841.89 }) {
@@ -77,7 +87,7 @@ export class Pdf {
 
   /* ---------- çizim: d yolun komutları ---------- */
   rect(x, y, w, h) { return `${n(x)} ${n(y)} ${n(w)} ${n(h)} re`; }
-  poly(points, close = true) { return points.map(([x, y], i) => `${n(x)} ${n(y)} ${i ? "l" : "m"}`).join("\n") + (close ? "\nh" : ""); }
+  poly(points, close = true) { return points.map(([x, y], i) => `${n1(x)} ${n1(y)} ${i ? "l" : "m"}`).join("\n") + (close ? "\nh" : ""); }
   circle(x, y, r) { const k = .5523 * r; return `${n(x + r)} ${n(y)} m\n` + [[r, k, k, r, 0, r], [-k, r, -r, k, -r, 0], [-r, -k, -k, -r, 0, -r], [k, -r, r, -k, r, 0]].map(c => `${c.map((v, i) => n(v + (i % 2 ? y : x))).join(" ")} c`).join("\n") + "\nh"; }
   alpha(a) { const v = Math.round(a * 100); this.alphas.add(v); return `/A${v} gs`; }
   draw(d, { fill, stroke, width = .6, dash, alpha = 1, even = false } = {}) {
@@ -95,13 +105,8 @@ export class Pdf {
   async save({ title = "", author = "", date = 0 } = {}) {
     const objs = [], add = (dict, data) => objs.push({ dict, data }), ref = id => `${id} 0 R`;
     const fontEntries = Object.entries(this.fonts);
-    const cmapTexts = fontEntries.map(([, f]) => {
-      const pairs = [...f.map].map(([c, g]) => `<${hex(g)}> <${utf16(c)}>`), groups = [];
-      while (pairs.length) { const g = pairs.splice(0, 100); groups.push(`${g.length} beginbfchar\n${g.join("\n")}\nendbfchar`); }
-      return `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Harfler def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${groups.join("\n")}\nendcmap\nend\nend`;
-    });
     const [packedCmaps, packedPages] = await Promise.all([
-      Promise.all(cmapTexts.map(deflate)),
+      Promise.all(fontEntries.map(([, f]) => cmapBytes(f))),
       Promise.all(this.pages.map(p => deflate(p.ops.join("\n")))),
     ]);
     const fonts = [];

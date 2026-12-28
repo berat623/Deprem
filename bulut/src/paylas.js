@@ -1,14 +1,14 @@
 /* Çözülen depremi X'te paylaşır. X'in kendi arayüzü ücretli olduğundan gönderi Buffer'ın ücretsiz hesabından gider (kurulum: README.md).
    Buffer yayımlanan gönderiyi silemez: bu yüzden büyüklüğün oturması beklenir, geri çekilen deprem için düzeltme paylaşılır */
-import { date, spot, text } from "../../deprem/web/metin.js";
+import { date, spot, text } from "./metin.js";
 import { dist } from "../../deprem/web/motor/geo.js";
 
 /* [son 24 saatteki, son 30 gündeki gönderi sayısı, paylaşılacak en küçük büyüklük]. X tiksiz hesapta günde 50 gönderiye, Buffer ücretsiz planda 30 günde 1.000 isteğe izin verir:
    büyük bir artçı dizisinde küçükler payı bitirmesin diye sınır yükselir */
-const STEPS = [[40, 800, 2], [48, 950, 3], [Infinity, Infinity, 4]];
+const STEPS = [[42, 850, 3], [Infinity, Infinity, 4]];
 const FRESH = 1200, DOUBT = 180;                                                // s: bundan eski deprem paylaşılmaz; geri çekilen deprem bu sürede dönmezse düzeltme yapılır
 const LIST = "paylasilan", OPEN = "acilis", CHAN = "kanal";
-const HELLO = "SİSMAR otomatik deprem paylaşımı açıldı.\nTürkiye ve yakın çevresinde M 2.0 ve üzeri depremler, çözüldüğü anda burada.\n#deprem";      // ilk bağlantıda bir kez: kurulumun çalıştığı görülsün
+const HELLO = "SİSMAR otomatik deprem paylaşımı açıldı.\nTürkiye ve yakın çevresinde M 3.0 ve üzeri depremler, çözüldüğü anda burada.\n#deprem";      // ilk bağlantıda bir kez: kurulumun çalıştığı görülsün
 
 const worth = (e, min) => Math.round(e.mag * 10) >= 10 * min && e.magtype !== "MLp" && e.grade !== "D" && e.nsta >= 8;      // MLp: ilk saniyelerin ön büyüklüğü, çoğu kez yüksek çıkar
 const correction = p => `DÜZELTME\n${date(p.t0, 16)} için paylaştığımız ${p.place} depremi sonraki verilerle doğrulanmadı, çözüm geri çekildi.`;

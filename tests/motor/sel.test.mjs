@@ -154,6 +154,7 @@ test("API kenar koruması: önbellek delme engellenir, geçersiz yol/parametre v
   assert.equal(canonical("https://m.dev/api/events?before=100.123&hours=999999").url, "https://m.dev/api/events?before=100.12");
   assert.equal(canonical("https://m.dev/api/events/e1?slim=1&v=12.5&foo=bar").url, "https://m.dev/api/events/e1?slim=1&v=12.5");
   assert.equal(canonical("https://m.dev/api/events/e1/waves?c=0&v=12.5&foo=bar").url, "https://m.dev/api/events/e1/waves?c=0&v=12.5");
+  assert.equal(canonical("https://m.dev/api/events/e1/rapor.pdf?v=12.5&foo=bar").url, "https://m.dev/api/events/e1/rapor.pdf?v=12.5");
   assert.equal(canonical("https://m.dev/api/events/e1/waves?c=9").error?.status, 400);
   assert.equal(preflight().status, 204);
   assert.equal(preflight().headers.get("Access-Control-Allow-Methods"), "GET, HEAD, OPTIONS");

@@ -486,11 +486,23 @@ export class Engine {
     return fresh;
   }
 
-  /* En büyük yatay ivme (cm/s²) ve hız (cm/s), aletsel şiddet */
+  /* En büyük yatay ivme (cm/s²), hız (cm/s), aletsel şiddet ve anlamlı sarsıntı süresi (D5-95, sn) */
   motion(rec, x, kind, ip, a, b) {
     const y = x.map(c => magnitude.highpass(c, 0.1)), slope = c => c.map((v, i) => i ? (v - c[i - 1]) * 100 : 0), area = c => { let s = 0; return c.map(v => (s += v) * 0.01); };
-    const [v, acc] = kind === "vel" ? [y, y.map(slope)] : [y.map(area), y], top = c => Math.max(absmax(c[1], Math.max(ip, a - 300), b), absmax(c[2], Math.max(ip, a - 300), b)) * 100;
+    const [v, acc] = kind === "vel" ? [y, y.map(slope)] : [y.map(area), y], s0 = Math.max(ip, a - 300), top = c => Math.max(absmax(c[1], s0, b), absmax(c[2], s0, b)) * 100;
     rec.pga = top(acc); rec.pgv = top(v); rec.mmi = intensity.fromMotion(rec.pga, rec.pgv);
+    let tot = 0;
+    const n1 = acc[1], e1 = acc[2], hi = Math.min(b, n1.length, e1.length);
+    for (let i = s0; i < hi; i++) tot += n1[i] * n1[i] + e1[i] * e1[i];
+    if (tot > 0) {
+      let cur = 0, i5 = -1, i95 = hi - 1;
+      for (let i = s0; i < hi; i++) {
+        cur += n1[i] * n1[i] + e1[i] * e1[i];
+        if (i5 < 0 && cur >= 0.05 * tot) i5 = i;
+        if (cur >= 0.95 * tot) { i95 = i; break; }
+      }
+      if (i5 >= 0 && i95 > i5) rec.dur = Math.max(0.5, Math.min(180, (i95 - i5) / 100));
+    }
   }
 
   /* rows: [azimut, çıkış açısı, yön, yanlış okunma olasılığı, uzaklık]. Uzak istasyonların Pn ışınları benzer açıyla çıkar, dalga biçimi yoksa fay düzlemini bağlamaz.
@@ -683,6 +695,8 @@ export class Engine {
     const out = { id: ev.id, t0: round(s.t0, 2), lat: round(s.lat, 4), lon: round(s.lon, 4), depth: round(s.depth, 1), fixed: s.fixed, zerr: round(s.zerr, 1), smaj: round(s.smaj, 1), smin: round(s.smin, 1), saz: round(s.saz), gap: round(s.gap), dmin: round(s.dmin, 1), rms: round(s.rms, 2),
       nsta: keysOf(ev.members).size, npick: ev.members.length, mag: round(mag, 1), magtype: kind, magerr: round(err, 2), nmag, grade: this.grade(ev), status: status ?? (ev.early ? "ilk" : "otomatik"), born: round(ev.born, 1), updated: round(this.clock(), 1),
       rev: REV, first: ev.first, history: ev.history, stations: [...rows.values()].sort((a, b) => a.d - b.d), place: this.places.describe(s.lat, s.lon) };
+    const durs = [...ev.sta.values()].filter(m => !m.stray && m.dur > 0).sort((a, b) => a.d - b.d).slice(0, 8).map(m => m.dur);
+    if (durs.length) out.dur = round(quantile(durs, 0.5), 1);
     if (ev.ml) out.ml = { value: round(ev.ml[0], 2), err: round(ev.ml[1], 2), n: ev.ml[2] };
     out.intensity = this.shaking(s, mag);
     out.mech = [ev.mt && this.mtView(ev.mt), ev.fm && this.fmView(ev.fm)].filter(m => m);

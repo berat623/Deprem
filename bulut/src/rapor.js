@@ -156,12 +156,28 @@ function faults(list, lat, lon, reach) {
   return out.sort((x, y) => x.km - y.km);
 }
 const yieldTurn = () => new Promise(r => setTimeout(r, 0));
+const LOGO_CACHE = new WeakMap();
+const logoBytes = data => { let b = LOGO_CACHE.get(data); if (!b) LOGO_CACHE.set(data, b = unpack(data.logo)); return b; };
+/* Yoğun 20 Hz dalga çizgisini 0,6 pt piksel sütunlarında en küçük/en büyük zarfa indirger: görsel kayıp olmadan PDF vektör yükünü ~10 kat azaltır */
+function thinPts(pts, step = 0.6) {
+  if (pts.length <= 900) return pts;
+  const out = [];
+  let bucket = Math.floor(pts[0][0] / step), lo = pts[0], hi = pts[0], loI = 0, hiI = 0;
+  const flush = () => { if (lo === hi) out.push(lo); else if (loI < hiI) out.push(lo, hi); else out.push(hi, lo); };
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i], b = Math.floor(p[0] / step);
+    if (b !== bucket) { flush(); bucket = b; lo = hi = p; loI = hiI = i; }
+    else { if (p[1] < lo[1]) { lo = p; loI = i; } if (p[1] > hi[1]) { hi = p; hiI = i; } }
+  }
+  flush();
+  return out;
+}
 
 /* e: depremin bütün kaydı; near: 50 km içindeki öteki depremler (since'ten bu yana, sistemin kendi kataloğu); waves: dalga kayıtları. → PDF baytları */
 export async function report(e, { data, places: P, near = [], since, now, waves = null }) {
   const doc = new Pdf(data.fonts, { paper: TONE.paper, ink: TONE.ink }), flow = new Flow(doc), m = mechanism(e), [spot] = where(e), size = `${kind(e.magtype)} ${fix(e.mag)}`, mw = e.magtype === "Mw" ? e.mag : m.kind === "mt" ? m.mw : null, ml = e.magtype === "Mw" ? e.ml?.value : e.mag;
   const from = p => dist(e.lat, e.lon, p.lat, p.lon), country = i => P.areas[P.area[i]][2], stations = e.stations.filter(s => s.p || s.s).sort((a, b) => a.d - b.d), deep = !e.fixed && e.depth >= 60;
-  doc.logo = doc.form("/Type /XObject /Subtype /Form /BBox [0 0 2000 2000] /Filter /FlateDecode", unpack(data.logo));
+  doc.logo = doc.form("/Type /XObject /Subtype /Form /BBox [0 0 2000 2000] /Filter /FlateDecode", logoBytes(data));
   /* Merkez üssünü ortalayan harita; paint haritaya çizer, sonra yerleşim adları boş kalan yerlere yazılır */
   const chart = (km, range, caption, paint, { names = 34, ...base } = {}) => flow.figure(range, caption, (y, h) => {
     const c = new Chart(doc, data, { x: 92, y: y + 4, w: 438, h: h - 18, lat: e.lat, lon: e.lon, km });
@@ -222,7 +238,7 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
     traces.forEach((r, i) => {
       const b = y + row * (i + .5), pts = [], top = Math.max(1, ...r.x[0].map(Math.abs));
       r.x[0].forEach((v, k) => { const t = r.t + k / r.sps - e.t0; if (t >= -2 && t <= end) pts.push([X(t), b - v / top * row * .44]); });
-      doc.draw(doc.poly(pts, false), { stroke: TONE.ink, width: .45 });
+      doc.draw(doc.poly(thinPts(pts), false), { stroke: TONE.ink, width: .45 });
       for (const [t, c] of [[r.p, TONE.blue], [r.s, TONE.red]]) if (t && t - e.t0 <= end) doc.draw(doc.poly([[X(t - e.t0), b - row * .42], [X(t - e.t0), b + row * .42]], false), { stroke: c, width: 1.2 });
       doc.text(r.key, LEFT, b - 1, { size: 8.5, font: "b" }); doc.text(`${Math.round(r.d)} km`, LEFT, b + 9, { size: 8, color: TONE.dim });
     });

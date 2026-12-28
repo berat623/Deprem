@@ -25,7 +25,7 @@ import { FORMAT, filename, report, unzip } from "./rapor.js";
 const BEAT = 20000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı (20 s: 30 s işlemci sınırının altında, günlük istek yarısı)
 const SITE = "https://berat623.github.io/Deprem/";
 const HEADERS = { ...SEC_HEADERS, "Cache-Control": "no-cache" };
-const MAX_WS_PER_IP = 25, SNAP_TTL = 10000;                                     // tek IP'den en çok açık WebSocket; sıcak liste yanıtının nesne içi önbellek süresi (ms)
+const MAX_WS_PER_IP = 25, SNAP_TTL = 10000, PACK_TTL = 60000, PACK_MAX = 24;   // tek IP'den en çok açık WebSocket; sıcak liste / sıkışık ayrıntı-dalga önbellek süresi ve üst sınırı
 /* s; yanıtın veri merkezinde ve tarayıcıda saklanma süresi (kapi.js). v: sayfanın bildiği sürüm numarası, çözüm değişince o da değişir */
 function keep(path, q) {
   let maxAge = 30;
@@ -101,11 +101,20 @@ export class Motor extends DurableObject {
   /* Açılan sayfaya giden ilk ileti. HTTP /api/hello ile aynı önbelleği paylaşır; yeni bir çözüm gelince eskir */
   greet() { return this.snap("hello", () => { const body = this.service.hello(); return { text: JSON.stringify(body), etag: helloTag(body) }; }).text; }
   /* Sıcak uç noktaların seri hâlini kısa süre nesne belleğinde tutar: onlarca veri merkezinin önbelleği aynı anda dolunca JSON yeniden üretilmez */
-  snap(key, build) {
+  snap(key, build, ttl = SNAP_TTL) {
     const now = Date.now(), cur = this.snaps?.get(key);
-    if (cur && now - cur.at < SNAP_TTL) return cur;
+    if (cur && now - cur.at < ttl) return cur;
     const made = { at: now, ...build() };
     (this.snaps ??= new Map()).set(key, made);
+    if (this.snaps.size > PACK_MAX) this.snaps.delete(this.snaps.keys().next().value);
+    return made;
+  }
+  async snapAsync(key, build, ttl = PACK_TTL) {
+    const now = Date.now(), cur = this.snaps?.get(key);
+    if (cur && now - cur.at < ttl) return cur;
+    const made = { at: now, ...(await build()) };
+    (this.snaps ??= new Map()).set(key, made);
+    if (this.snaps.size > PACK_MAX) this.snaps.delete(this.snaps.keys().next().value);
     return made;
   }
   tell(message) {
@@ -166,16 +175,23 @@ export class Motor extends DurableObject {
         if (searchParams.has("c") && path.endsWith("/waves")) {
           const c = Number(searchParams.get("c"));
           if (c === 0 || c === 1 || c === 2) {
-            const raw = JSON.parse(await inflate(r.body));
-            const packed = await gzipBytes(packWaves(raw, c));
-            return new Response(packed, { headers: { ...headers, "Content-Type": "application/octet-stream", "X-Packed": "gzip", ETag: `W/"w-${path.split("/")[2]}-${c}-${packed.byteLength}"` } });
+            const evId = path.split("/")[2], ck = `w:${evId}:${c}:${r.body.byteLength}`;
+            const { packed, etag } = await this.snapAsync(ck, async () => {
+              const raw = JSON.parse(await inflate(r.body)), p = await gzipBytes(packWaves(raw, c));
+              return { packed: p, etag: `W/"w-${evId}-${c}-${p.byteLength}"` };
+            });
+            return new Response(packed, { headers: { ...headers, "Content-Type": "application/octet-stream", "X-Packed": "gzip", ETag: etag } });
           }
         }
         return new Response(r.body, { headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip" } });
       }
       if (r.status === 200 && searchParams.get("slim") === "1" && /^api\/events\/[\w.-]+$/.test(path)) {
-        const slim = packDetail(r.body);
-        return Response.json(slim, { status: 200, headers: { ...headers, ETag: `W/"d-${slim.id}-${Math.round((slim.updated ?? 0) * 10)}-${slim.pdf ?? 0}"` } });
+        const dk = `d:${r.body.id}:${Math.round((r.body.updated ?? 0) * 10)}:${r.body.pdf ?? 0}`;
+        const { packed, etag } = await this.snapAsync(dk, async () => {
+          const slim = packDetail(r.body), p = await gzipBytes(new TextEncoder().encode(JSON.stringify(slim)));
+          return { packed: p, etag: `W/"d-${slim.id}-${Math.round((slim.updated ?? 0) * 10)}-${slim.pdf ?? 0}"` };
+        });
+        return new Response(packed, { status: 200, headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip", ETag: etag } });
       }
       if (r.status === 200 && path === "api/events" && Array.isArray(r.body)) return Response.json(r.body, { status: 200, headers: { ...headers, ETag: eventsTag(r.body) } });
       return Response.json(r.body, { status: r.status, headers });
