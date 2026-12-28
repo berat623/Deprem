@@ -22,6 +22,7 @@ describe("Elazığ M4,7 canlı akış gibi", () => {
     assert.ok(km(last, LAT, LON) < 5, `${km(last, LAT, LON)} km`); near(last.t0, T0, 3);
     near(last.mag, 4.5, 0.25, "Mw"); assert.equal(last.magtype, "Mw"); near(last.ml.value, 4.5, 0.35, "ML"); assert.ok(last.ml.n >= 8);
     assert.ok(last.nsta >= 10 && last.rms < 1, `${last.nsta} ist, rms ${last.rms}`);
+    assert.ok(last.dur >= 5 && last.dur <= 12, `ölçülen süre ${last.dur} sn (M 4.7 için 5–12 sn beklenir)`);
   });
   test("modelin okuduğu ilk hareketler, dalga biçiminden çözülen fay düzlemiyle uyuşur; ters çevrilen kayıtta yön de tersine döner", () => {
     const [ev] = s.eng.events, m = ev.mt.m, top = Math.max(...m.flat().map(Math.abs)), rows = [];

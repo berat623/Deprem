@@ -26,7 +26,7 @@ test("gönderi: X algoritmasına uygun biçim, süre (sn) içerir, ilk çözüm 
   assert.ok(msg.length <= 280);
   const big = text({ ...VAN, place: "Ege Denizi", near: undefined, depth: 10, dur: undefined, mag: 4.5 });
   assert.match(big, /^🟠 #DEPREM \| 4\.5 ML\n📍 Ege Denizi/);
-  assert.match(big, /⏱️ Süre: ~\d+\.\d sn/);
+  assert.ok(!/Süre:|~/.test(big), "ölçülmeyen süre tahminle yazılmamalı");
   assert.match(big, /#SonDakika$/);
   assert.ok(text({ ...VAN, mag: 5.2 }).startsWith("🔴 #DEPREM | 5.2 ML"));
   assert.ok(text({ ...VAN, place: "Yukarı Karabağ yakınlarında uzun bir yer (Kuzey Makedonya)" }).length <= 280);

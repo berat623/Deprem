@@ -32,7 +32,7 @@ const KEEP = { live: 720, archive: 1260 };                                      
 const QUIET = { live: 600, flat: 300, strong: 120, archive: 400 }, BUDGET = 20e6;                                // s; canlı düşey, canlı yatay, hız ölçeri olan istasyonun ivmeölçeri, arşiv; bayt (128 MB Cloudflare sınırı için güvenli pay)
 
 export const makeEvent = (sol, members, q, born) => ({
-  id: "", sol, members, q, born, sta: new Map(), ml: null, early: true, fm: null, rows: "", wave: null, mt: null, mtAt: 0, mtN: 0, asked: new Set(), history: [], first: null, echo: null,
+  id: "", sol, members, q, born, sta: new Map(), ml: null, dur: null, early: true, fm: null, rows: "", wave: null, mt: null, mtAt: 0, mtN: 0, asked: new Set(), history: [], first: null, echo: null,
   weak: null, dirty: true, checked: 0, thought: 0, stirred: false, shown: null, floor: 0, drawn: 0, plots: new Map() });
 /* [değer, tür, belirsizlik, istasyon sayısı] */
 export function magOf(ev) {
@@ -481,28 +481,41 @@ export class Engine {
       fresh ||= rec.final || !!rec.lost;
     }
     const { ml, early } = magnitude.overall([...ev.sta.values()]);
-    if (ml) Object.assign(ev, { ml, early });
+    if (ml) { Object.assign(ev, { ml, early }); this.measureDuration(ev); }
     if (first && ev.ml && magnitude.corner(ev.ml[0]) !== hp) return this.measure(ev) || fresh;                                   // büyüklük bilinmeden seçilen süzgeç yanlış çıktı: yayından önce doğrusuyla ölç
     return fresh;
   }
 
-  /* En büyük yatay ivme (cm/s²), hız (cm/s), aletsel şiddet ve anlamlı sarsıntı süresi (D5-95, sn) */
+  /* En büyük yatay ivme (cm/s²), hız (cm/s) ve aletsel şiddet */
   motion(rec, x, kind, ip, a, b) {
     const y = x.map(c => magnitude.highpass(c, 0.1)), slope = c => c.map((v, i) => i ? (v - c[i - 1]) * 100 : 0), area = c => { let s = 0; return c.map(v => (s += v) * 0.01); };
     const [v, acc] = kind === "vel" ? [y, y.map(slope)] : [y.map(area), y], s0 = Math.max(ip, a - 300), top = c => Math.max(absmax(c[1], s0, b), absmax(c[2], s0, b)) * 100;
     rec.pga = top(acc); rec.pgv = top(v); rec.mmi = intensity.fromMotion(rec.pga, rec.pgv);
-    let tot = 0;
-    const n1 = acc[1], e1 = acc[2], hi = Math.min(b, n1.length, e1.length);
-    for (let i = s0; i < hi; i++) tot += n1[i] * n1[i] + e1[i] * e1[i];
-    if (tot > 0) {
-      let cur = 0, i5 = -1, i95 = hi - 1;
-      for (let i = s0; i < hi; i++) {
-        cur += n1[i] * n1[i] + e1[i] * e1[i];
-        if (i5 < 0 && cur >= 0.05 * tot) i5 = i;
-        if (cur >= 0.95 * tot) { i95 = i; break; }
-      }
-      if (i5 >= 0 && i95 > i5) rec.dur = Math.max(0.5, Math.min(180, (i95 - i5) / 100));
+  }
+
+  /* Kesilmemiş S penceresinden gerçek sarsıntı süresi (Arias D5-95, yol düzeltmeli). Yalnız kesilmemiş, temiz istasyonlardan ölçülür */
+  measureDuration(ev) {
+    const s = ev.sol, mag = magOf(ev)[0];
+    if (mag === null) return;
+    const picked = new Map(ev.members.map(p => [`${p.key}|${p.ph}`, p.t])), rivals = this.rivals(ev, 60, 240), rows = [];
+    const cand = [...ev.sta.entries()].filter(([, m]) => !m.stray && !m.low && m.stage === "S" && m.ml !== null).sort((a, b) => a[1].d - b[1].d);
+    for (const [key, m] of cand) {
+      if (rows.length >= 10) break;
+      const idx = this.assoc.idx.get(key), kind = this.kind[key], ends = this.waves.ends(key, kind);
+      const flat = ends.slice(1).filter(e => e > s.t0 - 15), end = flat.length === 2 ? Math.min(...flat) : ends[0];
+      if (!end) continue;
+      const tp = picked.get(`${key}|0`) ?? s.t0 + lookup(this.tab, m.d, s.depth, P), ts = picked.get(`${key}|1`) ?? s.t0 + lookup(this.tab, m.d, s.depth, SG);
+      const tailEnd = ts + magnitude.durationTail(mag, m.d);
+      const cut = idx == null ? tailEnd : Math.min(tailEnd, ...rivals.map(e => this.arrival(e, idx, P) - 1).filter(t => t > ts + 4));
+      const a = tp - 12, b = Math.min(end, cut);
+      if (b < ts + 4) continue;
+      const [x, ok] = this.waves.window(key, a, b, kind, 20);
+      if (!ok[0] && !(ok[1] && ok[2])) continue;
+      const got = magnitude.stationDuration([ok[0] ? x[0] : null, ok[1] ? x[1] : null, ok[2] ? x[2] : null], 20, kind, a, tp, ts, m.d, s.depth, mag, { complete: end >= cut - 0.5 });
+      if (got) rows.push(got);
     }
+    const dur = magnitude.combineDurations(rows);
+    if (dur != null) ev.dur = dur;
   }
 
   /* rows: [azimut, çıkış açısı, yön, yanlış okunma olasılığı, uzaklık]. Uzak istasyonların Pn ışınları benzer açıyla çıkar, dalga biçimi yoksa fay düzlemini bağlamaz.
@@ -665,8 +678,8 @@ export class Engine {
     if (mag === null || !(a <= s.lat && s.lat <= b && c <= s.lon && s.lon <= d) || !ev.shown && !this.felt(ev)) return;
     this.name(ev);
     if (ev.members.length < ev.floor) return;
-    if (now - ev.drawn > (now - ev.born < 180 ? 12 : 90)) { ev.drawn = now; const data = this.snapshot(ev); if (data) { this.pair(ev, data); this.notify("waves", { id: ev.id, data }); } }
-    const shown = JSON.stringify([round(s.lat, 2), round(s.lon, 2), round(s.depth), round(mag, 1), kind, ev.members.length, [...ev.sta.values()].reduce((n, r) => n + (r.ml !== null) + ("pga" in r), 0), [ev.mt, ev.fm].map(m => m && m.quality < "D" && [m.quality, ...ints(m.plane1)]), ev.twin && [round(ev.twin.lag, 1), round(Math.log10(ev.twin.share), 1), ev.twin.late]]);
+    if (now - ev.drawn > (now - ev.born < 180 ? 12 : 90)) { ev.drawn = now; this.measureDuration(ev); const data = this.snapshot(ev); if (data) { this.pair(ev, data); this.notify("waves", { id: ev.id, data }); } }
+    const shown = JSON.stringify([round(s.lat, 2), round(s.lon, 2), round(s.depth), round(mag, 1), kind, ev.dur ?? null, ev.members.length, [...ev.sta.values()].reduce((n, r) => n + (r.ml !== null) + ("pga" in r), 0), [ev.mt, ev.fm].map(m => m && m.quality < "D" && [m.quality, ...ints(m.plane1)]), ev.twin && [round(ev.twin.lag, 1), round(Math.log10(ev.twin.share), 1), ev.twin.late]]);
     if (shown === ev.shown) return;
     ev.shown = shown;
     if (!ev.first) {
@@ -695,8 +708,7 @@ export class Engine {
     const out = { id: ev.id, t0: round(s.t0, 2), lat: round(s.lat, 4), lon: round(s.lon, 4), depth: round(s.depth, 1), fixed: s.fixed, zerr: round(s.zerr, 1), smaj: round(s.smaj, 1), smin: round(s.smin, 1), saz: round(s.saz), gap: round(s.gap), dmin: round(s.dmin, 1), rms: round(s.rms, 2),
       nsta: keysOf(ev.members).size, npick: ev.members.length, mag: round(mag, 1), magtype: kind, magerr: round(err, 2), nmag, grade: this.grade(ev), status: status ?? (ev.early ? "ilk" : "otomatik"), born: round(ev.born, 1), updated: round(this.clock(), 1),
       rev: REV, first: ev.first, history: ev.history, stations: [...rows.values()].sort((a, b) => a.d - b.d), place: this.places.describe(s.lat, s.lon) };
-    const durs = [...ev.sta.values()].filter(m => !m.stray && m.dur > 0).sort((a, b) => a.d - b.d).slice(0, 8).map(m => m.dur);
-    if (durs.length) out.dur = round(quantile(durs, 0.5), 1);
+    if (ev.dur != null) out.dur = round(ev.dur, 1);
     if (ev.ml) out.ml = { value: round(ev.ml[0], 2), err: round(ev.ml[1], 2), n: ev.ml[2] };
     out.intensity = this.shaking(s, mag);
     out.mech = [ev.mt && this.mtView(ev.mt), ev.fm && this.fmView(ev.fm)].filter(m => m);
@@ -715,6 +727,7 @@ export class Engine {
     ev.ml = [guess ? last : ml.value, ml.err, ml.n];
     ev.fm = this.focal(rows.filter(r => r.p && r.pol).map(r => { const i = this.assoc.idx.get(r.key), d = this.assoc.gap(sol, i); return [azimuth(sol.lat, sol.lon, r.lat, r.lon), takeoff(this.tab, d, sol.depth, P), Math.sign(r.pol), Math.abs(r.pol) < 1 ? 1 - Math.abs(r.pol) : 0.2, d]; }), sol.depth);            // eski okumaların güveni saklanmamış
     const out = this.view(ev, e.status);
+    if (e.dur != null) out.dur = e.dur;
     out.mech.unshift(...tensors);
     if (!guess) for (const k of ["mag", "magtype", "magerr", "nmag", "ml"]) out[k] = e[k];
     return { ...out, intensity: this.shaking(sol, out.mag) };
@@ -722,10 +735,10 @@ export class Engine {
 
   /* Çizim için en yakın istasyonların 20 Hz kayıtları (bileşenler kendi en büyük genliğine göre −999…999). Tamamlanan kayıt yeniden okunmaz; değişen yoksa null */
   snapshot(ev, most = 24) {
-    const s = ev.sol, picked = new Map(ev.members.map(p => [`${p.key}|${p.ph}`, round(p.t, 2)])), [dists, order] = this.around(s), out = [], sos = butter(2, (magOf(ev)[0] ?? 0) < 4.5 ? 0.7 : 0.1, 20);
+    const s = ev.sol, m = magOf(ev)[0] ?? 0, tail = Math.min(180, Math.max(35, Math.round(25 + 12 * 10 ** (0.45 * Math.max(0, m - 4.2))))), picked = new Map(ev.members.map(p => [`${p.key}|${p.ph}`, round(p.t, 2)])), [dists, order] = this.around(s), out = [], sos = butter(2, m < 4.5 ? 0.7 : 0.1, 20);
     let changed = false;
     for (const i of order) {
-      const d = dists[i], key = this.assoc.keys[i], kind = this.kind[key], a = s.t0 - 5, b = Math.min(this.waves.ends(key, kind)[0] ?? 0, s.t0 + d / 3 + 35), old = ev.plots.get(key);
+      const d = dists[i], key = this.assoc.keys[i], kind = this.kind[key], a = s.t0 - 5, b = Math.min(this.waves.ends(key, kind)[0] ?? 0, s.t0 + d / 3 + tail), old = ev.plots.get(key);
       if (out.length >= most || d > 600) break;
       const have = this.waves.ends(key, kind).filter(e => e >= b - 1).length, id = [Math.round(a), Math.round(b), have].join();
       if (b - a >= 15 + d / 8 && old?.id !== id) {

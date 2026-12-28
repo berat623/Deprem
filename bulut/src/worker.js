@@ -10,6 +10,7 @@ import polar from "../../deprem/data/polar.bin";
 import rapor from "../../deprem/data/rapor.bin";
 import stations from "../../deprem/data/stations.json.gz";
 import stead from "../../deprem/data/stead.onnx";
+import { wavesDuration } from "../../deprem/web/motor/magnitude.js";
 import { Picker } from "../../deprem/web/motor/picker.js";
 import { Places } from "../../deprem/web/motor/places.js";
 import { socket } from "../../deprem/web/motor/seedlink.js";
@@ -93,6 +94,7 @@ export class Motor extends DurableObject {
         store: this.store, open, web, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
       this.service.engine.work = 2;                                             // tek adımda 2 pencere: yoğunlukta HTTP/WS ve SeedLink gecikmesin
       this.snaps = new Map();
+      this.durs = new Map();
       this.service.start();
     });
   }
@@ -116,6 +118,20 @@ export class Motor extends DurableObject {
     (this.snaps ??= new Map()).set(key, made);
     if (this.snaps.size > PACK_MAX) this.snaps.delete(this.snaps.keys().next().value);
     return made;
+  }
+  /* Eskiden kaydedilmiş depremlerde `dur` yoksa saklı 20 Hz dalgalardan bir kez gerçek sarsıntı süresini ölçer */
+  async withDur(ev) {
+    if (!ev || ev.dur != null) return ev;
+    const key = `${ev.id}:${Math.round((ev.updated ?? 0) * 10)}`;
+    if (this.durs?.has(key)) { const d = this.durs.get(key); return d != null ? { ...ev, dur: d } : ev; }
+    const wb = this.store.waves(ev.id);
+    let d = null;
+    if (wb) { try { d = wavesDuration(JSON.parse(await inflate(wb)), ev); } catch {} }
+    if (d != null || Date.now() / 1000 - ev.t0 > 1800) {
+      (this.durs ??= new Map()).set(key, d);
+      if (this.durs.size > 500) this.durs.delete(this.durs.keys().next().value);
+    }
+    return d != null ? { ...ev, dur: d } : ev;
   }
   tell(message) {
     if (message.type !== "status") this.snaps?.clear();
@@ -185,13 +201,16 @@ export class Motor extends DurableObject {
         }
         return new Response(r.body, { headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip" } });
       }
-      if (r.status === 200 && searchParams.get("slim") === "1" && /^api\/events\/[\w.-]+$/.test(path)) {
-        const dk = `d:${r.body.id}:${Math.round((r.body.updated ?? 0) * 10)}:${r.body.pdf ?? 0}`;
-        const { packed, etag } = await this.snapAsync(dk, async () => {
-          const slim = packDetail(r.body), p = await gzipBytes(new TextEncoder().encode(JSON.stringify(slim)));
-          return { packed: p, etag: `W/"d-${slim.id}-${Math.round((slim.updated ?? 0) * 10)}-${slim.pdf ?? 0}"` };
-        });
-        return new Response(packed, { status: 200, headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip", ETag: etag } });
+      if (r.status === 200 && /^api\/events\/[\w.-]+$/.test(path)) {
+        if (searchParams.get("slim") === "1") {
+          const dk = `d2:${r.body.id}:${Math.round((r.body.updated ?? 0) * 10)}:${r.body.pdf ?? 0}`;
+          const { packed, etag } = await this.snapAsync(dk, async () => {
+            const ev = await this.withDur(r.body), slim = packDetail(ev), p = await gzipBytes(new TextEncoder().encode(JSON.stringify(slim)));
+            return { packed: p, etag: `W/"d2-${slim.id}-${Math.round((slim.updated ?? 0) * 10)}-${slim.pdf ?? 0}-${slim.dur ?? 0}"` };
+          });
+          return new Response(packed, { status: 200, headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip", ETag: etag } });
+        }
+        return Response.json(await this.withDur(r.body), { status: 200, headers });
       }
       if (r.status === 200 && path === "api/events" && Array.isArray(r.body)) return Response.json(r.body, { status: 200, headers: { ...headers, ETag: eventsTag(r.body) } });
       return Response.json(r.body, { status: r.status, headers });

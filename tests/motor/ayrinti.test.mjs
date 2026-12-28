@@ -18,7 +18,7 @@ class Item extends El {
   getContext() { return new Proxy({}, { get: (_, k) => (...a) => { if (k === "fillText") this.words.push(a[0]); if (k === "lineTo") this.points = (this.points ?? 0) + 1; }, set: () => true }); }
 }
 const T0 = 1.7e9, waves = [...Array(24)].map((_, i) => ({ key: `KO.S${i}`, d: 10 * i, t: T0 - 5, sps: 20, p: T0 + 3, s: T0 + 5, x: [0, 1, 2].map(() => [...Array(2600)].map((_, k) => Math.round(900 * Math.sin(k * 1.9)))) }));
-const quake = { id: "1", updated: 5, t0: T0, lat: 39, lon: 30, depth: 7, zerr: 2, mag: 2.1, magtype: "ML", magerr: .1, nmag: 4, smaj: 2, smin: 1, saz: 0, grade: "B", nsta: 24, npick: 30, gap: 90, dmin: 5, rms: .2, status: "kesin", mech: [], stations: [], history: [],
+const quake = { id: "1", updated: 5, t0: T0, lat: 39, lon: 30, depth: 7, dur: 4.2, zerr: 2, mag: 2.1, magtype: "ML", magerr: .1, nmag: 4, smaj: 2, smin: 1, saz: 0, grade: "B", nsta: 24, npick: 30, gap: 90, dmin: 5, rms: .2, status: "kesin", mech: [], stations: [], history: [],
   place: { name: "Emet (Kütahya)", near: "Emet", km: 2, dir: "kuzey" }, intensity: { radii: {}, roman: "II", max: 2, towns: [] }, first: { delay: 20, mag: 2, nsta: 5 } };
 let resize; const watch = new Map(), asked = [], seen = (target, isIntersecting) => watch.get(target)?.([{ target, isIntersecting }]);
 const { page } = open({}, { innerWidth: 375, devicePixelRatio: 3, setInterval() {}, WebSocket: class {}, ResizeObserver: class { observe() {} }, IntersectionObserver: class { constructor(f) { this.f = f; } observe(t) { watch.set(t, this.f); } disconnect() { for (const [t, f] of watch) if (f === this.f) watch.delete(t); } },
@@ -47,15 +47,16 @@ test("seyreltilen çizgi görüntüyü bozmaz: her pikselin en küçük ve en b�
   assert.ok(keep.length <= 2 * Math.ceil(d.length / 7.3), `${keep.length}`);
   assert.deepEqual(thin([5, 1, 9], i => 10 * i), [0, 1, 2]);                    // geniş ekranda bütün örnekler kalır
 });
-test("ayrıntıda paylaşım metni yoktur; derinliğin hemen altında süre (sn) gösterilir", async () => {
+test("ayrıntıda paylaşım metni yoktur; derinliğin hemen altında kesin ölçülen süre (sn) gösterilir, tahmini yazılmaz", async () => {
   const { pane } = await show(), words = n => (n.kids ?? []).flatMap(k => k?.kids ? words(k) : [String(k)]);
   const all = words(pane);
   assert.ok(!all.some(t => t.includes("Paylaşım metni")), "Paylaşım metni kaldırılmış olmalı");
+  assert.ok(!all.some(t => /tahmini|~/.test(t)), "Yaklaşık/tahmini süre yazılmamalı");
   const dts = pane.all("dt").map(d => words(d).join(""));
   const di = dts.indexOf("Derinlik");
   assert.ok(di >= 0 && dts[di + 1] === "Süre", `dt sırası: ${dts.join(", ")}`);
   const dds = pane.all("dd").map(d => words(d).join(""));
-  assert.match(dds[di + 1], /sn/);
+  assert.equal(dds[di + 1], "4.2 sn");
 });
 
 test("gelen dalgalar yalnız kendi bölümünü yeniler; adres çubuğu gizlenince (genişlik aynı) sayfa baştan çizilmez", async () => {
