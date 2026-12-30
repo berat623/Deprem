@@ -1,4 +1,0 @@
-{$SITE} {
-	encode zstd gzip
-	reverse_proxy deprem:8000
-}

@@ -111,11 +111,6 @@ test("canlı bağlantı kurulamıyorsa liste motorun saklanan yanıtından, o da
   const last = asked.length; await pass(1300); assert.equal(asked.length, last, "canlı bağlantı varken kopya sorulmamalı");
   mock.timers.reset();
 });
-test("hiçbir kopya yoksa ve bağlantı da kurulamıyorsa motoru bu cihazda çalıştırma seçeneği çıkar", async () => {
-  const { S } = await import("../../deprem/web/app.js"), { copy, stop } = await import("../../deprem/web/backup.js"), box = document.querySelector(".top").next; globalThis.fetch = async () => ({ ok: false }); stop();
-  await copy(["https://a.dev/"], false); assert.equal(box.shown, false); assert.ok(!S.copy);
-  await copy(["https://a.dev/"], true); assert.equal(box.shown, true); assert.match(box.kids[0], /^Ana motora şu an ulaşılamıyor/); stop(); assert.equal(box.shown, false);
-});
 test("ayrıntı, listedeki sürümün numarasıyla istenir: saklanan eski yanıt yeni çözümün yerine geçmez", async () => {
   const { S } = await import("../../deprem/web/app.js"), asked = []; globalThis.fetch = async url => { asked.push(String(url)); return { ok: false }; };
   S.events = new Map([["q", { id: "q", updated: 12.5 }]]); await S.ask("api/events/q"); await S.ask("api/events/q/waves"); await S.ask("api/events?before=5");

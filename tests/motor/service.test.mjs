@@ -2,10 +2,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ARCHIVES, Archive } from "../../deprem/web/motor/archive.js";
+import { superseded } from "../../deprem/web/motor/engine.js";
+import { dist } from "../../deprem/web/motor/geo.js";
 import { header, records } from "../../deprem/web/motor/mseed.js";
 import { SERVERS, selection, stream } from "../../deprem/web/motor/seedlink.js";
 import { Service } from "../../deprem/web/motor/service.js";
 import { Memory } from "../../deprem/web/motor/store.js";
+import { P, SG, lookup } from "../../deprem/web/motor/ttimes.js";
 import { CALIBRATION, INV, PICKER, PLACES, Sim, TABLE, km, load, near, record, subset } from "./ortak.mjs";
 
 const text = b => Buffer.from(b).toString("latin1"), join = (...p) => Uint8Array.from(p.flatMap(x => [...(typeof x === "string" ? Buffer.from(x) : x)]));
@@ -335,7 +338,70 @@ test("rapor: en yeni 400 rapor ve 5.0'dan büyüklerin hepsi saklanır, silinen 
   assert.deepEqual([calls.map(c => c.id), store.reports().length, has("e0", "e1", "e2", "yeni"), s.hello().events.find(e => e.id === "e1")?.pdf], [["yeni"], 401, "1011", undefined]);
   const next = press([], null, store); for (let k = 0; k < 3; k++) await next.later(100); assert.deepEqual(next.calls.map(c => c.id), []);
 });
-test("rapor: üretici verilmemişse (tarayıcıdaki motor) hiç hazırlanmaz", async () => {
+test("rapor: üretici verilmemişse hiç hazırlanmaz", async () => {
   const s = new Service({ inv: {}, places: PLACES, picker: PICKER, table: TABLE, store: new Memory(), clock: () => NOW });
   s.publish("event", press().quake("van", 4)); await s.prints(); assert.equal(s.hello().events[0].pdf, undefined);
+});
+
+test("kopya çözüm temizliği: erken ve az istasyonlu çözüm, sonradan gelen güçlü çözümle (150 km açıkta bile) otomatik silinir; gerçek ikiz ve artçılar korunur", () => {
+  const t0 = NOW - 600, strongPos = { lat: 34.95, lon: 25.35, depth: 15 };
+  const staList = [
+    ["AM.R1822", 35.85, 25.55], ["AM.RC057", 35.98, 25.60],
+    ["AM.R4C5A", 36.75, 25.80], ["AM.R4EB6", 38.15, 25.90], ["AM.R4F38", 38.22, 25.85],
+  ];
+  const makeStations = (src, dtShift = 0, withLocalS = false) => staList.map(([key, lat, lon], i) => {
+    const d = dist(src.lat, src.lon, lat, lon), p = src.t0 + dtShift + lookup(TABLE, d, src.depth, P) + (i % 2 ? 0.3 : -0.2);
+    return { key, lat, lon, p, ...(withLocalS ? { s: src.t0 + dtShift + lookup(TABLE, d, src.depth, SG), sres: 0.1 } : {}) };
+  });
+  const base = (id, more) => ({
+    id, t0, lat: 36.32, lon: 25.35, depth: 10, mag: 4.1, magtype: "MLp", grade: "D", status: "ilk",
+    nsta: 5, npick: 5, updated: NOW, place: { name: "Girit Açıkları", near: "" }, first: { delay: 45 }, mech: [], stations: [], ...more,
+  });
+  const weak = base("20261230152704", { t0: t0 + 8.83, stations: makeStations({ ...strongPos, t0 }) });
+  const strong = base("20261230152656", {
+    t0, ...strongPos, mag: 4.2, magtype: "ML", grade: "A", status: "otomatik", nsta: 82, npick: 95,
+    stations: [{ key: "HL.KAST", lat: 35.0, lon: 25.4, p: t0 + 3 }],
+  });
+
+  /* 1. Canlı yayın sırasında: güçlü çözüm gelince eski "ilk" çözüm silinip cancel duyurulur */
+  const sent = [], store = new Memory();
+  const s = new Service({ inv: {}, places: PLACES, picker: PICKER, table: TABLE, store, send: m => sent.push(m), clock: () => NOW });
+  s.publish("event", weak);
+  assert.deepEqual(store.recent(0).map(e => e.id), [weak.id]);
+  s.publish("event", strong);
+  assert.deepEqual(store.recent(0).map(e => e.id), [strong.id]);
+  assert.ok(sent.some(m => m.type === "cancel" && m.id === weak.id));
+
+  /* 2. Açılış temizliği: veritabanında önceden kalmış çift açılışta otomatik silinir */
+  const pre = new Memory();
+  pre.save(weak); pre.save(strong);
+  new Service({ inv: {}, places: PLACES, picker: PICKER, table: TABLE, store: pre, clock: () => NOW });
+  assert.deepEqual(pre.recent(0).map(e => e.id), [strong.id]);
+
+  /* 3. Gerçek ikiz deprem (twin) ASLA silinmez */
+  const twinA = base("twinA", { t0: t0 + 200, ...strongPos, status: "otomatik", nsta: 50, npick: 70, twin: "twinB", stations: makeStations({ ...strongPos, t0: t0 + 200 }) });
+  const twinB = base("twinB", { t0: t0 + 202.5, ...strongPos, status: "otomatik", nsta: 50, npick: 70, twin: "twinA", stations: [] });
+  assert.equal(superseded(twinA, twinB, TABLE), false);
+  assert.equal(superseded(twinB, twinA, TABLE), false);
+  const ts = new Memory();
+  ts.save(twinA); ts.save(twinB);
+  new Service({ inv: {}, places: PLACES, picker: PICKER, table: TABLE, store: ts, clock: () => NOW });
+  assert.deepEqual(ts.recent(0).map(e => e.id).sort(), ["twinA", "twinB"]);
+
+  /* 4. Aynı yerde 6 sn sonra olan gerçek artçı (varışlar 6 sn kayık) silinmez */
+  const aftershock = base("artci", { t0: t0 + 6, ...strongPos, nsta: 5, npick: 5, stations: makeStations({ ...strongPos, t0 }, 6) });
+  assert.equal(superseded(aftershock, strong, TABLE), false);
+
+  /* 5. Yakındaki ayrı yerel deprem (kendi yerel S−P okumalarıyla çelişiyor) silinmez */
+  const localPos = { lat: 36.32, lon: 25.35, depth: 8, t0: t0 + 8.83 };
+  const localQuake = base("yerel", {
+    t0: localPos.t0, lat: localPos.lat, lon: localPos.lon, depth: 8, nsta: 5, npick: 10,
+    stations: staList.map(([key, lat, lon]) => {
+      const dS = dist(strongPos.lat, strongPos.lon, lat, lon), dL = dist(localPos.lat, localPos.lon, lat, lon);
+      const p = t0 + lookup(TABLE, dS, strongPos.depth, P);
+      const sPick = p + (lookup(TABLE, dL, localPos.depth, SG) - lookup(TABLE, dL, localPos.depth, P));
+      return { key, lat, lon, p, s: sPick, sres: 0.1 };
+    }),
+  });
+  assert.equal(superseded(localQuake, strong, TABLE), false);
 });

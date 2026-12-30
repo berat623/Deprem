@@ -1,8 +1,7 @@
-/* Motoru canlı verilerle besler, sonuçları kaydeder ve siteye sunar. Barındıran ortamdan bağımsızdır: Cloudflare (bulut/), tarayıcı işçisi (isci.js), test. Python karşılığı: deprem/app.py */
+/* Motoru canlı verilerle besler, sonuçları kaydeder ve siteye sunar. Barındıran ortamdan bağımsızdır: Cloudflare (bulut/), test. */
 import { ARCHIVES, Archive } from "./archive.js";
-import { Engine, REV } from "./engine.js";
+import { Engine, REV, superseded } from "./engine.js";
 import { dist } from "./geo.js";
-import { Rescan } from "./rescan.js";
 import { SERVERS, selection, stream } from "./seedlink.js";
 import { brief, reported } from "./store.js";
 
@@ -13,8 +12,8 @@ const rest = s => new Promise(r => setTimeout(r, 1000 * s)), number = (q, name, 
 
 export class Service {
   /* open, web: SeedLink taşıyıcısı ve yedeği (seedlink.js), get: arşiv isteği (archive.js; yoksa arşiv taranmaz), send(ileti): açık sayfalara duyuru, clients(): açık sayfa sayısı,
-     print(deprem, { near, since, now, waves }): analiz raporunu hazırlar, → { name, data } (yoksa rapor yapılmaz); format: raporun biçimi son değiştiği an; rescan: arşiv sonradan bir kez daha taransın mı (rescan.js) */
-  constructor({ store, send = () => {}, clients = () => 0, open, web = null, get = null, print = null, format = 0, rescan = false, servers = SERVERS, clock = () => Date.now() / 1000, warn = console.warn, info = () => {}, ...parts }) {
+     print(deprem, { near, since, now, waves }): analiz raporunu hazırlar, → { name, data } (yoksa rapor yapılmaz); format: raporun biçimi son değiştiği an */
+  constructor({ store, send = () => {}, clients = () => 0, open, web = null, get = null, print = null, format = 0, servers = SERVERS, clock = () => Date.now() / 1000, warn = console.warn, info = () => {}, ...parts }) {
     Object.assign(this, { store, send, clients, open, web, print, servers, clock, warn, status: {}, stop: { on: false }, saving: null, born: clock(), past: clock() - 365 * 86400, moved: new Set() });
     this.done = new Map(store.reports().map(r => [r.id, r]));                   // hazır raporlar
     this.due = new Map(print ? store.recent(clock() - 7 * 86400, 2.95).filter(e => e.fault).slice(0, REPORTS).filter(e => !this.done.has(e.id)).map(e => [e.id, { t: 0 }]) : []);       // sıradakiler: kimlik → { t: en erken ne zaman, near: yalnız çevresinde deprem oldu diye mi }
@@ -24,24 +23,55 @@ export class Service {
     this.halted = new Map(store.attempts().map(r => [r.id, r.at + 6 * 3600]));                       // motor bunları hazırlarken durmuş (belki bellek yetmedi): bu saate dek yeniden denenmez
     this.engine = new Engine({ ...parts, clock, warn, info, notify: (kind, data) => this.publish(kind, data), known: (...a) => store.known(...a) });
     this.archives = get ? Object.entries(ARCHIVES).map(([name, cfg]) => new Archive(name, cfg, this.engine, { get, clock, warn })) : [];
-    this.second = rescan ? new Rescan(this.engine, this.archives, { store, clock, warn, found: (...a) => this.late(...a) }) : null;
+    this.sweepDuplicates();
+  }
+
+  /* Açılışta veritabanında kalmış eski/erken kopyaları dalga varış uyumuna göre temizler; gerçek ikiz depremler (twin) korunur */
+  sweepDuplicates(days = 14) {
+    const recent = this.store.recent(this.clock() - days * 86400).sort((a, b) => a.t0 - b.t0);
+    const dropped = new Set(), tab = this.engine.tab;
+    for (let i = 0; i < recent.length; i++) {
+      const a = recent[i];
+      if (dropped.has(a.id)) continue;
+      for (let j = i + 1, b; (b = recent[j]) && b.t0 - a.t0 <= 30; j++) {
+        if (dropped.has(b.id) || a.twin === b.id || b.twin === a.id || dist(a.lat, a.lon, b.lat, b.lon) > 320) continue;
+        const fa = this.store.get(a.id), fb = this.store.get(b.id);
+        if (!fa || !fb) continue;
+        const victim = superseded(fa, fb, tab) ? fa.id : superseded(fb, fa, tab) ? fb.id : null;
+        if (!victim) continue;
+        dropped.add(victim);
+        this.store.cancel(victim);
+        this.due.delete(victim);
+        this.done.delete(victim);
+        if (victim === a.id) break;
+      }
+    }
+  }
+
+  /* Kayıtlarda aynı depremin daha zayıf/erken kopyası varsa siler; gelen kayıt daha iyi bir kaydın kopyasıysa false döner */
+  cleanDuplicates(data) {
+    if (!data?.stations?.length) return true;
+    const tab = this.engine.tab;
+    for (const b of [...this.store.list.values()]) {
+      if (b.id === data.id || b.id === data.twin || b.twin === data.id || Math.abs(b.t0 - data.t0) > 30 || dist(b.lat, b.lon, data.lat, data.lon) > 320) continue;
+      const other = this.store.get(b.id);
+      if (!other) continue;
+      if (superseded(data, other, tab)) {
+        if (this.store.list.has(data.id)) this.publish("cancel", { id: data.id });
+        return false;
+      }
+      if (superseded(other, data, tab)) this.publish("cancel", { id: other.id });
+    }
+    return true;
   }
 
   publish(kind, data) {
     if (kind === "waves") { const text = JSON.stringify(data.data); this.saving = Promise.resolve(this.store.saveWaves(data.id, JSON.parse(text))).catch(e => this.warn(`dalga kaydı: ${e.message}`)); return this.renew(this.done.get(data.id)); }
     if (kind === "cancel") { const e = this.store.get(data.id); this.store.cancel(data.id); this.due.delete(data.id); this.done.delete(data.id); if (e) this.touch({ ...e, updated: this.clock() }); return this.send({ type: "cancel", id: data.id }); }
+    if (!this.cleanDuplicates(data)) return;
     this.store.save(data);
     this.queue(data);
     this.send({ type: "event", event: this.mark(brief(data)) });
-  }
-
-  /* İkinci taramanın bulduğu deprem, listede yoksa gerçek saatiyle eklenir. Aynı dalgalar listede başka bir yere oturtulmuş da olabilir. → eklendi mi */
-  late(views, plots) {
-    const [e] = views, now = this.clock(), first = new Map(e.stations.filter(r => r.p).map(r => [r.key, r.p])), shared = o => o.stations.filter(r => Math.abs(r.p - first.get(r.key)) < 1.5).length;
-    if (views.some(v => this.store.get(v.id)) || this.store.known(e.t0, e.lat, e.lon) || this.store.between(e.t0 - 60, e.t0 + 60, 20).some(o => shared(o) > first.size / 3)) return false;
-    for (const v of views) { const late = { ...v, born: now, updated: now, first: { ...v.first, delay: Math.round(now - v.t0) }, history: v.history.map(h => ({ ...h, t: now })) }; this.engine.learned.add(late); this.publish("final", late); }
-    if (plots) this.publish("waves", { id: e.id, data: plots });
-    return true;
   }
 
   /* ---------- analiz raporu: M 3.0 ve üzeri depremin fay düzlemi çözülünce hazırlanır, çözüm değiştikçe ve artçılar geldikçe yenilenir ---------- */
@@ -118,7 +148,7 @@ export class Service {
     const now = this.clock(), ages = {}, { inv } = this.engine;
     for (const k in inv) { const e = this.engine.last(k); if (e) ages[k] = Math.round(now - e); }
     const live = Object.keys(ages).filter(k => "live" in inv[k]).map(k => ages[k]);
-    this.status = { ages, online: live.filter(a => a < 60).length, delayed: Object.values(ages).filter(a => a < 1200).length, archives: Object.fromEntries(this.archives.map(a => [a.name, a.ok ? Math.round(now - a.ok) : null])), live_age: live.length ? Math.min(...live) : null, clients: this.clients(), kb: Math.round(this.engine.waves.bytes / 1e3), ...this.second && { second: { behind: Math.round(now - this.second.at), found: this.second.count, kb: Math.round(this.second.engine.waves.bytes / 1e3) } } };
+    this.status = { ages, online: live.filter(a => a < 60).length, delayed: Object.values(ages).filter(a => a < 1200).length, archives: Object.fromEntries(this.archives.map(a => [a.name, a.ok ? Math.round(now - a.ok) : null])), live_age: live.length ? Math.min(...live) : null, clients: this.clients(), kb: Math.round(this.engine.waves.bytes / 1e3) };
     const { online, delayed, live_age } = this.status;
     this.send({ type: "status", now, online, delayed, live_age });
   }
@@ -144,11 +174,10 @@ export class Service {
     const { stop, clock, warn, open, web } = this;
     for (const server of this.servers) stream({ open, web, server, stations: selection(this.engine.inv, server.name), onData: b => this.engine.add(b), clock, warn, stop });
     for (const a of this.archives) a.run(stop);
-    this.second?.run(stop);
     (async () => {
       while (!stop.on) {
         let busy = false;
-        try { busy = this.engine.step() || !!this.second?.step(); if (!busy) this.recall(); } catch (e) { warn(`motor adımı: ${e.stack}`); await rest(1); }        // tek bozuk veri bütün hizmeti durdurmasın; yoğunlukta HTTP isteklerine nefes bırakılır
+        try { busy = this.engine.step(); if (!busy) this.recall(); } catch (e) { warn(`motor adımı: ${e.stack}`); await rest(1); }        // tek bozuk veri bütün hizmeti durdurmasın; yoğunlukta HTTP isteklerine nefes bırakılır
         await rest(busy ? 0.015 : 0.2);
       }
     })();

@@ -1,6 +1,6 @@
 /* Son depremlerin listesi. Sunucudan gelen metinler yalnız metin düğümü olarak eklenir (innerHTML kullanılmaz).
    Deprem ayrıntısı (detail.js), harita (map.js) ve motora ulaşılamayınca kullanılan yollar (backup.js) ancak gerekince yüklenir. */
-const PAGE = globalThis.document, TITLE = PAGE?.title, { depo: REPO, motor: MOTOR = "" } = PAGE?.documentElement.dataset ?? {};
+const PAGE = globalThis.document, TITLE = PAGE?.title, { motor: MOTOR = "" } = PAGE?.documentElement.dataset ?? {};
 const store = (() => { try { return PAGE ? localStorage : {}; } catch { return {}; } })();                                     // site verisi kapalı tarayıcıda da çalışsın
 /* Sayfayı motorun kendisi sunmuyorsa (GitHub Pages; .github/site.sh yazar) 7/24 çalışan motorun adresleri: bazı sağlayıcılar birini engeller, ulaşılan başta durur */
 const HOSTS = MOTOR.split(" ").sort((a, b) => (b === store.host) - (a === store.host));
@@ -135,7 +135,7 @@ function connect() {
   ws.onmessage = m => { const d = JSON.parse(m.data); ON[d.type]?.(d); };
   ws.onclose = () => {
     clearTimeout(late);
-    if (!reached) { HOSTS.push(HOSTS.shift()); if (REPO) spare().then(b => b.copy(HOSTS, tries > 3)); }
+    if (!reached) { HOSTS.push(HOSTS.shift()); if (HOSTS[0]) spare().then(b => b.copy(HOSTS)); }
     setTimeout(connect, (S.copy ? 300000 : Math.min(15000, 1000 * 2 ** tries++)) * (.7 + Math.random() * .6));
   };
 }
@@ -171,11 +171,8 @@ if (PAGE) {
   PAGE.addEventListener("visibilitychange", () => { if (!PAGE.hidden) PAGE.title = TITLE; });
   setInterval(() => { if (socket?.readyState === 1 && Date.now() - beat > 20000) socket.close(); }, 5000);
   route();
-  if (REPO && !MOTOR) spare().then(b => b.repo(REPO));
-  else {
-    const cached = loadSnap();
-    if (cached) ON.hello({ ...cached, now: Date.now() / 1000 }, { cache: false });
-    if (HOSTS[0]) json(`${HOSTS[0]}api/hello`).then(m => { if (m?.events && !beat) ON.hello({ ...m, now: Date.now() / 1000 }); });
-    connect();
-  }
+  const cached = loadSnap();
+  if (cached) ON.hello({ ...cached, now: Date.now() / 1000 }, { cache: false });
+  if (HOSTS[0]) json(`${HOSTS[0]}api/hello`).then(m => { if (m?.events && !beat) ON.hello({ ...m, now: Date.now() / 1000 }); });
+  connect();
 }

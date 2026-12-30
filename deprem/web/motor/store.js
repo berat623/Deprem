@@ -1,4 +1,4 @@
-/* Depremlerin kaydı. Memory: tarayıcıda ve testte bellekte; Cloudflare'de aynı arayüzü SQLite karşılar (bulut/kayit.js). Python sürümü: deprem/store.py */
+/* Depremlerin kaydı. Memory: testte bellekte; Cloudflare'de aynı arayüzü SQLite karşılar (bulut/src/kayit.js). */
 import { dist } from "./geo.js";
 
 const KEYS = ["id", "t0", "lat", "lon", "depth", "dur", "mag", "magtype", "grade", "status", "nsta", "npick", "updated", "twin"];         // twin: aynı yerde saniyeler arayla olan öbür depremin kimliği
@@ -45,8 +45,6 @@ export class Memory {
   /* Hazırlanmasına başlanan rapor; bitince at boş verilir ve izi silinir. İz kaldıysa motor o sırada durmuştur */
   async attempt(id, at) { if (at) this.tried.set(id, at); else this.tried.delete(id); }
   attempts() { return [...this.tried].map(([id, at]) => ({ id, at })); }
-  /* İkinci taramanın geldiği an ve o yerde kaç kez yarım kaldığı (rescan.js); verilirse saklanır */
-  scanned(at = null, tries = 0) { if (at !== null) this.seen = { at, tries }; return this.seen ?? { at: 0, tries: 0 }; }
   /* Aynı deprem daha önce kaydedilmiş mi? Yeniden başlatınca ikinci kez yayımlanmasın */
   known(t0, lat, lon, skip) { return same(this.list, t0, lat, lon, skip); }
 }

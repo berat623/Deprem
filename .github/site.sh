@@ -4,8 +4,10 @@ set -e
 cd "$(dirname "$0")/.."
 out=$1 parts="static-$2" motor=$4
 # tarayıcılar dosyaları 10 dakika saklar: klasör adı sürümü taşır, yeni sayfa eski betikle çalışmaz
-mkdir -p "$out" && cp -r deprem/web "$out/$parts" && mv "$out/$parts/index.html" "$out/"
-mkdir "$out/$parts/data" && cp deprem/data/*.onnx deprem/data/polar.bin deprem/data/*.json.gz "$out/$parts/data/"
+mkdir -p "$out/$parts/motor"
+cp deprem/web/*.js deprem/web/*.svg deprem/web/*.woff2 "$out/$parts/"
+cp deprem/web/motor/store.js deprem/web/motor/geo.js "$out/$parts/motor/"
+cp deprem/web/index.html "$out/"
 early=$(for m in $motor; do printf '<link rel="preconnect" href="%s" crossorigin><link rel="dns-prefetch" href="%s">' "${m%/}" "$m"; done)
 first=${motor%% *}
 if [ -n "$first" ]; then
@@ -13,12 +15,12 @@ if [ -n "$first" ]; then
 fi
 conn=$(for m in $motor; do h="${m%/}"; printf '%s %s ' "$h" "${h/https:/wss:}"; done)
 if [ -n "$motor" ]; then
-  csp="connect-src 'self' ${conn}wss://rtserve.earthscope.org\""
-  sed -i "s|\"static/|\"$parts/|g; s|<html lang=\"tr\">|<html lang=\"tr\" data-depo=\"$3\" data-motor=\"$motor\">|; s|<link rel=\"icon\"|$early<link rel=\"icon\"|; s|connect-src 'self' ws: wss: https://raw.githubusercontent.com https://ntfy.sh\"|$csp|" "$out/index.html"
+  csp="connect-src 'self' ${conn% }\""
+  sed -i "s|\"static/|\"$parts/|g; s|<html lang=\"tr\">|<html lang=\"tr\" data-depo=\"$3\" data-motor=\"$motor\">|; s|<link rel=\"icon\"|$early<link rel=\"icon\"|; s|connect-src 'self' ws: wss:\"|${csp}|" "$out/index.html"
 else
   sed -i "s|\"static/|\"$parts/|g; s|<html lang=\"tr\">|<html lang=\"tr\" data-depo=\"$3\" data-motor=\"$motor\">|; s|<link rel=\"icon\"|$early<link rel=\"icon\"|" "$out/index.html"
 fi
-# Agresif, kayıpsız derleme sıkıştırması: yayımlanan tüm JS, inline CSS ve HTML küçültülür
+# Kayıpsız derleme sıkıştırması: yayımlanan tüm JS, inline CSS ve HTML küçültülür
 if command -v node >/dev/null 2>&1 && command -v npx >/dev/null 2>&1; then
   js_files=()
   while IFS= read -r -d '' f; do js_files+=("$f"); done < <(find "$out/$parts" -name '*.js' -print0)

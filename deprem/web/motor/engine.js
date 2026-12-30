@@ -1,5 +1,5 @@
-/* Canlı çözüm motoru: dalga kayıtları → P/S pikleri → deprem → konum, büyüklük, şiddet, fay düzlemi. Python sürümü ve ayrıntılı açıklaması: deprem/engine.py
-   Tek iş parçacığında çalışır: `step` kısa bir iş dilimi yapar, sırada iş kaldıysa true döner. Python'dan farkı: yapay zekâ seçici her pencerede değil,
+/* Canlı çözüm motoru: dalga kayıtları → P/S pikleri → deprem → konum, büyüklük, şiddet, fay düzlemi.
+   Tek iş parçacığında çalışır: `step` kısa bir iş dilimi yapar, sırada iş kaldıysa true döner. Dalga seçici her pencerede değil,
    ön tetikleyicinin (gate.js) uyandığı, bilinen bir depremin dalgasının beklendiği ya da şüphe doğan yerlerde çalışır. Zamanlar epoch saniyesidir. */
 import { Associator, FAR, QMIN, SNR3, VAGUE, keysOf } from "./associate.js";
 import { absmax, butter, mean, quantile, sosfilt } from "./dsp.js";
@@ -270,7 +270,7 @@ export class Engine {
       ev.stirred ||= fresh.some(p => p.ev !== ev && s.t0 - 10 < p.t && p.t < s.t0 + 200);
       if (!this.events.includes(ev) || !ev.stirred || now - ev.thought < (now - ev.born < YOUNG ? 3 : 15)) continue;
       ev.thought = now; ev.stirred = false;
-      const rivals = this.events.filter(e => e !== ev && Math.abs(e.sol.t0 - s.t0) < 40 && now - e.born < YOUNG && dist(e.sol.lat, e.sol.lon, s.lat, s.lon) < 350), free = [null, ev, ...rivals];
+      const rivals = this.events.filter(e => e !== ev && Math.abs(e.sol.t0 - s.t0) < 40 && (now - e.born < YOUNG || keysOf(e.members).size <= 8 || e.early) && dist(e.sol.lat, e.sol.lon, s.lat, s.lon) < 350), free = [null, ev, ...rivals];
       const [best] = this.assoc.run(this.pooled(p => free.includes(p.ev) && s.t0 - 30 < p.t && p.t < s.t0 + 200), this.sees, { limit: 1, fresh: ev.members });
       if (!best || best[2] < 1.05 * Math.max(...[ev, ...rivals].map(e => this.assoc.quality(e.sol, e.members, this.sees))) + 0.1) continue;
       const [, members] = best, sol = this.sound(ev) ? this.assoc.solve(members, [best[0].lat, best[0].lon], null, this.sound(ev)) : best[0];
@@ -673,9 +673,31 @@ export class Engine {
     return [first, { ...first, id: ev.mate, twin: ev.id, t0: round(e.t0 + lag, 2), mag: late ? e.mag : less, stations: [], history: [], mech: [], intensity: this.shaking(ev.sol, late ? e.mag : less) }];
   }
 
+  briefOf(ev, fallbackId) {
+    const rows = new Map();
+    for (const p of ev.members) {
+      const r = rows.get(p.key) ?? { key: p.key, lat: this.inv[p.key].lat, lon: this.inv[p.key].lon };
+      r[p.ph ? "s" : "p"] = p.t;
+      rows.set(p.key, r);
+    }
+    return { id: ev.id ?? fallbackId, t0: ev.sol.t0, lat: ev.sol.lat, lon: ev.sol.lon, depth: ev.sol.depth, nsta: rows.size, npick: ev.members.length, status: ev.early ? "ilk" : "otomatik", twin: ev.mate ?? null, stations: [...rows.values()] };
+  }
+  /* Aynı depremin erken/seyrek kopyası başka bir etkin olay olarak kalmışsa geri çeker; kendisi zaten daha iyi bir olayın kopyasıysa false döner */
+  dedupe(ev) {
+    const cur = this.briefOf(ev, "__cur__");
+    for (const other of [...this.events]) {
+      if (other === ev || !this.events.includes(other)) continue;
+      const ov = this.briefOf(other, "__other__");
+      if (superseded(cur, ov, this.tab)) { this.withdraw(ev); return false; }
+      if (superseded(ov, cur, this.tab)) this.withdraw(other);
+    }
+    return true;
+  }
+
   publish(ev, now) {
     const s = ev.sol, [mag, kind] = magOf(ev), [a, b, c, d] = config.region;
     if (mag === null || !(a <= s.lat && s.lat <= b && c <= s.lon && s.lon <= d) || !ev.shown && !this.felt(ev)) return;
+    if (!this.dedupe(ev)) return;
     this.name(ev);
     if (ev.members.length < ev.floor) return;
     if (now - ev.drawn > (now - ev.born < 180 ? 12 : 90)) { ev.drawn = now; this.measureDuration(ev); const data = this.snapshot(ev); if (data) { this.pair(ev, data); this.notify("waves", { id: ev.id, data }); } }
@@ -787,6 +809,37 @@ export class Engine {
       fits: m.fits.map(f => ({ key: f.key, d: round(f.d), az: round(f.az), vr: round(f.vr), lag: f.lag, data: one(f.data, f.data), syn: one(f.syn, f.data) })) };
   }
   fmView(m) { const [[xx, xy, xz], [, yy, yz], [, , zz]] = m.m; return { ...this.planes(m), kind: "fm", m: [xx, yy, zz, xy, xz, yz].map(v => round(v, 4)), n: m.n, waves: m.waves ?? 0, misfit: round(m.misfit, 2) }; }
+}
+
+/* `weak`, aynı depremin daha zayıf/erken kopyası olup `strong` onun yerini aldı mı?
+   Gerçek ikiz depremler (twin) ve yerel S−P kanıtı güçlü ayrı depremler korunur. */
+export function superseded(weak, strong, tab) {
+  if (!weak || !strong || weak.id === strong.id) return false;
+  if (weak.twin || strong.twin === weak.id) return false;
+  if (Math.abs(strong.t0 - weak.t0) > 30) return false;
+  if (dist(weak.lat, weak.lon, strong.lat, strong.lon) > 320) return false;
+  const wP = (weak.stations ?? []).filter(r => r && r.p != null && r.lat != null && r.lon != null);
+  const sP = (strong.stations ?? []).filter(r => r && r.p != null);
+  const wn = weak.nsta ?? wP.length, sn = strong.nsta ?? sP.length;
+  const decisive = sn >= Math.max(wn * 2, wn + 5) || (weak.status === "ilk" && sn >= wn + 3);
+  if (!decisive || wP.length < 2) return false;
+
+  const sByKey = new Map(sP.map(r => [r.key, r.p]));
+  let shared = 0, waveP = 0, errSum = 0, contraS = 0;
+  for (const r of wP) {
+    if (sByKey.has(r.key) && Math.abs(sByKey.get(r.key) - r.p) < 2.5) shared++;
+    const d = dist(strong.lat, strong.lon, r.lat, r.lon);
+    const predP = strong.t0 + lookup(tab, d, strong.depth ?? 10, P);
+    const pErr = Math.abs(r.p - predP);
+    if (pErr <= Math.min(3.5, 2.5 + 0.0025 * d)) { waveP++; errSum += pErr; }
+    if (r.s != null) {
+      const predS = strong.t0 + lookup(tab, d, strong.depth ?? 10, SG);
+      if (Math.abs((r.s - r.p) - (predS - predP)) > 5.0 && (r.sres == null || Math.abs(r.sres) < 1.5)) contraS++;
+    }
+  }
+  if (shared >= 2 && shared >= 0.4 * wP.length) return true;
+  if (contraS >= 2) return false;
+  return wP.length >= 3 && waveP >= 3 && waveP >= 0.75 * wP.length && errSum / waveP <= 2.2;
 }
 
 /* P'nin ilk 3 saniyesinin, öncesindeki gürültüye oranı; y: süzülmüş düşey kaydın mutlak değeri */

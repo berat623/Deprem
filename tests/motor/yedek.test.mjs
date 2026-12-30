@@ -1,28 +1,11 @@
-/* Sahte öğelerle çalışan sayfa: bulut motoru tanımlı değilken depodaki çözümler (backup.js), haritanın ilk çizimi */
+/* Sahte öğelerle çalışan sayfa: 72 saatlik pencere ve haritanın ilk çizimi */
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { open, settle } from "./sayfa.mjs";
-
-test("depodaki bildirim eskiyse motor kapalı görünür; yeni bildirim gelince düzelir", async () => {
-  const start = 1798070400;
-  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: start * 1000 });
-  const quake = { id: "a", t0: start - 26 * 3600 - 300, delay: 200, lat: 38.2, lon: 24.3, depth: 9, mag: 1.3, magtype: "ML", grade: "C", nsta: 5, place: "Néa Stíra (Yunanistan)", updated: 1 };
-  let file = { now: start - 26 * 3600, tiles: "", bell: "https://zil.invalid/k", events: [quake], status: { online: 60, delayed: 300, live_age: 1 } };
-  const { node } = open({ depo: "a/b", motor: "" }, { fetch: async () => ({ ok: true, json: async () => file }) });
-
-  await import("../../deprem/web/app.js");
-  await settle();
-  const box = node(".top").next;
-  assert.match(box.kids[0], /^Motor şu an kapalı, son bildirim 26 saat önce\. /);
-  assert.equal(node("#list tbody").kids[0].attrs.class, "m0");
-
-  file = { ...file, now: start + 1 };
-  mock.timers.tick(60000);
-  await settle();
-  assert.equal(box.shown, false);
-});
+import { open } from "./sayfa.mjs";
 
 test("liste gelmeden ya da bağlantı kopukken istenen eski depremler sonradan yalnız 72 saat içine dek gelir; yenisi gelince alttan eskisi düşer", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1798070400 * 1000 });
+  open({ motor: "https://a.dev/" }, { WebSocket: class { close() {} }, fetch: async () => ({ ok: false }) });
   const { S, ON, WINDOW, more } = await import("../../deprem/web/app.js"), now = Date.now() / 1000;
   const all = Array.from({ length: 1200 }, (_, i) => ({ id: `e${i}`, t0: now - 300 * i - 60, lat: 38, lon: 39, depth: 5, mag: 2, magtype: "ML", grade: "B", nsta: 9, updated: now, place: "Yer (İl)", near: "" }));
   const in72h = all.filter(e => e.t0 >= now - WINDOW);
