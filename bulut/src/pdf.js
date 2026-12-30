@@ -112,9 +112,9 @@ export class Pdf {
     const fonts = [];
     for (let idx = 0; idx < fontEntries.length; idx++) {
       const [k, f] = fontEntries[idx];
-      const name = `SISMAR+LiberationSerif${{ b: "-Bold", i: "-Italic" }[k] ?? ""}`;
+      const name = `SISMAR+Poppins${{ b: "-SemiBold", i: "-Italic" }[k] ?? ""}`;
       const file = add(`/Length1 ${f.size} /Filter /FlateDecode`, fontBytes(f.raw));
-      const desc = add(`<< /Type /FontDescriptor /FontName /${name} /Flags ${k === "i" ? 70 : 6} /FontBBox [${f.box.join(" ")}] /ItalicAngle ${k === "i" ? -16 : 0} /Ascent 891 /Descent -216 /CapHeight 662 /StemV ${k === "b" ? 140 : 80} /FontFile2 ${ref(file)} >>`);
+      const desc = add(`<< /Type /FontDescriptor /FontName /${name} /Flags ${k === "i" ? 96 : 32} /FontBBox [${f.box.join(" ")}] /ItalicAngle ${k === "i" ? -12 : 0} /Ascent 1050 /Descent -350 /CapHeight 700 /StemV ${k === "b" ? 120 : 80} /FontFile2 ${ref(file)} >>`);
       const uni = add("/Filter /FlateDecode", packedCmaps[idx]);
       fonts.push(`/F${k} ${ref(add(`<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /ToUnicode ${ref(uni)} /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /CIDToGIDMap /Identity /FontDescriptor ${ref(desc)} /DW 500 /W [0 [${f.widths.join(" ")}]] >>] >>`))}`);
     }

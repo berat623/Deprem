@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="description" content="SİSMAR: Sismoloji ve Deprem Araştırma Merkezi. Türkiye ve yakın çevresindeki son depremler; ham sismograf kayıtlarından, olduğu anda, kendiliğinden çözülür.">
-<meta name="theme-color" content="#efdfc7">
+<meta name="theme-color" content="#f3d4bc">
 <title>SİSMAR: Canlı Deprem Listesi</title>
 <link rel="icon" href="static/icon.svg" type="image/svg+xml">
 <link rel="modulepreload" href="static/app.js" fetchpriority="high">
@@ -21,7 +21,7 @@
 @font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url("static/poppins-600-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
 @font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url("static/poppins-600.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2212; }
 /* yazı ve boşluklar ekranın genişliğiyle kendiliğinden büyüyüp küçülür */
-:root { --paper: #efdfc7; --ink: #351e13; --dim: #644835; --rule: #d3bd9b; --hover: #e3ceae; --red: #9c2418; --blue: #264d77; font: clamp(14px, 13px + .13vw, 16px)/1.5 Poppins, "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust: 100%; scrollbar-color: var(--dim) var(--paper); }
+:root { --paper: #f3d4bc; --ink: #351e13; --dim: #613922; --rule: #d4a684; --hover: #e7bfa0; --red: #9a2c10; --blue: #22466a; font: clamp(14px, 13px + .13vw, 16px)/1.5 Poppins, "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust: 100%; scrollbar-color: var(--dim) var(--paper); }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
 body { max-width: 1200px; margin: 0 auto; padding: clamp(12px, 2vw, 24px) clamp(12px, 2.6vw, 30px) 36px; background: var(--paper); color: var(--ink); }
@@ -99,11 +99,11 @@ summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 button { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--ink); border-radius: 4px; padding: 5px 1em; margin: 0 6px 6px 0; cursor: pointer; }
 button:hover { background: var(--hover); }
 button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
-.map { position: relative; height: clamp(300px, 46vh, 420px); overflow: hidden; border: 1px solid var(--ink); border-radius: 4px; background: #e0cbaa; touch-action: none; user-select: none; cursor: grab; }
+.map { position: relative; height: clamp(300px, 46vh, 420px); overflow: hidden; border: 1px solid var(--ink); border-radius: 4px; background: #e4be9f; touch-action: none; user-select: none; cursor: grab; }
 .map.big { height: max(380px, calc(100dvh - 190px)); }
 .map img, .map svg, .sheet { position: absolute; left: 0; top: 0; max-width: none; }
 .sheet { transform-origin: 0 0; }
-.map img { width: 256px; height: 256px; pointer-events: none; filter: sepia(.35) saturate(.75); }
+.map img { width: 256px; height: 256px; pointer-events: none; filter: sepia(.48) saturate(.95) hue-rotate(-8deg); }
 .map svg { z-index: 1; overflow: visible; width: 1px; height: 1px; font-size: 13px; font-weight: 600; }
 .map a circle { fill: currentColor; fill-opacity: .4; stroke: currentColor; stroke-width: 1.5; }
 .map a .m2 { color: var(--blue); }

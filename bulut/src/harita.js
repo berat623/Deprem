@@ -2,7 +2,7 @@
 import { arc, letter } from "../../deprem/web/charts.js";
 import { RAD } from "../../deprem/web/motor/geo.js";
 
-export const TONE = { paper: "#efdfc7", ink: "#351e13", dim: "#644835", rule: "#cbb391", red: "#9c2418", blue: "#264d77", pale: "#faf2e3", water: "#c5d3cd", shore: "#6d827b", fault: "#a5281c" };
+export const TONE = { paper: "#f3d4bc", ink: "#351e13", dim: "#613922", rule: "#d4a684", red: "#9a2c10", blue: "#22466a", pale: "#fbf0e6", water: "#c8d3cd", shore: "#6d7d76", fault: "#b33716" };
 /* Deniz, göl ve ülke adları: ilk uygun nokta kullanılır. [ad, su mu, en geniş görünüm (km), [enlem, boylam]…] */
 const NAMES = [["KARADENİZ", 1, 3000, [42.6, 34.5], [42, 31.3], [41.6, 29.7], [41.5, 38.5], [41.4, 40.2], [43, 29.3], [42.8, 38], [42.3, 41]], ["AKDENİZ", 1, 3000, [35.2, 29.9], [36, 30.9], [36.1, 29.1], [36.2, 33], [36.4, 34.9], [35.9, 28.4], [34.3, 26.5], [34.2, 32.5], [35.2, 35.2], [33.6, 34.4], [35.4, 23], [36.3, 35.6]],
   ["EGE DENİZİ", 1, 3000, [38.7, 25.2], [39.6, 24.7], [37.9, 25.9], [37.3, 26.5], [36.6, 26.2], [38.3, 24.8], [39, 25.9], [38.8, 26.6], [40.2, 25]], ["MARMARA DENİZİ", 1, 900, [40.75, 28.2], [40.66, 27.7], [40.75, 28.9]], ["HAZAR DENİZİ", 1, 3000, [40, 50.9], [38.8, 50.3], [42, 50], [39.3, 49.9]], ["GİRİT DENİZİ", 1, 900, [35.85, 25], [35.8, 24]], ["İYON DENİZİ", 1, 1500, [38, 19.6], [37.2, 20.5]],

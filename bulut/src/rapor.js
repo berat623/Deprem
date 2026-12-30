@@ -1,4 +1,4 @@
-/* Otomatik analiz raporu (PDF). Cümleler ve çizelgeler çözümün değerlerinden kurulur; haritaları harita.js, bölge metinlerini bolge.js, dosyayı pdf.js hazırlar */
+/* Deprem analiz raporu (PDF). Cümleler ve çizelgeler çözümün değerlerinden kurulur; haritaları harita.js, bölge metinlerini bolge.js, dosyayı pdf.js hazırlar */
 import { RAD, azimuth, dist } from "../../deprem/web/motor/geo.js";
 import { mechanism, reported } from "../../deprem/web/motor/store.js";
 import { GENERAL, SLAB, region } from "./bolge.js";
@@ -14,20 +14,13 @@ export async function unzip(file) {
 }
 
 /* Raporun biçimi son değiştiği an (UTC): bundan önce hazırlanmış raporlar motor açılınca yenilenir */
-export const FORMAT = Date.UTC(2026, 11, 26, 3, 30) / 1000;
-const NAME = "SİSMAR: Sismoloji ve Deprem Araştırma Merkezi", YEAR = "2026", SITE = "https://berat623.github.io/Deprem/";      // logodaki ad ve yıl
+export const FORMAT = Date.UTC(2026, 11, 30, 21, 30) / 1000;
+const NAME = "SİSMAR: Sismoloji ve Deprem Araştırma Merkezi", YEAR = "2026";      // logodaki ad ve yıl
 const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"], WIND = ["kuzey", "kuzeydoğu", "doğu", "güneydoğu", "güney", "güneybatı", "batı", "kuzeybatı"];
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"], HEAT = { 3: "#f5dc9c", 4: "#efbd64", 5: "#e3953f", 6: "#d26a2c", 7: "#b94423", 8: "#94281d", 9: "#6c1717", 10: "#470d12" };
 const FELT = ["", "hissedilmez", "çok hafif", "hafif", "orta", "kuvvetli", "çok kuvvetli", "hasar yapabilir", "yıkıcı", "çok yıkıcı", "ağır yıkıcı"], GRADE = { A: "çok iyi", B: "iyi", C: "orta", D: "zayıf" };
 const EFFECT = ["", "", "", "Yapıların içinde, özellikle üst katlarda hissedilir; asılı eşyalar hafifçe sallanır.", "Yapıların içinde çoğu kişi tarafından hissedilir; pencere, kapı ve tabaklar titrer.", "Hemen herkes tarafından hissedilir, uyuyanlar uyanır; dengesiz eşyalar devrilebilir.", "Herkes tarafından hissedilir; eşyalar yer değiştirir, sıvalarda çatlaklar oluşabilir.", "Ayakta durmak güçleşir; dayanımı düşük yapılarda belirgin hasar görülür.", "Dayanımı düşük yapılarda ağır hasar ve kısmi göçme görülür; bacalar ve duvarlar yıkılabilir.", "Mühendislik hizmeti almış yapılarda da önemli hasar oluşur; zeminde çatlaklar görülür.", "Yapıların büyük bölümü ağır hasar görür ya da yıkılır; heyelan ve zemin sıvılaşması yaygındır."];
 const FAULT = ["Normal", "Ters", "Sağ yanal doğrultu atımlı", "Sol yanal doğrultu atımlı", "Sağ yanal, normal bileşenli", "Sağ yanal, ters bileşenli", "Sol yanal, normal bileşenli", "Sol yanal, ters bileşenli", "Dalma-batma bindirmesi"];
-/* Metinde anılınca kaynakçaya girer */
-const SOURCES = [["Allen ve diğ.", "Allen, T. I., Wald, D. J., Worden, C. B. (2012). Intensity attenuation for active crustal regions. Journal of Seismology, 16, 409–433."], ["Bilal ve Askan", "Bilal, M., Askan, A. (2014). Relationships between felt intensity and recorded ground-motion parameters for Turkey. Bulletin of the Seismological Society of America, 104, 484–496."],
-  ["Duman ve Emre", "Duman, T. Y., Emre, Ö. (2013). The East Anatolian Fault: geometry, segmentation and jog characteristics. Geological Society, London, Special Publications, 372, 495–529."], ["Emre ve diğ.", "Emre, Ö., Duman, T. Y., Özalp, S., ve diğ. (2018). Active fault database of Turkey. Bulletin of Earthquake Engineering, 16, 3229–3275."],
-  ["(ISC)", "International Seismological Centre (2026). On-line Bulletin. doi:10.31905/D808B830."], ["McKenzie", "McKenzie, D. (1972). Active tectonics of the Mediterranean region. Geophysical Journal of the Royal Astronomical Society, 30, 109–185."], ["Reilinger", "Reilinger, R., McClusky, S., Vernant, P., ve diğ. (2006). GPS constraints on continental deformation in the Africa–Arabia–Eurasia continental collision zone and implications for the dynamics of plate interactions. Journal of Geophysical Research, 111, B05411."],
-  ["Styron ve Pagani", "Styron, R., Pagani, M. (2020). The GEM Global Active Faults Database. Earthquake Spectra, 36(S1), 160–180. Fay çizgileri CC BY-SA 4.0 ile kullanılmıştır."], ["Şengör", "Şengör, A. M. C., Tüysüz, O., İmren, C., ve diğ. (2005). The North Anatolian Fault: a new look. Annual Review of Earth and Planetary Sciences, 33, 37–112."],
-  ["Woollam", "Woollam, J., Münchmeyer, J., Tilmann, F., ve diğ. (2022). SeisBench: a toolbox for machine learning in seismology. Seismological Research Letters, 93, 1695–1709."], ["Worden", "Worden, C. B., Gerstenberger, M. C., Rhoades, D. A., Wald, D. J. (2012). Probabilistic relationships between ground-motion parameters and Modified Mercalli Intensity in California. Bulletin of the Seismological Society of America, 102, 204–221."], ["Zhu ve Beroza", "Zhu, W., Beroza, G. C. (2019). PhaseNet: a deep-neural-network-based seismic arrival-time picking method. Geophysical Journal International, 216, 261–273."],
-  ["NCEI/WDS", "NCEI/WDS Global Significant Earthquake Database. NOAA National Centers for Environmental Information. doi:10.7289/V5TD9V7K."], ["ComCat", "U.S. Geological Survey. ANSS Comprehensive Earthquake Catalog (ComCat). doi:10.5066/F7MS3QZH."]];
 
 const fix = (x, d = 1) => (Math.round(x * 10 ** d) / 10 ** d || 0).toFixed(d).replace("-", "−"), kind = type => type === "MLp" ? "ML" : type, local = t => new Date((t + 10800) * 1000).toISOString();
 const short = t => local(t).slice(0, 10).split("-").reverse().join("."), clock = (t, n = 19) => local(t).slice(11, n), long = t => { const [y, m, d] = local(t).slice(0, 10).split("-"); return `${+d} ${MONTHS[m - 1]} ${y}`; };
@@ -193,7 +186,7 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
   let y = 474;
   for (const l of doc.wrap(heading, 456, { font: "b", size: pt })) { doc.line(l, mid - 228, y, 456, { font: "b", size: pt, align: "center" }); y += 27; }
   doc.text(size, mid, y + 9, { font: "b", size: 27, color: TONE.red, align: "center" }); doc.text(long(e.t0), mid, y + 41, { size: 17, align: "center" });
-  doc.text("OTOMATİK ANALİZ RAPORU", mid, y + 78, { size: 12.5, align: "center" });
+  doc.text("DEPREM ANALİZ RAPORU", mid, y + 78, { size: 12.5, align: "center" });
   doc.draw(doc.poly([[mid - 170, 738], [mid + 170, 738]], false), { stroke: TONE.ink, width: 1.6 }); doc.draw(doc.poly([[mid - 170, 741.5], [mid + 170, 741.5]], false), { stroke: TONE.ink, width: .5 });
   doc.text(NAME, mid, 760, { font: "b", size: 13, align: "center" }); doc.text(YEAR, mid, 777, { size: 11.5, align: "center" });
 
@@ -204,7 +197,7 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
   flow.text(`${long(e.t0)} tarihinde, Türkiye saatiyle ${clock(e.t0)}'${ending(+clock(e.t0).slice(6))}, merkez üssü **${title(e)}** (${fix(e.lat, 4)}° K, ${fix(e.lon, 4)}° D) olan **${size}** büyüklüğünde bir deprem meydana gelmiştir. ${km == null ? "" : km < 1 ? `Merkez üssü, ${town} yerleşimine 1 kilometreden yakındır. ` : `Merkez üssü, ${town} yerleşiminin ${fix(km)} km ${dir}n${dir.endsWith("i") ? "dedir" : "dadır"}. `}${depth}`);
   flow.table("Deprem parametreleri", [["Tarih", 1.25], ["Saat (TSİ)", 1.1], ["Enlem", 1.25], ["Boylam", 1.25], ["Derinlik", 1.1], ["ML", .7], ["Mw", .7]], [[short(e.t0), clock(e.t0), `${fix(e.lat, 4)}° K`, `${fix(e.lon, 4)}° D`, `${fix(e.depth)} km${e.fixed ? " (sabit)" : ""}`, ml == null ? "–" : fix(ml), mw == null ? "–" : fix(mw)]]);
   const wide = e.mag < 5 ? 300 : e.mag < 6.5 ? 360 : 520;
-  chart(wide, [235, 430], `Depremin konum haritası. Yıldız merkez üssünü, küre odak mekanizması çözümünü, kırmızı çizgiler diri fayları göstermektedir (Styron ve Pagani, 2020). Köşedeki haritada çerçeve, büyük haritanın yerini belirtir.`, c => {
+  chart(wide, [235, 430], `Depremin konum haritası. Yıldız merkez üssünü, küre odak mekanizması çözümünü, kırmızı çizgiler diri fayları göstermektedir. Köşedeki haritada çerçeve, büyük haritanın yerini belirtir.`, c => {
     const [x, y] = c.at(e.lat, e.lon), R = 21, a = [x - 58, y - 52];
     doc.draw(doc.poly([[x, y], a], false), { stroke: TONE.ink, width: .9 }); ball(doc, m, ...a, R); doc.text(size, a[0], a[1] - R - 5, { font: "b", size: 10, align: "center", halo: TONE.pale });
     c.busy.push([a[0] - R - 3, a[1] - R - 16, a[0] + R + 3, a[1] + R + 3]); c.star(e.lat, e.lon);
@@ -218,7 +211,7 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
 
   flow.head("1.1. Çözümün Niteliği ve Kullanılan İstasyonlar", false);
   const nets = [...new Set(stations.map(s => s.key.split(".")[0]))].sort(), strong = stations.filter(s => s.pga > 0).sort((a, b) => b.pga - a.pga);
-  flow.text(`Konum çözümünde ${nets.length} sismik ağa bağlı ${e.nsta} istasyondan okunan ${e.npick} P ve S dalgası varış zamanı kullanılmıştır. Varış zamanları, sürekli gelen kayıtlar üzerinde otomatik faz seçici ile belirlenmiştir (Zhu ve Beroza, 2019; Woollam ve diğ., 2022). Çözümde kullanılan kabuk hız modeli ve istasyon düzeltmeleri, Uluslararası Sismoloji Merkezi (ISC) bültenindeki varış zamanı okumalarından hesaplanmıştır. ${e.magtype === "Mw" ? `Büyüklük (Mw), ${e.nmag} istasyonun uzun periyotlu kayıtlarının ters çözümünden elde edilmiştir. ` : e.nmag > 1 ? `Büyüklük, ${e.nmag} istasyonda ölçülen genliklerden hesaplanmıştır; istasyonlar arasındaki dağılım ± ${fix(e.magerr)} düzeyindedir. ` : ""}Sistem ilk çözümü, depremin oluşundan ${e.first.delay < 120 ? `${Math.round(e.first.delay)} saniye` : `${fix(e.first.delay / 60)} dakika`} sonra ${e.first.nsta} istasyonla yayımlamıştır.`);
+  flow.text(`Konum çözümünde ${nets.length} sismik ağa bağlı ${e.nsta} istasyondan okunan ${e.npick} P ve S dalgası varış zamanı kullanılmıştır. Varış zamanları, sürekli gelen kayıtlar üzerinde faz seçici ile belirlenmiştir. Çözümde kullanılan kabuk hız modeli ve istasyon düzeltmeleri, bölgesel varış zamanı okumalarından hesaplanmıştır. ${e.magtype === "Mw" ? `Büyüklük (Mw), ${e.nmag} istasyonun uzun periyotlu kayıtlarının ters çözümünden elde edilmiştir. ` : e.nmag > 1 ? `Büyüklük, ${e.nmag} istasyonda ölçülen genliklerden hesaplanmıştır; istasyonlar arasındaki dağılım ± ${fix(e.magerr)} düzeyindedir. ` : ""}Sistem ilk çözümü, depremin oluşundan ${e.first.delay < 120 ? `${Math.round(e.first.delay)} saniye` : `${fix(e.first.delay / 60)} dakika`} sonra ${e.first.nsta} istasyonla yayımlamıştır.`);
   flow.table("Konum çözümünün niteliği", [["Ölçüt", 1.6, "left"], ["Değer", 1.4, "left"], ["Ölçüt", 1.6, "left"], ["Değer", 1.1, "left"]], [["Yatay belirsizlik (%90)", `${fix(e.smaj)} × ${fix(e.smin)} km`, "Kullanılan istasyon sayısı", e.nsta], ["Derinlik belirsizliği (%68)", e.fixed ? "Sabit derinlik" : `± ${fix(e.zerr)} km`, "Kullanılan okuma sayısı", e.npick],
     ["En büyük azimut açıklığı", `${Math.round(e.gap)}°`, "Zaman artığı (RMS)", `${fix(e.rms, 2)} s`], ["En yakın istasyon", `${fix(e.dmin)} km`, "Çözüm niteliği", `${e.grade} (${GRADE[e.grade]})`], ["Son çözüm (TSİ)", `${short(e.updated)} ${clock(e.updated, 16)}`, "Rapor (TSİ)", `${short(now)} ${clock(now, 16)}`]]);
   const far = Math.min(1100, Math.max(140, 2.3 * (stations[Math.floor(.9 * (stations.length - 1))]?.d ?? 100)));
@@ -279,7 +272,7 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
   await yieldTurn();
   const I = e.intensity, most = Math.max(1, Math.min(10, Math.round(I.max))), zones = Object.entries(I.radii).map(([l, r]) => [+l, r]).filter(([, r]) => r >= 1).sort((a, b) => b[1] - a[1]);
   flow.head("2. Depremin Şiddet Dağılımı");
-  flow.text(`Şiddet, bir depremin insanlar, yapılar ve yeryüzü üzerindeki etkisinin ölçüsüdür; büyüklükten farklı olarak yerden yere değişir ve Romen rakamlarıyla gösterilir. Bu bölümdeki değerler, depremin büyüklüğü ve odak derinliğinden Allen ve diğ. (2012) azalım bağıntısı ile hesaplanan tahminlerdir; yerel zemin koşullarını ve yapıların durumunu içermez. Bağıntı, büyüklüğü 5.0–7.9 olan sığ kabuk depremleri için türetilmiştir; daha küçük ya da derin odaklı depremlerde değerler yaklaşıktır.`);
+  flow.text(`Şiddet, bir depremin insanlar, yapılar ve yeryüzü üzerindeki etkisinin ölçüsüdür; büyüklükten farklı olarak yerden yere değişir ve Romen rakamlarıyla gösterilir. Bu bölümdeki değerler, depremin büyüklüğü ve odak derinliğinden azalım bağıntısı ile hesaplanan tahminlerdir; yerel zemin koşullarını ve yapıların durumunu içermez. Bağıntı, büyüklüğü 5.0–7.9 olan sığ kabuk depremleri için türetilmiştir; daha küçük ya da derin odaklı depremlerde değerler yaklaşıktır.`);
   flow.text(`Merkez üssünde beklenen en büyük şiddet, Değiştirilmiş Mercalli (MMI) ölçeğine göre **${ROMAN[most]}** (${FELT[most]}) düzeyindedir. ${zones.length ? `Depremin, merkez üssünden yaklaşık **${Math.round(zones[0][1])} km** uzaklığa kadar hissedilmesi (şiddet ${ROMAN[zones[0][0]]} ve üzeri) beklenmektedir.` : "Yerleşimlerin hiçbirinde hissedilecek düzeyde sarsıntı beklenmemektedir."}`);
   if (zones.length) {
     chart(Math.min(1500, Math.max(115, 2.7 * zones[0][1])), [200, 320], "Depremin tahmini şiddet dağılımı (MMI)", c => {
@@ -294,7 +287,7 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
   if (I.towns.length) flow.table("Yerleşim merkezlerinde beklenen şiddet", [["Yerleşim", 1.6], ["Uzaklık (km)", 1], ["Şiddet", .8], ["Tanım", 1.2]], I.towns.slice(0, 16).sort((a, b) => a.d - b.d).map(t => { const l = Math.max(1, Math.min(10, Math.round(t.i))); return [t.name, fix(t.d), ROMAN[l], FELT[l]]; }), { x: LEFT + 40, width: WIDE - 80 });
   if (strong.length) {
     const [s] = strong;
-    flow.text(`İstasyon kayıtlarından ölçülen en büyük yer ivmesi, merkez üssünden ${fix(s.d)} km uzaklıktaki ${s.key} istasyonunda **${fix(s.pga, s.pga < 1 ? 3 : 2)} cm/s²** (yer çekimi ivmesinin yaklaşık %${fix(s.pga / 9.80665, s.pga < 10 ? 3 : 1)} kadarı) olarak belirlenmiştir. Aletsel şiddet, ölçülen ivme ve hız değerlerinden Bilal ve Askan (2014), zayıf sarsıntıda Worden ve diğ. (2012) bağıntıları ile hesaplanmıştır.`);
+    flow.text(`İstasyon kayıtlarından ölçülen en büyük yer ivmesi, merkez üssünden ${fix(s.d)} km uzaklıktaki ${s.key} istasyonunda **${fix(s.pga, s.pga < 1 ? 3 : 2)} cm/s²** (yer çekimi ivmesinin yaklaşık %${fix(s.pga / 9.80665, s.pga < 10 ? 3 : 1)} kadarı) olarak belirlenmiştir. Aletsel şiddet, ölçülen ivme ve hız değerlerinden yer hareketi–şiddet bağıntıları ile hesaplanmıştır.`);
     flow.table("En büyük yer hareketi ölçülen istasyonlar", [["İstasyon", 1.2], ["Uzaklık (km)", 1], ["İvme, PGA (cm/s²)", 1.3], ["Hız, PGV (cm/s)", 1.3], ["Aletsel şiddet", 1]], strong.slice(0, 8).map(s => [s.key, fix(s.d), fix(s.pga, 3), s.pgv == null ? "–" : fix(s.pgv, 3), s.mmi == null ? "–" : ROMAN[Math.max(1, Math.round(s.mmi))]]), { x: LEFT + 20, width: WIDE - 40 });
   }
 
@@ -307,15 +300,15 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
   if (deep) flow.text(SLAB);
   const list = faults(data.faults, e.lat, e.lon, 100).slice(0, 6);
   if (list.length) {
-    flow.text(`${deep ? "Odak derinliği nedeniyle depremin yüzeydeki faylarla doğrudan ilişkilendirilmesi uygun değildir. " : ""}Haritalanmış en yakın diri fay, merkez üssünün ${fix(list[0].km)} km ${side(list[0].az)} yer alan ${trend(list[0].run)} uzanımlı faydır; türü ${FAULT[list[0].kind].toLowerCase()} olarak verilmektedir (Styron ve Pagani, 2020). ${deep ? "" : "Yakınlık tek başına, depremin bu fay üzerinde meydana geldiğini göstermez."}`.trim());
-    flow.table("Merkez üssüne en yakın diri faylar", [["Uzaklık (km)", 1], ["Yön", 1], ["Uzanım", 1.6], ["Fay türü", 2], ["Kayma hızı (mm/yıl)", 1.2]], list.map(f => [fix(f.km), WIND[Math.round(f.az / 45) % 8], trend(f.run), FAULT[f.kind], f.rate == null ? "–" : fix(f.rate, f.rate < 1 ? 2 : 1)]));
-  } else flow.text("Kullanılan diri fay veri tabanında, merkez üssünün 100 km çevresinde haritalanmış fay bulunmamaktadır (Styron ve Pagani, 2020).");
+    flow.text(`${deep ? "Odak derinliği nedeniyle depremin yüzeydeki faylarla doğrudan ilişkilendirilmesi uygun değildir. " : ""}Haritalanmış en yakın diri fay, merkez üssünün ${fix(list[0].km)} km ${side(list[0].az)} yer alan ${trend(list[0].run)} uzanımlı faydır; türü ${FAULT[list[0].kind].toLowerCase()} olarak verilmektedir. ${deep ? "" : "Yakınlık tek başına, depremin bu fay üzerinde meydana geldiğini göstermez."}`.trim());
+    flow.table("Merkez üssüne en yakın diri faylar", [["Uzaklık (km)", 1], ["Yön", 1], ["Uzanım", 1.9], ["Fay türü", 2], ["Kayma hızı (mm/yıl)", 1.2]], list.map(f => [fix(f.km), WIND[Math.round(f.az / 45) % 8], trend(f.run), FAULT[f.kind], f.rate == null ? "–" : fix(f.rate, f.rate < 1 ? 2 : 1)]));
+  } else flow.text("Kullanılan diri fay veri tabanında, merkez üssünün 100 km çevresinde haritalanmış fay bulunmamaktadır.");
   flow.head("3.1. Tarihsel ve Aletsel Dönem Depremleri", false);
   const past = data.quakes.map(([d, lat, lon, depth, mag]) => ({ d: String(d), lat, lon, depth, mag, km: 0 })), old = data.history.map(([year, month, day, lat, lon, mag, mmi]) => ({ year, month, day, lat, lon, mag, mmi }));
   for (const q of [...past, ...old]) q.km = from(q);
   const day = q => { if (q.d) return `${q.d.slice(6, 8)}.${q.d.slice(4, 6)}.${q.d.slice(0, 4)}`; const y = q.year < 0 ? `MÖ ${-q.year}` : String(q.year); return q.day && q.month && q.year > 0 ? `${String(q.day).padStart(2, "0")}.${String(q.month).padStart(2, "0")}.${y}` : q.month ? `${MONTHS[q.month - 1]} ${y}` : y; };
   const own = `${local(e.t0 - 10800).slice(0, 10).replaceAll("-", "")}`, close = past.filter(q => q.km <= 100 && !(q.d.slice(0, 8) === own && q.km < 50)), strongest = [...close].sort((a, b) => b.mag - a.mag || a.km - b.km)[0], six = past.filter(q => q.km <= 150 && q.mag >= 6 && q.d.slice(0, 8) !== own), ancient = old.filter(q => q.km <= 150);
-  flow.text(`Aletsel dönemde (1900 yılından bu yana) merkez üssünün 100 km çevresinde büyüklüğü 5.0 ve üzerinde olan deprem sayısı ${close.length}, 6.0 ve üzerinde olan deprem sayısı ise ${close.filter(q => q.mag >= 6).length} olarak belirlenmiştir (USGS, ComCat).${strongest ? ` Bunların en büyüğü, ${day(strongest)} tarihinde merkez üssünden ${Math.round(strongest.km)} km uzaklıkta meydana gelen ${fix(strongest.mag)} büyüklüğündeki depremdir.` : ""} ${ancient.length ? `Tarihsel dönemde (1900 öncesi) 150 km çevrede kayıtlara geçmiş önemli deprem sayısı ${ancient.length} olarak verilmektedir (NCEI/WDS).` : "Tarihsel dönem (1900 öncesi) için 150 km çevrede kayıtlara geçmiş önemli deprem bulunmamaktadır (NCEI/WDS)."}`);
+  flow.text(`Aletsel dönemde (1900 yılından bu yana) merkez üssünün 100 km çevresinde büyüklüğü 5.0 ve üzerinde olan deprem sayısı ${close.length}, 6.0 ve üzerinde olan deprem sayısı ise ${close.filter(q => q.mag >= 6).length} olarak belirlenmiştir.${strongest ? ` Bunların en büyüğü, ${day(strongest)} tarihinde merkez üssünden ${Math.round(strongest.km)} km uzaklıkta meydana gelen ${fix(strongest.mag)} büyüklüğündeki depremdir.` : ""} ${ancient.length ? `Tarihsel dönemde (1900 öncesi) 150 km çevrede kayıtlara geçmiş önemli deprem sayısı ${ancient.length} olarak verilmektedir.` : "Tarihsel dönem (1900 öncesi) için 150 km çevrede kayıtlara geçmiş önemli deprem bulunmamaktadır."}`);
   const RANK = [["#e3a34a", 2.6], ["#c4532b", 4.4], ["#6c1717", 6.6]], box = (r, x, y) => doc.draw(doc.rect(x - r, y - r, 2 * r, 2 * r), { fill: TONE.pale, stroke: TONE.blue, width: 1.1 });
   chart(330, [200, 330], "Tarihsel (1900 öncesi) ve aletsel dönem (1900'den bu yana, büyüklüğü 5.0 ve üzeri) depremleri", c => {
     c.inside(() => { for (const q of past.filter(q => q.km < 330).sort((a, b) => a.mag - b.mag)) { const [fill, r] = RANK[class_(q.mag)]; dot(r, fill)(...c.at(q.lat, q.lon)); } for (const q of old.filter(q => q.km < 330)) box(3, ...c.at(q.lat, q.lon)); });
@@ -375,22 +368,6 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
       for (const p of m.curve) doc.draw(doc.circle(...at(p), p[0] === m.depth ? 4 : 2.2), { fill: p[0] === m.depth ? TONE.ink : TONE.blue });
     });
   }
-
-  /* ---------- 5. hazırlık ---------- */
-  flow.head("5. Afete Hazırlık");
-  flow.text("Türkiye'nin büyük bölümü deprem tehlikesi altındadır. Depremin zarar vermesi, büyük ölçüde yapıların dayanımına ve önceden yapılan hazırlığa bağlıdır. Aşağıdaki önlemler, olası bir depremde can ve mal kaybını azaltır.");
-  for (const s of ["**Yapı güvenliği:** Oturulan yapının deprem dayanımı yetkili kuruluşlara inceletilmeli, taşıyıcı duvar, kolon ve kirişlere hiçbir biçimde zarar verilmemelidir.", "**Eşyaların sabitlenmesi:** Devrilebilecek dolap, raf ve beyaz eşya duvara sabitlenmeli; yatakların üzerinde ağır eşya bulundurulmamalıdır.", "**Aile afet planı:** Evdeki güvenli yerler, çıkış yolları, buluşma noktası ve bölge dışından aranacak bir kişi önceden belirlenmelidir.",
-    "**Afet ve acil durum çantası:** İçme suyu, dayanıklı yiyecek, ilk yardım gereçleri, sürekli kullanılan ilaçlar, el feneri, pilli radyo, düdük, yedek pil ve önemli belgelerin kopyaları kolay ulaşılan bir yerde hazır tutulmalıdır.", "**Deprem anında:** Sağlam bir masanın yanında ya da altında “Çök–Kapan–Tutun” hareketi uygulanmalı, sarsıntı bitene kadar pencerelerden ve devrilebilecek eşyalardan uzak durulmalıdır. Merdiven ve asansör kullanılmamalı, balkona çıkılmamalıdır.", "**Deprem sonrasında:** Gaz, elektrik ve su kapatılmalı; hasarlı yapılara girilmemeli, toplanma alanına gidilmelidir. Toplanma alanları e-Devlet üzerinden öğrenilebilir.", "**İletişim:** Acil durumlar dışında telefon kullanılmamalı, acil yardım için 112 aranmalı, yalnız resmî kurumların açıklamaları izlenmelidir."]) flow.text(s, { x: LEFT + 18, width: WIDE - 18, after: 5, bullet: "•" });
-  flow.y += 3;
-
-  /* ---------- kaynaklar ---------- */
-  flow.head("Kaynaklar");
-  const names = new Map(), cite = s => flow.text(s, { size: 9.5, lead: 12, after: 3, align: "left" });
-  for (const code of nets) { const [name, doi] = data.networks[code] ?? [`${code} ağı`, ""]; (names.get(name) ?? names.set(name, []).get(name)).push(doi ? `${code}, doi:${doi}` : code); }
-  for (const [key, text] of SOURCES) if (flow.said.includes(key)) cite(text);
-  cite(`İstasyon kayıtları: ${[...names].map(([name, codes]) => `${name} (${codes.join("; ")})`).join("; ")}.`);
-  cite("Harita verileri: kıyı ve sınırlar Natural Earth; yükseklik NOAA National Centers for Environmental Information; yerleşim adları GeoNames (CC BY 4.0).");
-  flow.url("Depremin güncel çözümü: ", `${SITE}#${e.id}`, 9.5);
 
   doc.pages.forEach((p, i) => { if (i) { doc.ops = p.ops; doc.text(`${i + 1} / ${doc.pages.length}`, mid, 806, { size: 10, align: "center" }); } });
   return doc.save({ title: `${title(e)} depremi, ${size}, ${long(e.t0)}`, author: NAME, date: now });

@@ -163,7 +163,7 @@ export class Engine {
     if (kind === "acc") for (const c of x) { const m = mean(c); let v = 0; for (let i = 0; i < c.length; i++) c[i] = (v += c[i] - m) * 0.01; }
     const probs = this.picker.probs(x, flat);
     let y = null;
-    for (const ph of flat ? [0, 1] : [0]) for (const [t, prob] of peaks(probs[ph])) if (t > 1 && this.continuous(key, s + t)) {
+    for (const ph of flat ? [0, 1] : [0]) for (const [t, prob] of peaks(probs[ph])) if (t > 1 && (t < 29.6 || prob >= 0.5) && this.continuous(key, s + t)) {
       if (!ph) y ??= sosfilt(BAND, x[0].map(v => v - x[0][0])).map(Math.abs);
       const p = this.clipped(key, s + t - 30, s + t - 1, kind) ? null : this.merge(key, ph, s + t, prob, ph ? 0 : snr(y, t));       // kesik kaydın köşeleri varış gibi görünür
       seen.push(s + t);
@@ -211,7 +211,7 @@ export class Engine {
     const risen = p.snr < SNR3 && SNR3 <= snr;                                  // veri geldikçe sinyal belirginleşir
     p.snr = Math.max(p.snr, snr);
     if (prob <= p.prob + 0.02) return risen ? p : null;
-    if (p.ev && Math.abs(p.t - t) > 0.05) p.ev.dirty = true;
+    if (p.ev && Math.abs(p.t - t) > 0.03) p.ev.dirty = true;
     p.t = t; p.prob = prob;
     return p;
   }
@@ -501,7 +501,9 @@ export class Engine {
     const cand = [...ev.sta.entries()].filter(([, m]) => !m.stray && !m.low && m.stage === "S" && m.ml !== null).sort((a, b) => a[1].d - b[1].d);
     for (const [key, m] of cand) {
       if (rows.length >= 10) break;
-      const idx = this.assoc.idx.get(key), kind = this.kind[key], ends = this.waves.ends(key, kind);
+      const idx = this.assoc.idx.get(key), kind = this.kind[key];
+      if (!kind) continue;
+      const ends = this.waves.ends(key, kind);
       const flat = ends.slice(1).filter(e => e > s.t0 - 15), end = flat.length === 2 ? Math.min(...flat) : ends[0];
       if (!end) continue;
       const tp = picked.get(`${key}|0`) ?? s.t0 + lookup(this.tab, m.d, s.depth, P), ts = picked.get(`${key}|1`) ?? s.t0 + lookup(this.tab, m.d, s.depth, SG);

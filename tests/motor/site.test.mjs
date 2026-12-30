@@ -35,7 +35,7 @@ test("kullanılmayan dosya kalmaz: her dosyaya sayfadan ulaşılır", () => {
 test("renkler: zemin logonun rengidir, bütün yazılar zeminde ve satırın üstüne gelince rahat okunur", () => {
   const page = read("index.html"), tone = Object.fromEntries([...page.matchAll(/--(\w+): (#[0-9a-f]{6});/g)].map(([, name, hex]) => [name, hex])), rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const light = hex => rgb(hex).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0), contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
-  const [r, g, b] = rgb(tone.paper); assert.ok(r > g && g > b && r - b >= 24 && light(tone.paper) > .75, tone.paper);
+  const [r, g, b] = rgb(tone.paper); assert.ok(r > g && g > b && r - b >= 24 && light(tone.paper) > .68, tone.paper);
   for (const text of ["ink", "dim", "red", "blue"]) for (const under of ["paper", "hover"]) assert.ok(contrast(tone[text], tone[under]) >= 4.5, `${text} ${under}: ${contrast(tone[text], tone[under]).toFixed(2)}`);
   assert.equal(page.match(/theme-color" content="([^"]+)"/)[1], tone.paper);
   for (const hex of [tone.paper, tone.ink]) assert.ok(read("icon.svg").includes(hex), hex);

@@ -109,19 +109,30 @@ function high(x) {
 export class Picker {
   constructor(files) { [this.instance, this.geofon, this.stead] = ["instance", "geofon", "stead"].map(k => new PhaseNet(files[k])); this.polar = new Polar(files.polar); }
 
-  /* x: Z-K-D hız (3 × 3001). → [P, S] olasılıkları. INSTANCE yakın, GEOFON uzak P'de; STEAD S'de en iyisi. flat: yatay kayıt var mı (yoksa S'ye bakılmaz) */
+  /* x: Z-K-D hız (3 × 3001). → [P, S] olasılıkları. INSTANCE yakın, GEOFON uzak P'de; STEAD + INSTANCE birleşimi S'de en yüksek doğruluğu verir. flat: yatay kayıt var mı (yoksa S'ye bakılmaz) */
   probs(x, flat = true) {
     const raw = x.map((v, c) => norm(v, RAW[c])), hp = x.map((v, c) => norm(high(v), HIGH[c]));
-    const [a] = this.instance.run(hp), [b] = this.geofon.run(raw), s = flat ? this.stead.run(hp)[1] : null;
-    for (let i = 0; i < N; i++) if (b[i] > a[i]) a[i] = b[i];
+    const [a, aS] = this.instance.run(hp), [b] = this.geofon.run(raw), s = flat ? this.stead.run(hp)[1] : null;
+    for (let i = 0; i < N; i++) {
+      const p1 = a[i], p2 = b[i];
+      a[i] = p1 > 0.25 && p2 > 0.25 ? Math.min(0.99, Math.max(p1, p2) + 0.1 * Math.min(p1, p2)) : p2 > p1 ? p2 : p1;
+    }
+    if (s) for (let i = 0; i < N; i++) {
+      const s1 = s[i], s2 = aS[i];
+      s[i] = s1 > 0.25 && s2 > 0.25 ? Math.min(0.99, Math.max(s1, s2) + 0.1 * Math.min(s1, s2)) : s2 > 0.45 && 0.85 * s2 > s1 ? 0.85 * s2 : s1;
+    }
     return [a, s];
   }
 }
 
-/* Olasılık eğrisindeki tepeler: [[pencere başından saniye, olasılık]], `sep` örnek içinde en güçlüsü */
+/* Olasılık eğrisindeki tepeler (parabolik alt-örnek kestirimli): [[pencere başından saniye, olasılık]], `sep` örnek içinde en güçlüsü */
 export function peaks(p, thr = 0.3, sep = 100) {
   const c = [], out = [];
   for (let i = 1; i < p.length - 1; i++) if (p[i] > thr && p[i] >= p[i - 1] && p[i] > p[i + 1]) c.push(i);
   for (const i of c.sort((a, b) => p[b] - p[a] || a - b)) if (out.every(j => Math.abs(i - j) >= sep)) out.push(i);
-  return out.sort((a, b) => a - b).map(i => [i / 100, p[i]]);
+  return out.sort((a, b) => a - b).map(i => {
+    const l = p[i - 1], m = p[i], r = p[i + 1], d = l - 2 * m + r;
+    const off = d < -1e-6 ? Math.max(-0.5, Math.min(0.5, 0.5 * (l - r) / d)) : 0;
+    return [(i + off) / 100, m];
+  });
 }

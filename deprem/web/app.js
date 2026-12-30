@@ -21,7 +21,7 @@ export function h(tag, attrs = {}, ...kids) {
 
 /* ---------- liste ---------- */
 export const WINDOW = 72 * 3600;
-const SNAP = "sismar72", SNAP_MAX = 100, CACHE = new Map(), ERR = new Map(), ID_OK = /^[\w.-]{1,64}$/;
+const SNAP = "sismar72v2", SNAP_MAX = 100, CACHE = new Map(), ERR = new Map(), ID_OK = /^[\w.-]{1,64}$/;
 const memo = (k, p) => { if (CACHE.size > 30) CACHE.delete(CACHE.keys().next().value); CACHE.set(k, p); return p.then(v => (v == null && CACHE.delete(k), v)); };
 const urlOf = path => { const e = S.events.get(path.split("?")[0].split("/")[2]); return HOSTS[0] + path + (e ? `${path.includes("?") ? "&" : "?"}v=${e.updated}` : ""); };
 async function pull(url, how, bin, key) {

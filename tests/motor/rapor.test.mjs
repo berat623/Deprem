@@ -47,22 +47,24 @@ test("kapak: logo, altında yer ve büyüklük, altında tarih; hepsi ortalı; k
   assert.ok(cover.lines.some(l => l.text === "2026"), "logodaki yıl");
   assert.doesNotMatch(cover.text, /Boğaziçi|Kandilli|KRDAE/i);
 });
-test("bütün sayfalar sitenin zemin rengindedir, yazılar Times New Roman ölçülerindeki gömülü yazı tipiyledir, sayfalar numaralıdır", async () => {
+test("bütün sayfalar sitenin zemin rengindedir, yazılar Poppins gömülü yazı tipiyledir, sayfalar numaralıdır", async () => {
   const doc = await read(quake()), paper = fs.readFileSync(new URL("../../deprem/web/index.html", import.meta.url), "utf8").match(/--paper: #(\w{6})/)[1], rgb = [0, 2, 4].map(i => parseInt(paper.slice(i, i + 2), 16));
   for (const [i, p] of doc.pages.entries()) {
     assert.deepEqual(p.ops.split("\n")[1].split(" ").slice(0, 3).map(v => Math.round(v * 255)), rgb);
     if (i) assert.ok(p.lines.some(l => l.text === `${i + 1} / ${doc.pages.length}`), `${i + 1}. sayfanın numarası`);
   }
-  assert.ok(Object.values(doc.fonts).every(f => f.base.startsWith("SISMAR+LiberationSerif"))); assert.ok(doc.pages.length >= 8 && doc.pages.length <= 18, `${doc.pages.length} sayfa`);
+  assert.ok(Object.values(doc.fonts).every(f => f.base.startsWith("SISMAR+Poppins"))); assert.ok(doc.pages.length >= 6 && doc.pages.length <= 16, `${doc.pages.length} sayfa`);
 });
 test("her haritanın arkasında logo filigranı vardır", async () => {
   const doc = await read(quake()), maps = doc.pages.flatMap(p => [...p.ops.matchAll(/^%harita$/gm)]).length, marks = doc.pages.slice(1).flatMap(p => [...p.ops.matchAll(/\/A(\d+) gs\n(\S+ \S+ \S+ rg)\n[^\n]+ cm\n\/X1 Do/g)]);
   assert.ok(maps >= 5, `${maps} harita`); assert.equal(marks.length, maps);
   for (const [, a, color] of marks) assert.ok(a >= 6 && a <= 25 && color === INK, `${a} ${color}`);
 });
-test("bölümler ve değerler: bilgiler, şiddet, tektonik, odak mekanizması, hazırlık, kaynaklar", async () => {
+test("bölümler ve değerler: bilgiler, şiddet, tektonik, odak mekanizması; otomatik ibaresi, afete hazırlık ve kaynakça yoktur", async () => {
   const text = flat(await read(quake()));
-  for (const s of ["International Seismological Centre", "1. Deprem Bilgileri", "2. Depremin Şiddet Dağılımı", "3. Bölgenin Tektoniği, Depremselliği ve Deprem Tehlikesi", "4. Odak Mekanizması Çözümü", "5. Afete Hazırlık", "Kaynaklar", "38.9780° K", "43.7275° D", "22:40:38", "6.7 km", "moment tensörü", "85", "Muradiye", "VAN"]) assert.ok(text.includes(s), s);
+  for (const s of ["DEPREM ANALİZ RAPORU", "1. Deprem Bilgileri", "2. Depremin Şiddet Dağılımı", "3. Bölgenin Tektoniği, Depremselliği ve Deprem Tehlikesi", "4. Odak Mekanizması Çözümü", "38.9780° K", "43.7275° D", "22:40:38", "6.7 km", "moment tensörü", "85", "Muradiye", "VAN"]) assert.ok(text.includes(s), s);
+  assert.doesNotMatch(text, /\bKaynaklar\b/);
+  assert.doesNotMatch(text, /otomatik analiz raporu|Afete Hazırlık|Styron ve Pagani|Zhu ve Beroza|Woollam|Allen ve diğ\.|Bilal ve Askan|Worden|McKenzie|Reilinger|Şengör|Duman ve Emre|Emre ve diğ\.|ComCat|NCEI\/WDS/i);
   assert.match(text, /Doğu Anadolu/); assert.match(text, /1976/);                // Çaldıran
   const fm = flat(await read(quake({ kind: "fm" })));
   assert.match(fm, /ilk hareket yön/); assert.doesNotMatch(fm, /moment tensörü ters çözümü/);
@@ -88,8 +90,8 @@ test("açıların belirsizliği, motorun hesapladığından küçük yazılmaz",
   const say = async (quality, spread) => { const e = quake({ kind: "fm", quality }); e.mech[0].spread = spread; return flat(await read(e)).match(/açıların belirsizliği (.+?) olarak/)[1]; };
   assert.deepEqual([await say("A", 24), await say("A", 8), await say("B", 34), await say("C", 44), await say("C", 10)], ["yaklaşık 25°", "yaklaşık 15°", "yaklaşık 35°", "45° ve üzerinde", "30° ve üzerinde"]);
 });
-test("şiddet bağıntılarının geçerli olduğu aralık ve kaynakları yazılır", async () => {
-  const text = flat(await read(quake())); assert.match(text, /5\.0–7\.9 olan sığ kabuk depremleri/); assert.match(text, /Worden, C\. B\., Gerstenberger/); assert.match(text, /Derinlik belirsizliği \(%68\)/);
+test("şiddet bağıntılarının geçerli olduğu aralık yazılır, kaynakça atfı yoktur", async () => {
+  const text = flat(await read(quake())); assert.match(text, /5\.0–7\.9 olan sığ kabuk depremleri/); assert.match(text, /Derinlik belirsizliği \(%68\)/);
 });
 test("haritada açıklama kutusu büyük depremi örtmez, depreme adını veren ilçe yazılır", async () => {
   const doc = await read(quake()), map = doc.pages[1].lines.map(l => l.text); assert.ok(map.some(t => t === "Muradiye"), map.join("|"));

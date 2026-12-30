@@ -25,7 +25,7 @@ from PIL import Image
 
 ROOT = pathlib.Path(__file__).parent.parent
 W, S, E, N = BOX = 16, 29.5, 54, 48.5                                          # çizgilerin alanı; kabartma 18–52 D, 31–47 K
-PAPER = np.array([239, 223, 199])
+PAPER = np.array([243, 212, 188])
 KIND = {"Normal": 0, "Reverse": 1, "Dextral": 2, "Sinistral": 3, "Dextral-Normal": 4, "Dextral-Reverse": 5, "Sinistral-Normal": 6, "Sinistral-Reverse": 7, "Subduction_Thrust": 8, "Sinistral_Transform": 3}
 b64 = lambda b: base64.b64encode(b).decode()
 
