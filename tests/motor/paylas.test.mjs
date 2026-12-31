@@ -21,7 +21,8 @@ test("gönderi: X algoritmasına uygun biçim, süre (sn) içerir, ilk çözüm 
   const msg = text(VAN);
   assert.match(msg, /^🟡 #DEPREM \| 3\.1 ML\n📍 Açıkyol–Muradiye \(Van\)/);
   assert.match(msg, /📉 Derinlik: 8\.7 km\n⏱️ Süre: 4\.2 sn\n🕒 24\.12\.2026 12:32:21 \(TSİ\)/);
-  assert.match(msg, /#SonDakika #Van$/);
+  assert.match(msg, /#SonDakika #Van$/); assert.doesNotMatch(msg, /Hissettiniz/);
+  assert.ok(msg.includes(`\n🗺️ https://www.google.com/maps?q=${VAN.lat},${VAN.lon}\n`));
   assert.ok(!/İlk çözüm|güncellenebilir|değişebilir/i.test(msg));
   assert.ok(msg.length <= 280);
   const big = text({ ...VAN, place: "Ege Denizi", near: undefined, depth: 10, dur: undefined, mag: 4.5 });
