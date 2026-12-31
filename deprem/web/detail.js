@@ -1,5 +1,5 @@
 /* Bir depremin çözüm bülteni: konum haritası, büyüklük, fay düzlemi, şiddet, istasyonlar, dalga kayıtları. Listede satıra dokununca yüklenir */
-import { GRADE, S, h, kind, num, now, place, report, size, when } from "./app.js";
+import { S, h, kind, num, place, report, size, when } from "./app.js";
 import { P, SW, ball, depthCurve, fits, section } from "./charts.js";
 import { OsmMap, svg } from "./map.js";
 import { mechanism } from "./motor/store.js";
@@ -8,7 +8,6 @@ const RAD = Math.PI / 180, ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII"
 const FELT = ["", "hissedilmez", "çok hafif", "hafif", "orta", "kuvvetli", "çok kuvvetli", "hasar yapabilir", "yıkıcı", "çok yıkıcı", "ağır yıkıcı"];
 const step = x => Math.max(1, Math.min(10, Math.round(x))), km = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos(a.lat * RAD)) * 111.2;
 const span = s => s < 120 ? `${Math.round(s)} sn` : `${num(s / 60, s < 600 ? 1 : 0)} dk`;
-const settled = v => v.status === "kesin" || now() - v.t0 > 1800;                // motor yeniden açıldıysa son durum yazılmamış olabilir
 
 /* Sadeleştirilmiş ayrıntı (?slim=1) ve tek bileşenlik ikili dalga akışı (SW1) açıcıları */
 export const unpackDetail = v => v?._s ? { ...v, stations: v.stations.map(([key, d, lat, lon, p, pres, s, sres, ml, pga, mmi]) => ({ key, d, lat, lon, p, pres, s, sres, ml, pga, mmi })) } : v;
@@ -55,10 +54,6 @@ function summary(v) {
     ["Konum", `${num(v.lat, 4)} K, ${num(v.lon, 4)} D`],
     near.near && ["En yakın yerleşim", `${near.near}, ${num(near.km)} km ${near.dir}${near.dir.endsWith("i") ? "nde" : "nda"}`],
     ["Şiddet (tahmin)", h("b", {}, v.intensity.roman), `, ${FELT[step(v.intensity.max)]}`],
-    ["Nitelik", `${v.grade}, ${GRADE[v.grade]}`],
-    ["Kapsama", `${v.gap}° açıklık, en yakın ${num(v.dmin, 0)} km, artık ${num(v.rms, 2)} sn`],
-    ["İlk çözüm", `${span(v.first.delay)} sonra, ${num(v.first.mag)}, ${v.first.nsta} istasyon`],
-    ["Durum", settled(v) ? "Son otomatik çözüm" : v.status === "ilk" ? "İlk çözüm, düzeliyor" : "Veri geldikçe düzeliyor"],
   ]);
 }
 function fault(v, w, fold, path, pane) {

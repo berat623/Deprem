@@ -42,7 +42,6 @@ export function magOf(ev) {
 const round = (x, n = 0) => +x.toFixed(n) + 0, ints = a => Array.from(a, v => Math.round(v) + 0), stamp = t => new Date(t * 1000).toISOString();
 /* Hem P'si hem S'si okunan istasyon sayısı */
 const both = m => { const s = keysOf(m.filter(p => p.ph)); return [...keysOf(m.filter(p => !p.ph))].filter(k => s.has(k)).length; };
-const quarter = (v, marks) => { const k = marks.findIndex(m => v <= m); return k < 0 ? marks.length : k; };
 
 export class Engine {
   constructor({ inv, calibration = {}, places, picker, table = buildTable(), learned = new Learner(table, calibration), assoc = new Associator(inv, table, learned), clock = () => Date.now() / 1000, notify = () => {}, known = () => null, info = () => {}, warn = console.warn }) {
@@ -715,11 +714,6 @@ export class Engine {
     for (const e of this.views(ev)) this.notify("event", e);
   }
 
-  grade(ev) {
-    const s = ev.sol, n = keysOf(ev.members).size;
-    return "ABCD"[Math.max(quarter(s.gap, [135, 200, 270]), n >= 10 ? 0 : n >= 7 ? 1 : 2, quarter(s.smaj, [4, 9, 20]), quarter(s.rms, [.7, 1.1]))];
-  }
-
   /* Depremin JSON'a yazılabilir tam görünümü */
   view(ev, status = null) {
     const s = ev.sol, [mag, kind, err, nmag] = magOf(ev), rows = new Map(), row = (key, d) => { if (!rows.has(key)) rows.set(key, { key, d: round(d, 1) }); return rows.get(key); };
@@ -730,7 +724,7 @@ export class Engine {
     }
     for (const r of rows.values()) { r.lat = this.inv[r.key].lat; r.lon = this.inv[r.key].lon; }
     const out = { id: ev.id, t0: round(s.t0, 2), lat: round(s.lat, 4), lon: round(s.lon, 4), depth: round(s.depth, 1), fixed: s.fixed, zerr: round(s.zerr, 1), smaj: round(s.smaj, 1), smin: round(s.smin, 1), saz: round(s.saz), gap: round(s.gap), dmin: round(s.dmin, 1), rms: round(s.rms, 2),
-      nsta: keysOf(ev.members).size, npick: ev.members.length, mag: round(mag, 1), magtype: kind, magerr: round(err, 2), nmag, grade: this.grade(ev), status: status ?? (ev.early ? "ilk" : "otomatik"), born: round(ev.born, 1), updated: round(this.clock(), 1),
+      nsta: keysOf(ev.members).size, npick: ev.members.length, mag: round(mag, 1), magtype: kind, magerr: round(err, 2), nmag, status: status ?? (ev.early ? "ilk" : "otomatik"), born: round(ev.born, 1), updated: round(this.clock(), 1),
       rev: REV, first: ev.first, history: ev.history, stations: [...rows.values()].sort((a, b) => a.d - b.d), place: this.places.describe(s.lat, s.lon) };
     if (ev.dur != null) out.dur = round(ev.dur, 1);
     if (ev.ml) out.ml = { value: round(ev.ml[0], 2), err: round(ev.ml[1], 2), n: ev.ml[2] };

@@ -4,7 +4,7 @@ import test from "node:test";
 import { Share, buffer } from "../../bulut/src/paylas.js";
 import { text } from "../../bulut/src/metin.js";
 
-const VAN = { id: "20261224093221", t0: 1798104741, lat: 38.97, lon: 43.7, depth: 8.7, dur: 4.2, mag: 3.1, magtype: "ML", grade: "A", nsta: 26, place: "Muradiye (Van)", near: "Açıkyol" };
+const VAN = { id: "20261224093221", t0: 1798104741, lat: 38.97, lon: 43.7, depth: 8.7, dur: 4.2, mag: 3.1, magtype: "ML", nsta: 26, place: "Muradiye (Van)", near: "Açıkyol" };
 /* Kayıt gerçek depo gibi kopya tutar; saat ve Buffer elde */
 function kur(saved = new Map()) {
   if (!saved.has("acilis")) saved.set("acilis", true);
@@ -52,9 +52,9 @@ test("bir deprem bir kez paylaşılır: güncellenince, kimliği değişince ve 
   assert.equal(s.posts.length, 2);
 });
 
-test("3.0 altı, ön büyüklükte, zayıf, az istasyonlu ya da eski deprem paylaşılmaz; koşul sonradan sağlanınca paylaşılır", async () => {
+test("3.0 altı, ön büyüklükte, az istasyonlu ya da eski deprem paylaşılmaz; koşul sonradan sağlanınca paylaşılır", async () => {
   const s = kur();
-  for (const e of [{ mag: 2.94 }, { magtype: "MLp" }, { grade: "D" }, { nsta: 7 }]) await s.event(e);
+  for (const e of [{ mag: 2.94 }, { magtype: "MLp" }, { nsta: 7 }]) await s.event(e);
   assert.equal(s.posts.length, 0);
   await s.event({ mag: 2.95 });
   assert.equal(s.posts.length, 1);

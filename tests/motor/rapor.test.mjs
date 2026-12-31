@@ -18,7 +18,7 @@ function quake({ lat = 38.978, lon = 43.7275, depth = 6.7, mag = 3.2, kind = "mt
   else Object.assign(sol, { n: 14, misfit: .11 });
   const top = intensity.predict(mag, Math.max(depth, 2)), radii = Object.fromEntries([3, 4, 5, 6, 7, 8, 9].map(l => [l, Math.round(intensity.radius(mag, depth, l - .5))]).filter(([, r]) => r >= 1));
   const stations = Array.from({ length: nsta }, (_, i) => { const d = 20 + 9 * i, az = i * 47 % 360; return { key: `KO.S${i}`, d, az, p: T0 + d / 6, pres: .1, pprob: .9, ...(i % 2 ? { s: T0 + d / 3.5, sres: -.2, sprob: .8 } : {}), ...(i % 3 ? { ml: mag, pga: 1.5 / (i + 1), pgv: .02, mmi: 1.4 } : {}), lat: lat + d / 111 * Math.cos(az * Math.PI / 180), lon: lon + d / 88 * Math.sin(az * Math.PI / 180) }; });
-  return { id: "20261223194035", t0: T0, lat, lon, depth, fixed: false, zerr: 2, smaj: 3.4, smin: 2, saz: 135, gap: 93, dmin: 24.7, rms: .49, nsta, npick: 40, mag, magtype: "ML", magerr: .2, nmag: 8, grade: "A", status: "kesin", born: T0 + 40, updated: T0 + 900,
+  return { id: "20261223194035", t0: T0, lat, lon, depth, fixed: false, zerr: 2, smaj: 3.4, smin: 2, saz: 135, gap: 93, dmin: 24.7, rms: .49, nsta, npick: 40, mag, magtype: "ML", magerr: .2, nmag: 8, status: "kesin", born: T0 + 40, updated: T0 + 900,
     first: { delay: 41.3, lat, lon, mag, nsta: 5 }, history: [], stations, place: PLACES.describe(lat, lon), ml: { value: mag, err: .2, n: 8 },
     intensity: { max: top, roman: intensity.roman(top), radii, towns: PLACES.around(lat, lon, 300).map(t => ({ ...t, i: Math.round(10 * intensity.predict(mag, Math.hypot(t.d, depth))) / 10 })).filter(t => t.i >= 2.5).slice(0, 24) }, mech: [sol], ...more };
 }
@@ -64,7 +64,7 @@ test("bölümler ve değerler: bilgiler, şiddet, tektonik, odak mekanizması; o
   const text = flat(await read(quake()));
   for (const s of ["DEPREM ANALİZ RAPORU", "1. Deprem Bilgileri", "2. Depremin Şiddet Dağılımı", "3. Bölgenin Tektoniği, Depremselliği ve Deprem Tehlikesi", "4. Odak Mekanizması Çözümü", "38.9780° K", "43.7275° D", "22:40:38", "6.7 km", "moment tensörü", "85", "Muradiye", "VAN"]) assert.ok(text.includes(s), s);
   assert.doesNotMatch(text, /\bKaynaklar\b/);
-  assert.doesNotMatch(text, /otomatik analiz raporu|Afete Hazırlık|Styron ve Pagani|Zhu ve Beroza|Woollam|Allen ve diğ\.|Bilal ve Askan|Worden|McKenzie|Reilinger|Şengör|Duman ve Emre|Emre ve diğ\.|ComCat|NCEI\/WDS/i);
+  assert.doesNotMatch(text, /otomatik analiz raporu|Afete Hazırlık|Çözüm niteliği|Çözümün niteliği|undefined|Styron ve Pagani|Zhu ve Beroza|Woollam|Allen ve diğ\.|Bilal ve Askan|Worden|McKenzie|Reilinger|Şengör|Duman ve Emre|Emre ve diğ\.|ComCat|NCEI\/WDS/i);
   assert.match(text, /Doğu Anadolu/); assert.match(text, /1976/);                // Çaldıran
   const fm = flat(await read(quake({ kind: "fm" })));
   assert.match(fm, /ilk hareket yön/); assert.doesNotMatch(fm, /moment tensörü ters çözümü/);

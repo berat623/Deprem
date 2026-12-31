@@ -2,7 +2,8 @@
    Ücretsiz planda günde 100 bin satır yazılabilir (dizinin her kaydı da bir satır), 5 milyon satır okunabilir, 1 GB yer vardır */
 import { brief, earlier, intensityOf, newest, same } from "../../deprem/web/motor/store.js";
 
-const parseBrief = raw => { const b = JSON.parse(raw); if (!b.intensity) { const i = intensityOf(b); if (i) b.intensity = i; } return b; };
+const parseBrief = raw => { const b = JSON.parse(raw); delete b.grade; if (!b.intensity) { const i = intensityOf(b); if (i) b.intensity = i; } return b; };
+const parseFull = raw => { const e = JSON.parse(raw); delete e.grade; return e; };
 
 const pipe = (data, through) => new Response(new Response(data).body.pipeThrough(through));
 export const inflate = data => pipe(data, new DecompressionStream("gzip")).text();
@@ -50,8 +51,8 @@ export class Store {
   cancel(id) { this.list.delete(id); for (const t of ["event", "wave", "report", "attempt"]) { this.fresh.delete(`${t} ${id}`); this.put(`${t} ${id}`, `DELETE FROM ${t} WHERE id = ?`, id); } }
   recent(since, minmag = -9) { return since >= this.from ? newest(this.list, since, minmag) : this.run("SELECT brief FROM event WHERE t0 >= ? AND mag >= ? ORDER BY t0 DESC LIMIT 5000", since, minmag).map(r => parseBrief(r.brief)); }
   before(t, n) { const near = earlier(this.list, t, n).filter(e => e.t0 >= this.from); return near.length === n ? near : [...near, ...this.run("SELECT brief FROM event WHERE t0 < ? ORDER BY t0 DESC LIMIT ?", Math.min(t, this.from), n - near.length).map(r => parseBrief(r.brief))]; }
-  get(id) { const full = this.held("event", "full", id); return full ? JSON.parse(full) : null; }
-  between(a, b, n) { return this.run("SELECT full FROM event WHERE t0 > ? AND t0 < ? ORDER BY t0 LIMIT ?", a, b, n).map(r => JSON.parse(r.full)); }
+  get(id) { const full = this.held("event", "full", id); return full ? parseFull(full) : null; }
+  between(a, b, n) { return this.run("SELECT full FROM event WHERE t0 > ? AND t0 < ? ORDER BY t0 LIMIT ?", a, b, n).map(r => parseFull(r.full)); }
   async saveWaves(id, data) { const file = new Uint8Array(await pipe(JSON.stringify(data), new CompressionStream("gzip")).arrayBuffer()); if (this.list.has(id)) this.put(`wave ${id}`, WAVE, id, file); }       // sıkıştırılırken geri çekilmiş olabilir
   waves(id) { const data = this.held("wave", "data", id); return data ? new Uint8Array(data) : null; }
   saveReport(id, file, at) { if (file) this.run(REPORT, id, at, file.name, file.data); else this.run("DELETE FROM report WHERE id = ?", id); }

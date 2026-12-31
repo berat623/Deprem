@@ -10,7 +10,7 @@ const FRESH = 1200, DOUBT = 180;                                                
 const LIST = "paylasilan", OPEN = "acilis", CHAN = "kanal";
 const HELLO = "SİSMAR otomatik deprem paylaşımı açıldı.\nTürkiye ve yakın çevresinde M 3.0 ve üzeri depremler, çözüldüğü anda burada.\n#deprem";      // ilk bağlantıda bir kez: kurulumun çalıştığı görülsün
 
-const worth = (e, min) => Math.round(e.mag * 10) >= 10 * min && e.magtype !== "MLp" && e.grade !== "D" && e.nsta >= 8;      // MLp: ilk saniyelerin ön büyüklüğü, çoğu kez yüksek çıkar
+const worth = (e, min) => Math.round(e.mag * 10) >= 10 * min && e.magtype !== "MLp" && e.nsta >= 8;      // MLp: ilk saniyelerin ön büyüklüğü, çoğu kez yüksek çıkar
 const correction = p => `DÜZELTME\n${date(p.t0, 16)} için paylaştığımız ${p.place} depremi sonraki verilerle doğrulanmadı, çözüm geri çekildi.`;
 
 export class Share {

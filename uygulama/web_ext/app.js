@@ -5,7 +5,6 @@ const HOSTS = MOTOR.split(" ").filter(Boolean);
 const NATIVE = () => globalThis.SismarNative ?? null;
 
 /* ---------- yazı ve mesafe ---------- */
-export const GRADE = { A: "çok iyi", B: "iyi", C: "orta", D: "zayıf" };
 export const num = (x, d = 1) => x == null ? "–" : (Math.round(x * 10 ** d) / 10 ** d || 0).toFixed(d);
 export const when = t => { const s = new Date((t + 10800) * 1000).toISOString(); return [s.slice(0, 10).split("-").reverse().join("."), s.slice(11, 19)]; };
 export const size = m => m < 1.95 ? "m0" : m < 2.95 ? "m2" : m < 3.95 ? "m3" : m < 4.95 ? "m4" : "m5";
@@ -105,11 +104,11 @@ function row(e) {
     h("td", {}, date.slice(0, 5), h("span", {}, date.slice(5))), h("td", {}, time), h("td", {}, num(e.lat, 4)), h("td", {}, num(e.lon, 4)), h("td", {}, num(e.depth)),
     h("td", {}, h("b", {}, (e.magtype === "MLp" ? "~" : "") + num(e.mag)), ` ${kind(e.magtype)}`),
     h("td", {}, h("a", { href: `#${e.id}` }, place(e)), e.fault ? h("div", { class: "marks" }, h("abbr", { title: "Fay düzlemi çözüldü" }, "◑"), e.pdf ? report(e) : "") : ""),
-    h("td", {}, e.nsta), h("td", {}, e.grade, h("span", {}, ` ${GRADE[e.grade]}`)));
+    h("td", {}, e.nsta));
 }
 function count() {
   $("#count").textContent = S.events.size ? `Son 72 saatte otomatik çözülen ${S.total} deprem` : "Son depremler";
-  if (!S.events.size) body.replaceChildren(h("tr", {}, h("td", { colspan: 9 }, "Son 72 saatte çözülmüş deprem yok. İstasyonlar dinleniyor, yeni deprem kendiliğinden görünür.")));
+  if (!S.events.size) body.replaceChildren(h("tr", {}, h("td", { colspan: 8 }, "Son 72 saatte çözülmüş deprem yok. İstasyonlar dinleniyor, yeni deprem kendiliğinden görünür.")));
 }
 function put(e) {
   const old = rowOf(e.id), tr = row(e);

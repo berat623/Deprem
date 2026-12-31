@@ -500,13 +500,12 @@ public final class MainActivity extends Activity {
                 String id = e.optString("id", "");
                 double mag = e.optDouble("mag", 0);
                 String magType = e.optString("magtype", "ML");
-                String grade = e.optString("grade", "D");
                 int nsta = e.optInt("nsta", 0);
                 double t0 = e.optDouble("t0", 0);
                 double now = System.currentTimeMillis() / 1000.0;
                 if (id.isEmpty() || now - t0 > 1800.0) return;
                 if (Math.round(mag * 10.0) < Math.round(prefs.minMag() * 10.0)) return;
-                if ("MLp".equals(magType) || "D".equals(grade) || nsta < 8) return;
+                if ("MLp".equals(magType) || nsta < 8) return;
                 double lat = e.optDouble("lat", Double.NaN);
                 double lon = e.optDouble("lon", Double.NaN);
                 int maxKm = prefs.maxKm();

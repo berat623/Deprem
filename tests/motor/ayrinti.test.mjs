@@ -18,7 +18,7 @@ class Item extends El {
   getContext() { return new Proxy({}, { get: (_, k) => (...a) => { if (k === "fillText") this.words.push(a[0]); if (k === "lineTo") this.points = (this.points ?? 0) + 1; }, set: () => true }); }
 }
 const T0 = 1.7e9, waves = [...Array(24)].map((_, i) => ({ key: `KO.S${i}`, d: 10 * i, t: T0 - 5, sps: 20, p: T0 + 3, s: T0 + 5, x: [0, 1, 2].map(() => [...Array(2600)].map((_, k) => Math.round(900 * Math.sin(k * 1.9)))) }));
-const quake = { id: "1", updated: 5, t0: T0, lat: 39, lon: 30, depth: 7, dur: 4.2, zerr: 2, mag: 2.1, magtype: "ML", magerr: .1, nmag: 4, smaj: 2, smin: 1, saz: 0, grade: "B", nsta: 24, npick: 30, gap: 90, dmin: 5, rms: .2, status: "kesin", mech: [], stations: [], history: [],
+const quake = { id: "1", updated: 5, t0: T0, lat: 39, lon: 30, depth: 7, dur: 4.2, zerr: 2, mag: 2.1, magtype: "ML", magerr: .1, nmag: 4, smaj: 2, smin: 1, saz: 0, nsta: 24, npick: 30, gap: 90, dmin: 5, rms: .2, status: "kesin", mech: [], stations: [], history: [],
   place: { name: "Emet (Kütahya)", near: "Emet", km: 2, dir: "kuzey" }, intensity: { radii: {}, roman: "II", max: 2, towns: [] }, first: { delay: 20, mag: 2, nsta: 5 } };
 let resize; const watch = new Map(), asked = [], seen = (target, isIntersecting) => watch.get(target)?.([{ target, isIntersecting }]);
 const { page } = open({}, { innerWidth: 375, devicePixelRatio: 3, setInterval() {}, WebSocket: class {}, ResizeObserver: class { observe() {} }, IntersectionObserver: class { constructor(f) { this.f = f; } observe(t) { watch.set(t, this.f); } disconnect() { for (const [t, f] of watch) if (f === this.f) watch.delete(t); } },
@@ -47,12 +47,13 @@ test("seyreltilen çizgi görüntüyü bozmaz: her pikselin en küçük ve en b�
   assert.ok(keep.length <= 2 * Math.ceil(d.length / 7.3), `${keep.length}`);
   assert.deepEqual(thin([5, 1, 9], i => 10 * i), [0, 1, 2]);                    // geniş ekranda bütün örnekler kalır
 });
-test("ayrıntıda paylaşım metni, belirsizlik aralığı (±) ve kullanılan veri yoktur; derinliğin hemen altında kesin ölçülen süre (sn) gösterilir", async () => {
+test("ayrıntıda paylaşım metni, belirsizlik aralığı (±), kullanılan veri, nitelik, kapsama, ilk çözüm ve durum yoktur; derinliğin hemen altında kesin ölçülen süre (sn) gösterilir", async () => {
   const { pane } = await show(), words = n => (n.kids ?? []).flatMap(k => k?.kids ? words(k) : [String(k)]);
   const all = words(pane);
   assert.ok(!all.some(t => t.includes("Paylaşım metni")), "Paylaşım metni kaldırılmış olmalı");
-  assert.ok(!all.some(t => /tahmini|~|±|Kullanılan veri/.test(t)), "Belirsizlik (±), tahmini süre ve kullanılan veri olmamalı");
+  assert.ok(!all.some(t => /tahmini|~|±|Kullanılan veri|Nitelik|Kapsama|İlk çözüm|Durum/.test(t)), "İstenmeyen alanlar olmamalı");
   const dts = pane.all("dt").map(d => words(d).join(""));
+  for (const ban of ["Nitelik", "Kullanılan veri", "Kapsama", "İlk çözüm", "Durum"]) assert.ok(!dts.includes(ban), ban);
   const di = dts.indexOf("Derinlik");
   assert.ok(di >= 0 && dts[di + 1] === "Süre", `dt sırası: ${dts.join(", ")}`);
   const dds = pane.all("dd").map(d => words(d).join(""));
@@ -92,8 +93,8 @@ test("sıkışık ayrıntı (?slim=1) ve tek bileşenlik ikili dalga akışı (S
     ],
     stations: [{ key: "KO.S0", d: 12.3, az: 45, p: T0 + 2, pres: 0.1, pprob: 0.9, s: T0 + 4, sres: -0.2, sprob: 0.8, ml: 2.1, pga: 1.5, pgv: 0.1, mmi: 3.2, pol: 1, lat: 39.123456, lon: 30.654321 }],
   };
-  const slim = packDetail(full), opened = detail.unpackDetail(slim);
-  assert.equal(slim._s, 1); assert.equal(slim.mech.length, 1); assert.equal(slim.mech[0].fits, undefined); assert.equal(slim.mech[0].hasFits, 1);
+  const slim = packDetail({ ...full, grade: "B" }), opened = detail.unpackDetail(slim);
+  assert.equal(slim._s, 1); assert.equal("grade" in slim, false); assert.equal(slim.mech.length, 1); assert.equal(slim.mech[0].fits, undefined); assert.equal(slim.mech[0].hasFits, 1);
   assert.equal(opened.stations[0].key, "KO.S0"); assert.equal(opened.stations[0].p, T0 + 2); assert.equal(opened.stations[0].pga, 1.5); assert.equal(opened.stations[0].lat, 39.1235);
 
   const sampleWaves = [

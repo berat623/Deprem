@@ -2,7 +2,7 @@
 import { dist } from "./geo.js";
 import { predict, roman } from "./intensity.js";
 
-const KEYS = ["id", "t0", "lat", "lon", "depth", "dur", "mag", "magtype", "grade", "status", "nsta", "npick", "updated", "twin"];         // twin: aynı yerde saniyeler arayla olan öbür depremin kimliği
+const KEYS = ["id", "t0", "lat", "lon", "depth", "dur", "mag", "magtype", "status", "nsta", "npick", "updated", "twin"];         // twin: aynı yerde saniyeler arayla olan öbür depremin kimliği
 /* Her deprem için geriye dönük uyumlu şiddet tahmini (MMI) */
 export function intensityOf(e) {
   if (e?.intensity?.max != null && e?.intensity?.roman) return { max: +Number(e.intensity.max).toFixed(1), roman: e.intensity.roman };

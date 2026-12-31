@@ -17,11 +17,10 @@ export function packDetail(e) {
       mech = [{ ...rest, n: m.n ?? fits.length, hasFits: 1 }];
     } else mech = [m];
   }
-  const { born, rev, ml, first, ...core } = e;
+  const { born, rev, ml, first, grade, ...core } = e;
   return {
     ...core,
     ...(ml ? { ml: { value: ml.value } } : {}),
-    ...(first ? { first: { delay: first.delay, mag: first.mag, nsta: first.nsta } } : {}),
     _s: 1,
     mech,
     stations: e.stations.map(s => [

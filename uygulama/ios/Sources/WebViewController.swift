@@ -206,9 +206,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKScriptM
                   let mag = (e["mag"] as? NSNumber)?.doubleValue,
                   (mag * 10).rounded() >= (Prefs.shared.minMag * 10).rounded() else { return }
             let magType = e["magtype"] as? String ?? "ML"
-            let grade = e["grade"] as? String ?? "D"
             let nsta = (e["nsta"] as? NSNumber)?.intValue ?? 0
-            if magType == "MLp" || grade == "D" || nsta < 8 { return }
+            if magType == "MLp" || nsta < 8 { return }
             let lat = (e["lat"] as? NSNumber)?.doubleValue
             let lon = (e["lon"] as? NSNumber)?.doubleValue
             if Prefs.shared.maxKm > 0, Prefs.shared.hasLoc, let la = lat, let lo = lon {

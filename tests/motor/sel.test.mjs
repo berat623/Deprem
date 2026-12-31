@@ -93,7 +93,7 @@ test("günlük sınır dolduysa nesne hata verir: kapı bunu da hatırlar", asyn
 });
 
 test("canlı bağlantı kurulamıyorsa liste motorun saklanan yanıtından, o da yoksa sitenin kendi kopyasından gelir", async () => {
-  const start = 1798070400, quake = (id, ago) => ({ id, t0: start - ago, lat: 38.2, lon: 38.3, depth: 9, mag: 5.1, magtype: "ML", grade: "B", nsta: 25, place: "Pütürge (Malatya)", updated: start }), sockets = [], asked = [];
+  const start = 1798070400, quake = (id, ago) => ({ id, t0: start - ago, lat: 38.2, lon: 38.3, depth: 9, mag: 5.1, magtype: "ML", nsta: 25, place: "Pütürge (Malatya)", updated: start }), sockets = [], asked = [];
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: start * 1000 });
   let up = false, files = { "https://b.dev/api/hello": { now: start - 20, tiles: "", total: 1, events: [quake("a", 900)] } };
   const { node, page, fire } = open({ depo: "x/y", motor: "https://a.dev/ https://b.dev/" }, { WebSocket: class { constructor(url) { this.url = url; sockets.push(this); setImmediate(() => up ? this.onopen() : this.onclose()); } close() {} }, fetch: async url => { asked.push(url = String(url)); return { ok: url in files, json: async () => files[url] }; } });

@@ -112,9 +112,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                       let mag = Self.numVal(e["mag"]),
                       (mag * 10).rounded() >= (minMag * 10).rounded() else { continue }
                 let magType = e["magtype"] as? String ?? "ML"
-                let grade = e["grade"] as? String ?? "D"
                 let nsta = (e["nsta"] as? NSNumber)?.intValue ?? 0
-                if magType == "MLp" || grade == "D" || nsta < 8 { continue }
+                if magType == "MLp" || nsta < 8 { continue }
 
                 let lat = Self.numVal(e["lat"])
                 let lon = Self.numVal(e["lon"])

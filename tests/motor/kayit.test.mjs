@@ -13,9 +13,11 @@ function limited() { const d = db(), sql = { writes: 0, full: false, exec(q, ...
 
 for (const [name, make] of [["bellek", () => new Memory()], ["SQLite", () => open()]]) test(`kayıt (${name}): kaydet, listele, geri çek`, async () => {
   const s = make();
-  s.save(quake("a", NOW - 9e5, 4.2)); s.save(quake("b", NOW - 100, 1.5)); s.save(quake("c", NOW - 50, 3)); s.save(quake("b", NOW - 99, 1.7, { npick: 12 }));
+  s.save(quake("a", NOW - 9e5, 4.2, { grade: "A" })); s.save(quake("b", NOW - 100, 1.5)); s.save(quake("c", NOW - 50, 3)); s.save(quake("b", NOW - 99, 1.7, { npick: 12 }));
   assert.deepEqual(s.recent(NOW - 8e5).map(e => [e.id, e.mag]), [["c", 3], ["b", 1.7]]);
   assert.deepEqual(s.recent(0, 2).map(e => e.id), ["c", "a"]);
+  assert.equal("grade" in s.recent(0)[0], false);
+  if (name === "SQLite") assert.equal("grade" in s.get("a"), false);
   assert.equal(s.recent(0)[0].place, "Yer (İl)"); assert.ok(!("stations" in s.recent(0)[0]));
   assert.deepEqual(s.get("b").stations, [1, 2, 3]); assert.equal(s.get("yok"), null);
   assert.deepEqual(s.known(NOW - 95, 38.5, 39), ["b", 12]); assert.equal(s.known(NOW - 95, 40, 39), null); assert.equal(s.known(NOW - 5, 38, 39), null);
