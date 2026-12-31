@@ -20,7 +20,7 @@ import { MAX_HOURS, MAX_URL, SEC_HEADERS, busy, fail, gate, limited, preflight }
 import { Store, inflate } from "./kayit.js";
 import { Quota } from "./kota.js";
 import { cleanDetail, gzipBytes, packDetail, packWaves } from "./paket.js";
-import { Share, buffer } from "./paylas.js";
+import { LATE, Share, buffer } from "./paylas.js";
 import { FORMAT, filename, report, unzip } from "./rapor.js";
 
 const BREATH = 8000;                                                            // ms; motor, nesneye istek gelmeden en çok bu kadar çalışır: açılışta birikmiş veri işlenirken nabız kuyrukta kalıp 30 s'lik işlemci hakkı bitiyor, nesne iki dakikada bir düşüyordu (31.12.2026)
@@ -99,6 +99,7 @@ export class Motor extends DurableObject {
       this.snaps = new Map();
       this.durs = new Map();
       this.service.start();
+      for (const e of this.store.recent(Date.now() / 1000 - LATE, 4)) this.share?.see({ type: "event", event: e }).catch(e => console.warn(`paylaşım: ${e.stack}`));         // motor kapalıyken ya da takılmışken kaçan büyük deprem
     });
   }
   /* Son istekten beri BREATH geçtiyse nesne kendine istek gönderir ve işlenmesini bekler; bu sırada biriken paketler ve ziyaretçiler de sıraya girer */

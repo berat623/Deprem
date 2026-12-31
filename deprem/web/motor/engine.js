@@ -745,7 +745,7 @@ export class Engine {
 
   publish(ev, now) {
     const s = ev.sol, [mag, kind] = magOf(ev), [a, b, c, d] = config.region;
-    if (mag === null || !(a <= s.lat && s.lat <= b && c <= s.lon && s.lon <= d) || !ev.shown && !this.felt(ev)) return;
+    if (mag === null || !ev.shown && (!(a <= s.lat && s.lat <= b && c <= s.lon && s.lon <= d) || !this.felt(ev))) return;            // yayımlanmış depremin yeri bölgeden taşsa da güncellemesi sürer
     if (!this.dedupe(ev)) return;
     this.name(ev);
     if (ev.members.length < ev.floor) return;

@@ -6,11 +6,13 @@ import { dist } from "../../deprem/web/motor/geo.js";
 /* [son 24 saatteki, son 30 gündeki gönderi sayısı, paylaşılacak en küçük büyüklük]. X tiksiz hesapta günde 50 gönderiye, Buffer ücretsiz planda 30 günde 1.000 isteğe izin verir:
    büyük bir artçı dizisinde küçükler payı bitirmesin diye sınır yükselir */
 const STEPS = [[42, 850, 3], [Infinity, Infinity, 4]];
-const FRESH = 1200, DOUBT = 180;                                                // s: bundan eski deprem paylaşılmaz; geri çekilen deprem bu sürede dönmezse düzeltme yapılır
+export const LATE = 6 * 3600;                                                   // s: 4.0 ve üzeri, geç çözülse de bu süre içinde paylaşılır
+const FRESH = 1200, DOUBT = 180;                                                // s: bundan eski küçük deprem paylaşılmaz; geri çekilen deprem bu sürede dönmezse düzeltme yapılır
 const LIST = "paylasilan", OPEN = "acilis", CHAN = "kanal";
 const HELLO = "SİSMAR otomatik deprem paylaşımı açıldı.\nTürkiye ve yakın çevresinde M 3.0 ve üzeri depremler, çözüldüğü anda burada.\n#deprem";      // ilk bağlantıda bir kez: kurulumun çalıştığı görülsün
 
 const worth = (e, min) => Math.round(e.mag * 10) >= 10 * min && e.magtype !== "MLp" && e.nsta >= 8;      // MLp: ilk saniyelerin ön büyüklüğü, çoğu kez yüksek çıkar
+const fresh = (e, now) => now - e.t0 < (Math.round(e.mag * 10) >= 40 ? LATE : FRESH);
 const correction = p => `DÜZELTME\n${date(p.t0, 16)} için paylaştığımız ${p.place} depremi sonraki verilerle doğrulanmadı, çözüm geri çekildi.`;
 
 export class Share {
@@ -32,7 +34,7 @@ export class Share {
     if (m.type === "event") {
       const p = this.sent.find(p => p.id === e.id || Math.abs(p.t0 - e.t0) < 20 && dist(p.lat, p.lon, e.lat, e.lon) < 150);
       if (p?.gone) { p.id = e.id; p.gone = 0; await this.keep(); }
-      if (!p && worth(e, this.least(now)) && now - e.t0 < FRESH) this.due.set(e.id, e); else this.due.delete(e.id);
+      if (!p && worth(e, this.least(now)) && fresh(e, now)) this.due.set(e.id, e); else this.due.delete(e.id);
     } else if (m.type === "cancel") {
       this.due.delete(m.id);
       const p = this.sent.find(p => p.id === m.id);
@@ -62,7 +64,7 @@ export class Share {
   /* Gönderi yoldayken gelen güncelleme yinelenmesin, geri çekilme de unutulmasın diye listeye önceden yazılır */
   async tell(e, now) {
     this.due.delete(e.id);
-    if (now - e.t0 >= FRESH) return;
+    if (!fresh(e, now)) return;
     const p = { id: e.id, t0: e.t0, lat: e.lat, lon: e.lon, place: spot(e), at: now, gone: 0 };
     this.sent.push(p);
     try { await this.send(text(e), now); }

@@ -121,6 +121,15 @@ test("deprem ilk yayımlandığı oluş zamanıyla adlandırılır", () => {
   assert.equal(s.log[0][2].id, new Date(ev.sol.t0 * 1000).toISOString().replace(/\D/g, "").slice(0, 14));
 });
 
+test("yayımlanan depremin yeri düzelince bölgenin dışına çıkarsa güncellemeleri sürer; baştan dışarıda olan yayımlanmaz (31.12.2026 Girit batısı M4,0)", () => {
+  for (const [seen, count] of [[true, 2], [false, 0]]) {
+    const s = unnamed(new Memory()), [ev] = s.eng.events, right = ev.sol, out = { ...right, lon: 22.81, near: null };
+    if (seen) s.eng.publish(ev, s.t);
+    ev.sol = out; s.eng.publish(ev, s.t + 5);
+    assert.deepEqual(s.log.filter(l => l[1] === "event").length, count); if (seen) assert.equal(s.log.filter(l => l[1] === "event").at(-1)[2].lon, 22.81);
+  }
+});
+
 test("saati ileri kaymış istasyonun gelecekten gelen kaydı alınmaz (KO.SNOP)", () => {
   const eng = motor(INV, { clock: () => 1.797e9 }), g = INV["KO.SNOP"].vel, at = t => eng.add(record("KO", "SNOP", g.loc, g.codes[0], t, 100, Array(900).fill(7)));
   assert.equal(at(1.797e9 + 260).size, 0); assert.equal(eng.last("KO.SNOP"), 0);

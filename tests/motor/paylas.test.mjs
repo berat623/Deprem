@@ -63,6 +63,13 @@ test("3.0 altı, ön büyüklükte, az istasyonlu ya da eski deprem paylaşılma
   assert.equal(late.posts.length, 0);
 });
 
+test("4.0 ve üzeri deprem gecikse de altı saat içinde paylaşılır (31.12.2026 Girit: kesin çözüm 25. dakikada geldi)", async () => {
+  const s = kur(); s.now = VAN.t0 + 5 * 3600;
+  await s.event({ mag: 3.9 }); assert.equal(s.posts.length, 0);
+  await s.event({ mag: 4 }); assert.equal(s.posts.length, 1); await s.event({ mag: 4 }); assert.equal(s.posts.length, 1);
+  const old = kur(); old.now = VAN.t0 + 7 * 3600; await old.event({ mag: 5 }); assert.equal(old.posts.length, 0);
+});
+
 test("büyük bir artçı dizisinde sınır yükselir: küçükler payı bitirmez, büyükler hep paylaşılır; pay açılınca sınır iner", async () => {
   const s = kur(), at = (n, mag) => { s.now = VAN.t0 + n * 60 + 50; return s.event({ id: `a${n}`, t0: VAN.t0 + n * 60, mag }); };
   for (let n = 0; n < 50; n++) await at(n, 3.1);
