@@ -207,7 +207,7 @@ test("hizmet: sayfa açılışta son 72 saatten yalnız listenin kullandıkları
   assert.equal(s.route("api/events", new URLSearchParams({ hours: "168" })).body.length, 621);
   assert.deepEqual([h.events[0].place, h.events[0].near, h.events[0].fault, h.events[1].fault], ["Pütürge (Malatya)", "Söğütlü", "Ters", undefined]);
   assert.deepEqual(h.events[0].intensity, { max: 2, roman: "II" });
-  assert.equal("grade" in h.events[0], false);
+  for (const ban of ["grade", "status", "npick", "delay"]) assert.equal(ban in h.events[0], false, ban);
   assert.ok(JSON.stringify(h).length < 100 * 300, `${JSON.stringify(h).length} B`);
 });
 
@@ -224,7 +224,7 @@ test("hizmet: çözüm kaydedilir, ziyaretçilere duyurulur, sayfanın istediği
   assert.ok(sent.some(m => m.type === "event" && m.event.id === id)); assert.deepEqual([...new Set(sent.map(m => m.type))], ["event"]);
   assert.equal(s.route(`api/events/${id}`).body.stations.length > 3, true);
   assert.equal("grade" in s.route(`api/events/${id}`).body, false);
-  assert.equal("grade" in s.route("api/events").body[0], false);
+  for (const ban of ["grade", "status", "npick", "delay"]) assert.equal(ban in s.route("api/events").body[0], false, ban);
   assert.deepEqual(s.route("api/events").body.map(e => e.id), [id]); assert.deepEqual(s.route("api/events", new URLSearchParams("minmag=9")).body, []);
   assert.equal(s.route(`api/events/${id}/waves`).body.id ?? "dizi", "dizi"); assert.ok(s.route(`api/events/${id}/waves`).body.length > 3);
   const key = s.route(`api/events/${id}`).body.stations[0].key;

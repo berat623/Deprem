@@ -80,7 +80,12 @@ export class Service {
   }
 
   /* ---------- analiz raporu: M 3.0 ve üzeri depremin fay düzlemi çözülünce hazırlanır, çözüm değiştikçe ve artçılar geldikçe yenilenir ---------- */
-  mark(e) { return this.done.has(e.id) ? { ...e, pdf: 1 } : e; }
+  /* Dışa dönük API/liste özetinden gereksiz iç alanları (status, grade, npick, delay) ayıklar; iç store.list verisi korunur */
+  mark(e) {
+    const { status, grade, npick, delay, ...out } = e;
+    if (!out.near) delete out.near;
+    return this.done.has(e.id) ? { ...out, pdf: 1 } : out;
+  }
   /* Son hazırlanışından en az on dakika sonra; deprem eskidikçe seyrekleşir */
   renew(r, near = false) { if (r) this.due.set(r.id, { t: r.at + Math.max(600, (this.clock() - r.t0) / 10), near: near && this.due.get(r.id)?.near !== false }); }
   queue(e) {

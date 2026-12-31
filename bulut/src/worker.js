@@ -19,22 +19,22 @@ import { buildTable } from "../../deprem/web/motor/ttimes.js";
 import { MAX_HOURS, MAX_URL, SEC_HEADERS, busy, fail, gate, limited, preflight } from "./kapi.js";
 import { Store, inflate } from "./kayit.js";
 import { Quota } from "./kota.js";
-import { gzipBytes, packDetail, packWaves } from "./paket.js";
+import { cleanDetail, gzipBytes, packDetail, packWaves } from "./paket.js";
 import { Share, buffer } from "./paylas.js";
 import { FORMAT, filename, report, unzip } from "./rapor.js";
 
 const BEAT = 20000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı (20 s: 30 s işlemci sınırının altında, günlük istek yarısı)
 const SITE = "https://berat623.github.io/Deprem/";
 const HEADERS = { ...SEC_HEADERS, "Cache-Control": "no-cache" };
-const MAX_WS_PER_IP = 25, SNAP_TTL = 10000, PACK_TTL = 60000, PACK_MAX = 12;   // tek IP'den en çok açık WebSocket; sıcak liste / sıkışık ayrıntı-dalga önbellek süresi ve üst sınırı
+const MAX_WS_PER_IP = 25, SNAP_TTL = 30000, PACK_TTL = 120000, PACK_MAX = 24;   // tek IP'den en çok açık WebSocket; sıcak liste / ayrıntı-dalga önbellek süresi ve üst sınırı
 /* s; yanıtın veri merkezinde ve tarayıcıda saklanma süresi (kapi.js). v: sayfanın bildiği sürüm numarası, çözüm değişince o da değişir */
 function keep(path, q) {
   let maxAge = 30;
-  if (path.startsWith("api/trace/")) maxAge = 10;
-  else if (q.has("v")) return { ...HEADERS, "Cache-Control": "public, max-age=86400, immutable" };
-  else if (path.endsWith(".pdf")) maxAge = 300;
+  if (q.has("v")) return { ...HEADERS, "Cache-Control": "public, max-age=86400, immutable" };
+  if (path.endsWith(".pdf")) maxAge = 300;
   else if (path === "api/events" && q.has("before") && Number(q.get("before")) < Date.now() / 1000 - 600) maxAge = 300;
-  return { ...HEADERS, "Cache-Control": `public, max-age=${maxAge}${maxAge === 30 ? ", stale-while-revalidate=30" : ""}` };
+  else if (path === "api/events" && q.has("hours") && Number(q.get("hours")) > 24) maxAge = 60;
+  return { ...HEADERS, "Cache-Control": `public, max-age=${maxAge}${maxAge <= 60 ? ", stale-while-revalidate=60" : ""}` };
 }
 const AGENT = { "User-Agent": "seismic-monitor/1.0" }, OWN = "motor";             // OWN: motorun kendi nabzının adresi, ziyaretçiyle karışmaz
 
@@ -169,17 +169,24 @@ export class Motor extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
     try {
-      if (path === "api/events" && !searchParams.size) {
-        const s = this.snap("events", () => { const body = this.service.route("api/events", searchParams).body; return { text: JSON.stringify(body), etag: eventsTag(body) }; });
+      if (path === "api/events") {
+        if (!searchParams.has("before") && searchParams.has("hours")) {
+          const h = Number(searchParams.get("hours"));
+          if (!Number.isFinite(h) || h < 0 || h > MAX_HOURS) return fail(400, `hours en fazla ${MAX_HOURS} (30 gün) olabilir; daha eski kayıtlar için before parametresini kullanın`);
+        }
+        const qs = searchParams.toString(), sk = `ev:${qs}`;
+        const hit = this.snaps?.get(sk);
+        if (hit && Date.now() - hit.at < SNAP_TTL) {
+          return new Response(hit.text, { status: 200, headers: { ...keep(path, searchParams), "Content-Type": "application/json", ETag: hit.etag } });
+        }
+        const ev = this.service.route("api/events", searchParams);
+        if (ev.status !== 200) return Response.json(ev.body, { status: ev.status, headers: HEADERS });
+        const s = this.snap(sk, () => ({ text: JSON.stringify(ev.body), etag: eventsTag(ev.body) }));
         return new Response(s.text, { status: 200, headers: { ...keep(path, searchParams), "Content-Type": "application/json", ETag: s.etag } });
       }
       if (path === "api/hello") {
         const s = this.snap("hello", () => { const body = this.service.hello(); return { text: JSON.stringify(body), etag: helloTag(body) }; });
         return new Response(s.text, { status: 200, headers: { ...keep(path, searchParams), "Content-Type": "application/json", ETag: s.etag } });
-      }
-      if (path === "api/events" && !searchParams.has("before") && searchParams.has("hours")) {
-        const h = Number(searchParams.get("hours"));
-        if (!Number.isFinite(h) || h < 0 || h > MAX_HOURS) return fail(400, `hours en fazla ${MAX_HOURS} (30 gün) olabilir; daha eski kayıtlar için before parametresini kullanın`);
       }
       const r = this.service.route(path, searchParams);
       if (!r) return fail(404, "Bulunamadı");
@@ -204,17 +211,20 @@ export class Motor extends DurableObject {
         return new Response(r.body, { headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip" } });
       }
       if (r.status === 200 && /^api\/events\/[\w.-]+$/.test(path)) {
+        const ver = `${r.body.id}:${Math.round((r.body.updated ?? 0) * 10)}:${r.body.pdf ?? 0}`;
         if (searchParams.get("slim") === "1") {
-          const dk = `d2:${r.body.id}:${Math.round((r.body.updated ?? 0) * 10)}:${r.body.pdf ?? 0}`;
-          const { packed, etag } = await this.snapAsync(dk, async () => {
+          const { packed, etag } = await this.snapAsync(`d2:${ver}`, async () => {
             const ev = await this.withDur(r.body), slim = packDetail(ev), p = await gzipBytes(new TextEncoder().encode(JSON.stringify(slim)));
             return { packed: p, etag: `W/"d2-${slim.id}-${Math.round((slim.updated ?? 0) * 10)}-${slim.pdf ?? 0}-${slim.dur ?? 0}"` };
           });
           return new Response(packed, { status: 200, headers: { ...headers, "Content-Type": "application/json", "X-Packed": "gzip", ETag: etag } });
         }
-        return Response.json(await this.withDur(r.body), { status: 200, headers });
+        const { text, etag } = await this.snapAsync(`df:${ver}`, async () => {
+          const ev = cleanDetail(await this.withDur(r.body));
+          return { text: JSON.stringify(ev), etag: `W/"df-${ev.id}-${Math.round((ev.updated ?? 0) * 10)}-${ev.pdf ?? 0}-${ev.dur ?? 0}"` };
+        });
+        return new Response(text, { status: 200, headers: { ...headers, "Content-Type": "application/json", ETag: etag } });
       }
-      if (r.status === 200 && path === "api/events" && Array.isArray(r.body)) return Response.json(r.body, { status: 200, headers: { ...headers, ETag: eventsTag(r.body) } });
       return Response.json(r.body, { status: r.status, headers });
     } catch (e) {
       console.warn(`istek hatası (${path}): ${e.message}`);

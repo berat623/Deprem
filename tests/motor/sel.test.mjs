@@ -140,7 +140,8 @@ test("API kenar koruması: önbellek delme engellenir, geçersiz yol/parametre v
   assert.equal((await ask("api/events?hours=999999")).status, 400);
   assert.equal((await ask("api/events?hours=abc")).status, 400);
   assert.equal((await ask("api/events?before=-1")).status, 400);
-  assert.equal((await ask("api/trace/%ZZ")).status, 400);
+  assert.equal((await ask("api/trace/%ZZ")).status, 404);
+  assert.equal((await ask("api/trace/KO.MLTY")).status, 404);
   assert.equal((await ask("api/trace/toString")).status, 404);
   assert.equal((await ask("api/trace/__proto__")).status, 404);
   assert.equal((await ask("api/bilinmeyen")).status, 404);

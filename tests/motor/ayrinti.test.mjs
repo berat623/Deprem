@@ -84,7 +84,7 @@ test("dalgalar başlığı ekrana girince bir kez istenir: dokunulduğunda hazı
 });
 
 test("sıkışık ayrıntı (?slim=1) ve tek bileşenlik ikili dalga akışı (SW1) kayıpsız/piksel-altı doğrulukla açılır", async () => {
-  const { packDetail, packWaves } = await import("../../bulut/src/paket.js");
+  const { cleanDetail, packDetail, packWaves } = await import("../../bulut/src/paket.js");
   const full = {
     ...quake,
     mech: [
@@ -93,9 +93,15 @@ test("sıkışık ayrıntı (?slim=1) ve tek bileşenlik ikili dalga akışı (S
     ],
     stations: [{ key: "KO.S0", d: 12.3, az: 45, p: T0 + 2, pres: 0.1, pprob: 0.9, s: T0 + 4, sres: -0.2, sprob: 0.8, ml: 2.1, pga: 1.5, pgv: 0.1, mmi: 3.2, pol: 1, lat: 39.123456, lon: 30.654321 }],
   };
-  const slim = packDetail({ ...full, grade: "B" }), opened = detail.unpackDetail(slim);
-  assert.equal(slim._s, 1); assert.equal("grade" in slim, false); assert.equal(slim.mech.length, 1); assert.equal(slim.mech[0].fits, undefined); assert.equal(slim.mech[0].hasFits, 1);
+  const slim = packDetail({ ...full, grade: "B", status: "otomatik", born: 1, rev: 3 }), opened = detail.unpackDetail(slim);
+  assert.equal(slim._s, 1);
+  for (const ban of ["grade", "status", "born", "rev", "fixed", "zerr", "gap", "dmin", "rms", "npick", "magerr", "nmag", "first"]) assert.equal(ban in slim, false, ban);
+  assert.equal(slim.mech.length, 1); assert.equal(slim.mech[0].fits, undefined); assert.equal(slim.mech[0].hasFits, 1);
   assert.equal(opened.stations[0].key, "KO.S0"); assert.equal(opened.stations[0].p, T0 + 2); assert.equal(opened.stations[0].pga, 1.5); assert.equal(opened.stations[0].lat, 39.1235);
+  const apiFull = cleanDetail({ ...full, grade: "B", status: "otomatik", born: 1, rev: 3 });
+  for (const ban of ["grade", "status", "born", "rev", "fixed", "zerr", "gap", "dmin", "rms", "npick", "magerr", "nmag", "first"]) assert.equal(ban in apiFull, false, ban);
+  assert.equal("pprob" in apiFull.stations[0], false); assert.equal("pol" in apiFull.stations[0], false);
+  assert.equal(apiFull.stations[0].key, "KO.S0"); assert.equal(apiFull.stations[0].p, T0 + 2); assert.equal(apiFull.stations[0].pga, 1.5);
 
   const sampleWaves = [
     { key: "KO.S0", d: 15.2, t: T0 - 5, sps: 20, p: T0 + 3, s: T0 + 6, x: [[-999, -500, 0, 500, 999, -999, 123], [10, -20, 30, -40, 50, -60, 70], null] },

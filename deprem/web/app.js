@@ -51,11 +51,10 @@ function row(e) {
   return h("tr", { class: size(e.mag), "data-id": e.id },
     h("td", {}, date.slice(0, 5), h("span", {}, date.slice(5))), h("td", {}, time), h("td", {}, num(e.lat, 4)), h("td", {}, num(e.lon, 4)), h("td", {}, num(e.depth)),
     h("td", {}, h("b", {}, (e.magtype === "MLp" ? "~" : "") + num(e.mag)), ` ${kind(e.magtype)}`),
-    h("td", {}, h("a", { href: `#${e.id}` }, place(e)), e.fault ? h("div", { class: "marks" }, h("abbr", { title: "Fay düzlemi çözüldü" }, "◑"), e.pdf ? report(e) : "") : ""),
-    h("td", {}, e.nsta));
+    h("td", {}, h("a", { href: `#${e.id}` }, place(e)), e.fault ? h("div", { class: "marks" }, h("abbr", { title: "Fay düzlemi çözüldü" }, "◑"), e.pdf ? report(e) : "") : ""));
 }
 function count() {
-  if (!S.events.size) body.replaceChildren(h("tr", {}, h("td", { colspan: 8 }, "Son 72 saatte çözülmüş deprem yok. İstasyonlar dinleniyor, yeni deprem kendiliğinden görünür.")));
+  if (!S.events.size) body.replaceChildren(h("tr", {}, h("td", { colspan: 7 }, "Son 72 saatte çözülmüş deprem yok. İstasyonlar dinleniyor, yeni deprem kendiliğinden görünür.")));
 }
 function put(e) {
   const old = rowOf(e.id), held = old?.contains(PAGE.activeElement), tr = row(e);

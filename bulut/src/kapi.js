@@ -10,7 +10,7 @@ export const SEC_HEADERS = {
   "X-Frame-Options": "DENY",
 };
 const JSON_CSP = "default-src 'none'; frame-ancestors 'none'";
-const NUM = /^[+-]?\d+(?:\.\d+)?$/, TRACE_KEY = /^[A-Z0-9]{1,8}\.[A-Z0-9]{1,8}$/, EVENT_PATH = /^\/api\/events\/([\w.-]{1,64})(\/waves|\/rapor\.pdf)?$/;
+const NUM = /^[+-]?\d+(?:\.\d+)?$/, EVENT_PATH = /^\/api\/events\/([\w.-]{1,64})(\/waves|\/rapor\.pdf)?$/;
 const isQuotaError = e => /allowed volume|free tier|daily.*limit|quota/i.test(String(e?.message ?? e ?? ""));
 
 export const busy = wait => new Response("Motor şu an dolu", {
@@ -93,12 +93,6 @@ export function canonical(rawUrl) {
     if (v !== null) p.set("v", String(Math.round(v * 100) / 100));
     const qs = p.toString();
     return { origin, url: qs ? `${origin}/api/events/${id}${part}?${qs}` : `${origin}/api/events/${id}${part}`, ws: false, cacheable: true, stale: !part ? "transient" : false };
-  }
-  if (pathname.startsWith("/api/trace/")) {
-    let key;
-    try { key = decodeURIComponent(pathname.slice(11)); } catch { return { error: fail(400, "Geçersiz istasyon kodu") }; }
-    if (!TRACE_KEY.test(key)) return { error: fail(404, "Bulunamadı") };
-    return { origin, url: `${origin}/api/trace/${encodeURIComponent(key)}`, ws: false, cacheable: true, stale: false };
   }
   return { error: fail(404, "Bulunamadı") };
 }

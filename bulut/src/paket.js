@@ -1,11 +1,23 @@
-/* Deprem ayrıntısı ve dalga kayıtları için agresif sıkıştırılmış web paketleri.
-   Harici API (/api/events/<id> ve /api/events/<id>/waves) tam JSON biçimini korur;
-   site istekleri (?slim=1 ve ?c=0|1|2) bu kompakt biçimleri kullanır. */
+/* Deprem ayrıntısı ve dalga kayıtları için sade ve sıkıştırılmış web/API paketleri. */
 import { mechanism } from "../../deprem/web/motor/store.js";
 
 const enc = new TextEncoder();
 
-/* Site ayrıntı görünümü için sade ve kayıpsız paket:
+/* Harici API (/api/events/<id>) için yalın ayrıntı: gereksiz iç alanlar (status, grade, born, rev, fixed, zerr, gap, dmin, rms, npick, magerr, nmag, first ve ham istasyon metrikleri) çıkarılır */
+export function cleanDetail(e) {
+  const { status, grade, born, rev, fixed, zerr, gap, dmin, rms, npick, magerr, nmag, first, ml, stations = [], ...core } = e;
+  return {
+    ...core,
+    ...(core.magtype === "Mw" && ml ? { ml: { value: ml.value } } : {}),
+    stations: stations.map(s => {
+      const r = { key: s.key, d: s.d, lat: Math.round(s.lat * 1e4) / 1e4, lon: Math.round(s.lon * 1e4) / 1e4 };
+      for (const k of ["p", "pres", "s", "sres", "ml", "pga", "mmi"]) if (s[k] != null) r[k] = s[k];
+      return r;
+    }),
+  };
+}
+
+/* Site ayrıntı görünümü için sade ve kayıpsız paket (?slim=1):
    - Yalnız gösterilen tek odak mekanizmasını tutar; açılır bölümdeki büyük `fits` dizilerini isteğe bırakır.
    - İstasyonları anahtar tekrarı olmadan sabit sıralı dizilere (tuple) sıkıştırır. */
 export function packDetail(e) {
@@ -17,13 +29,13 @@ export function packDetail(e) {
       mech = [{ ...rest, n: m.n ?? fits.length, hasFits: 1 }];
     } else mech = [m];
   }
-  const { born, rev, ml, first, grade, ...core } = e;
+  const { status, grade, born, rev, fixed, zerr, gap, dmin, rms, npick, magerr, nmag, first, ml, ...core } = e;
   return {
     ...core,
-    ...(ml ? { ml: { value: ml.value } } : {}),
+    ...(core.magtype === "Mw" && ml ? { ml: { value: ml.value } } : {}),
     _s: 1,
     mech,
-    stations: e.stations.map(s => [
+    stations: (e.stations ?? []).map(s => [
       s.key, s.d, Math.round(s.lat * 1e4) / 1e4, Math.round(s.lon * 1e4) / 1e4,
       s.p ?? null, s.pres ?? null, s.s ?? null, s.sres ?? null,
       s.ml ?? null, s.pga ?? null, s.mmi ?? null,

@@ -43,7 +43,7 @@ th, td { padding: .28em clamp(.45em, .7vw, .8em); }
 td { border-bottom: 1px solid var(--rule); }
 #list td { white-space: nowrap; }
 #list td:nth-child(7) { white-space: normal; width: 99%; }
-#list tr > :is(:nth-child(3), :nth-child(4), :nth-child(5), :nth-child(8)) { text-align: right; }
+#list tr > :is(:nth-child(3), :nth-child(4), :nth-child(5)) { text-align: right; }
 #list td b { display: inline-block; min-width: 2em; text-align: right; }
 #list td a { color: inherit; text-decoration: none; }
 #list tr[data-id] { content-visibility: auto; contain-intrinsic-size: auto 58px; }
@@ -175,19 +175,18 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 }
 @media (max-width: 700px) {
   #list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  #list tr[data-id] { display: grid; grid-template-columns: 3.3rem repeat(3, auto) 1fr; gap: 0 .7rem; align-items: center; padding: 9px 2px; border-bottom: 1px solid var(--rule); }
+  #list tr[data-id] { display: grid; grid-template-columns: 3.3rem repeat(2, auto) 1fr; gap: 0 .7rem; align-items: center; padding: 9px 2px; border-bottom: 1px solid var(--rule); }
   #list tr[data-id] td { padding: 0; border: 0; font-size: .84rem; text-align: left; }
   #list tr[data-id] td:nth-child(3), #list tr[data-id] td:nth-child(4) { display: none; }
   #list td:nth-child(5)::after { content: " km"; }
   #list tr[data-id] td:nth-child(6) { grid-area: 1 / 1 / 3 / 2; line-height: 1.15; }
   #list tr[data-id] td b { display: block; font-size: 1.48rem; text-align: left; }
-  #list tr[data-id] td:nth-child(7) { grid-area: 1 / 2 / 2 / 6; width: auto; font-size: .96rem; font-weight: 600; line-height: 1.28; }
-  #list tr[data-id] td:nth-child(8)::after { content: " ist."; }
+  #list tr[data-id] td:nth-child(7) { grid-area: 1 / 2 / 2 / 5; width: auto; font-size: .96rem; font-weight: 600; line-height: 1.28; }
 }
 @media (max-width: 360px) {
   h1 img { width: 58px; }
   h1 b { font-size: 1.65em; }
-  #list tr[data-id] { grid-template-columns: 3rem repeat(3, auto) 1fr; gap: 0 .5rem; }
+  #list tr[data-id] { grid-template-columns: 3rem repeat(2, auto) 1fr; gap: 0 .5rem; }
   #list tr[data-id] td b { font-size: 1.32rem; }
 }
 </style>
@@ -202,8 +201,8 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 <div id="list">
 <table>
 <caption class="sr">Son depremler, en yenisi üstte</caption>
-<thead><tr><th>Tarih<th>Saat<th>Enlem(K)<th>Boylam(D)<th>Derinlik(km)<th>Büyüklük<th>Yer<th>İstasyon</tr></thead>
-<tbody><tr><td colspan="8">Depremler yükleniyor…</td></tr></tbody>
+<thead><tr><th>Tarih<th>Saat<th>Enlem(K)<th>Boylam(D)<th>Derinlik(km)<th>Büyüklük<th>Yer</tr></thead>
+<tbody><tr><td colspan="7">Depremler yükleniyor…</td></tr></tbody>
 </table>
 <div id="end"></div>
 </div>
