@@ -5,9 +5,9 @@ import { Polar } from "./polar.js";
 export const N = 3001;                                  // 100 Hz'de 30 s
 const PAD = 8;                                          // tamponların iki ucundaki sıfırlar: uçlarda ayrı döngü gerekmesin
 const LEN = [3001, 751, 188, 47, 12], CH = [8, 16, 32, 64, 128];
-const buf = (channels, n) => Array.from({ length: channels }, () => new Float64Array(n + 2 * PAD));
+const buf = (channels, n) => Array.from({ length: channels }, () => new Float32Array(n + 2 * PAD));
 
-/* ONNX dosyasındaki (protobuf) ağırlıklar, dosyadaki sırayla */
+/* ONNX dosyasındaki (protobuf) ağırlıklar, dosyadaki sırayla (Float32: yarı bellek, aynı duyarlılık) */
 function weights(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), out = [];
   function* fields(i, end) {
@@ -20,7 +20,7 @@ function weights(bytes) {
     }
   }
   for (const [f, a, b] of fields(0, bytes.length)) if (f === 7) for (const [g, c, d] of fields(a, b)) if (g === 5) for (const [h, x, y] of fields(c, d))
-    if (h === 9) out.push(Float64Array.from({ length: (y - x) / 4 }, (_, i) => view.getFloat32(x + 4 * i, true)));
+    if (h === 9) out.push(Float32Array.from({ length: (y - x) / 4 }, (_, i) => view.getFloat32(x + 4 * i, true)));
   return out;
 }
 

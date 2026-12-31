@@ -124,8 +124,8 @@ test("harici API kotası EarthScope yedeğini ve api/hello'yu tüketmez; saniyed
   assert.ok(q.refuse("api/events", 0) > 60);
   assert.equal(q.refuse("api/hello", 0), 0); assert.equal(q.refuse("healthz", 0), 0); assert.ok(q.spare());
   now = START + DAY + 5;
-  const burst = Array.from({ length: 45 }, () => q.refuse("api/events", 0));
-  assert.equal(burst.filter(w => !w).length, 40); assert.equal(burst.at(-1), 2);
+  const burst = Array.from({ length: 65 }, () => q.refuse("api/events", 0));
+  assert.equal(burst.filter(w => !w).length, 60); assert.equal(burst.at(-1), 2);
   now++; assert.equal(q.refuse("api/events", 0), 0);
 });
 
@@ -221,18 +221,21 @@ test("CORS kısıtı: yabancı sitelerin tarayıcı istekleri kenarda 403 alır,
   assert.equal(calls.length, 1);
 });
 
-test("geçici Durable Object sıfırlaması 5 dakika yerine 10 sn bekler; bu sırada api/hello bayat kopyadan döner", async () => {
+test("geçici Durable Object sıfırlaması 5 dakika yerine 10 sn bekler; bu sırada api/hello ve deprem ayrıntısı bayat kopyadan döner", async () => {
   let reset = false;
   const { ask, calls, wait } = stage(() => { if (reset) throw new Error("Durable Object exceeded its memory limit"); return list(); });
   assert.equal((await ask("api/hello")).status, 200);
+  assert.equal((await ask("api/events/e1?slim=1")).status, 200);
   wait(40); reset = true;
   const during = await ask("api/hello");
   assert.equal(during.status, 200); assert.equal(during.headers.get("X-Cache"), "STALE");
+  const det = await ask("api/events/e1?slim=1");
+  assert.equal(det.status, 200); assert.equal(det.headers.get("X-Cache"), "STALE");
   const hz = await ask("healthz");
   assert.equal(hz.status, 503); assert.equal(hz.headers.get("Retry-After"), "10");
-  assert.equal(calls.length, 2);                                                // 10 sn boyunca motora tekrar yüklenmez
+  assert.equal(calls.length, 3);                                                // 10 sn boyunca motora tekrar yüklenmez
   wait(11); reset = false;
   assert.equal((await ask("healthz")).status, 200);
   assert.equal((await ask("api/hello")).status, 200);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
 });

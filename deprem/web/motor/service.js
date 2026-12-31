@@ -26,16 +26,19 @@ export class Service {
     this.sweepDuplicates();
   }
 
-  /* Açılışta veritabanında kalmış eski/erken kopyaları dalga varış uyumuna göre temizler; gerçek ikiz depremler (twin) korunur */
-  sweepDuplicates(days = 14) {
+  /* Açılışta son günlerde veritabanında kalmış eski/erken kopyaları dalga varış uyumuna göre temizler; gerçek ikiz depremler (twin) korunur */
+  sweepDuplicates(days = 3) {
     const recent = this.store.recent(this.clock() - days * 86400).sort((a, b) => a.t0 - b.t0);
-    const dropped = new Set(), tab = this.engine.tab;
+    const dropped = new Set(), loaded = new Map(), tab = this.engine.tab;
+    const full = id => { if (!loaded.has(id)) loaded.set(id, this.store.get(id)); return loaded.get(id); };
+    const mayBeat = (w, s) => s.nsta >= Math.max(w.nsta * 2, w.nsta + 5) || (w.status === "ilk" && s.nsta >= w.nsta + 3);
     for (let i = 0; i < recent.length; i++) {
       const a = recent[i];
       if (dropped.has(a.id)) continue;
       for (let j = i + 1, b; (b = recent[j]) && b.t0 - a.t0 <= 30; j++) {
         if (dropped.has(b.id) || a.twin === b.id || b.twin === a.id || dist(a.lat, a.lon, b.lat, b.lon) > 320) continue;
-        const fa = this.store.get(a.id), fb = this.store.get(b.id);
+        if (!mayBeat(a, b) && !mayBeat(b, a)) continue;
+        const fa = full(a.id), fb = full(b.id);
         if (!fa || !fb) continue;
         const victim = superseded(fa, fb, tab) ? fa.id : superseded(fb, fa, tab) ? fb.id : null;
         if (!victim) continue;
@@ -52,8 +55,10 @@ export class Service {
   cleanDuplicates(data) {
     if (!data?.stations?.length) return true;
     const tab = this.engine.tab;
+    const mayBeat = (w, s) => s.nsta >= Math.max(w.nsta * 2, w.nsta + 5) || (w.status === "ilk" && s.nsta >= w.nsta + 3);
     for (const b of [...this.store.list.values()]) {
       if (b.id === data.id || b.id === data.twin || b.twin === data.id || Math.abs(b.t0 - data.t0) > 30 || dist(b.lat, b.lon, data.lat, data.lon) > 320) continue;
+      if (!mayBeat(b, data) && !mayBeat(data, b)) continue;
       const other = this.store.get(b.id);
       if (!other) continue;
       if (superseded(data, other, tab)) {

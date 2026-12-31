@@ -130,11 +130,11 @@ export function open(pane, id) {
     else if (!v) {
       const err = S.fail?.(reqPath), missing = !err || err.status === 404;
       if (missing) pane.replaceChildren(topBar(), h("p", {}, "Bu deprem kayıtlarda bulunamadı. Çözüm geri çekilmiş olabilir."));
-      else if (attempt < 3) {
-        const wait = Math.min(10, Math.max(2, err.wait || 2 * (attempt + 1)));
-        preview(note("Motor şu an meşgul, yeniden deneniyor…"));
+      else if (attempt < 4) {
+        const wait = Math.min(8, Math.max(1.5, err.wait || 1.5 * (attempt + 1)));
+        preview(note("Ayrıntılar yükleniyor, yeniden deneniyor…"));
         retryTimer = setTimeout(() => { if (pane.isConnected && !v) load(attempt + 1); }, wait * 1000);
-      } else preview(h("p", {}, "Ayrıntılar şu an alınamadı. ", h("button", { onclick: () => { preview(note("Ayrıntılar yükleniyor…")); load(0); } }, "Yeniden dene")));
+      } else preview(h("p", {}, "Ayrıntılar şu an alınamadı. Bağlantı yoğun olabilir. ", h("button", { onclick: () => { preview(note("Ayrıntılar yükleniyor…")); load(0); } }, "Yeniden dene")));
     }
   }
   function plots() {

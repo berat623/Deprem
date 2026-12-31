@@ -25,7 +25,7 @@ const SNAP = "sismar72v2", SNAP_MAX = 100, CACHE = new Map(), ERR = new Map(), I
 const memo = (k, p) => { if (CACHE.size > 30) CACHE.delete(CACHE.keys().next().value); CACHE.set(k, p); return p.then(v => (v == null && CACHE.delete(k), v)); };
 const urlOf = path => { const e = S.events.get(path.split("?")[0].split("/")[2]); return HOSTS[0] + path + (e ? `${path.includes("?") ? "&" : "?"}v=${e.updated}` : ""); };
 async function pull(url, how, bin, key) {
-  const cut = typeof AbortController === "function" && !how?.signal ? new AbortController() : null, t = cut && setTimeout(() => cut.abort(), 8000);
+  const cut = typeof AbortController === "function" && !how?.signal ? new AbortController() : null, t = cut && setTimeout(() => cut.abort(), 12000);
   try {
     const r = await fetch(url, cut ? { ...how, signal: cut.signal } : how);
     if (!r?.ok) { if (key) ERR.set(key, { status: r?.status ?? 0, wait: Number(r?.headers?.get?.("Retry-After")) || 0 }); return null; }

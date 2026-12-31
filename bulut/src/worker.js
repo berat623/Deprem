@@ -26,7 +26,7 @@ import { FORMAT, filename, report, unzip } from "./rapor.js";
 const BEAT = 20000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı (20 s: 30 s işlemci sınırının altında, günlük istek yarısı)
 const SITE = "https://berat623.github.io/Deprem/";
 const HEADERS = { ...SEC_HEADERS, "Cache-Control": "no-cache" };
-const MAX_WS_PER_IP = 25, SNAP_TTL = 10000, PACK_TTL = 60000, PACK_MAX = 24;   // tek IP'den en çok açık WebSocket; sıcak liste / sıkışık ayrıntı-dalga önbellek süresi ve üst sınırı
+const MAX_WS_PER_IP = 25, SNAP_TTL = 10000, PACK_TTL = 60000, PACK_MAX = 12;   // tek IP'den en çok açık WebSocket; sıcak liste / sıkışık ayrıntı-dalga önbellek süresi ve üst sınırı
 /* s; yanıtın veri merkezinde ve tarayıcıda saklanma süresi (kapi.js). v: sayfanın bildiği sürüm numarası, çözüm değişince o da değişir */
 function keep(path, q) {
   let maxAge = 30;
@@ -81,18 +81,19 @@ export class Motor extends DurableObject {
       const web = async server => { if (!quota.spare()) throw new Error("günlük istek hakkı azaldı"); const link = await socket(server); return { ...link, read: async () => { const b = quota.spare() ? await link.read() : null; if (b) quota.frame(); return b; } }; };
       if (env.BUFFER_KEY) this.share = new Share({ link: buffer(env.BUFFER_KEY), storage: ctx.storage });
       const town = new Places(towns);
-      /* Haritaların verisi art arda raporlarda yeniden açılmasın diye 3 dk tutulur, sonra boşaltılır (128 MB RAM güvenliği) */
+      /* Haritaların verisi art arda raporlarda yeniden açılmasın diye 45 sn tutulur, sonra boşaltılır (128 MB RAM güvenliği) */
       let mapData = null, dropMap = null;
       const maps = async () => {
         clearTimeout(dropMap);
         mapData ??= await unzip(rapor);
-        dropMap = setTimeout(() => { mapData = null; }, 180000);
+        dropMap = setTimeout(() => { mapData = null; }, 45000);
         return mapData;
       };
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await maps(), waves: waves && await json(waves) }) });
       this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead, polar }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
         store: this.store, open, web, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
       this.service.engine.work = 2;                                             // tek adımda 2 pencere: yoğunlukta HTTP/WS ve SeedLink gecikmesin
+      this.service.engine.budget = 14e6;                                        // 14 MB ham dalga bütçesi: 128 MB Durable Object bellek sıfırlanmalarını önler
       this.snaps = new Map();
       this.durs = new Map();
       this.service.start();

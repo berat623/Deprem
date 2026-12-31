@@ -92,7 +92,7 @@ export function canonical(rawUrl) {
     const v = searchParams.has("v") ? num(searchParams, "v", null, 0, 1e11) : null;
     if (v !== null) p.set("v", String(Math.round(v * 100) / 100));
     const qs = p.toString();
-    return { origin, url: qs ? `${origin}/api/events/${id}${part}?${qs}` : `${origin}/api/events/${id}${part}`, ws: false, cacheable: true, stale: false };
+    return { origin, url: qs ? `${origin}/api/events/${id}${part}?${qs}` : `${origin}/api/events/${id}${part}`, ws: false, cacheable: true, stale: !part ? "transient" : false };
   }
   if (pathname.startsWith("/api/trace/")) {
     let key;
