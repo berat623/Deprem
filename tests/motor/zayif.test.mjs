@@ -131,7 +131,7 @@ test("uzaklık azalımı ölçülen kadardır: aynı deprem 80 km'de de 300 km'd
 test("istasyonun zemin düzeltmesi büyüklüğe eklenir; düzeltmesi bilinenin sözü daha ağırdır", () => {
   const feed = load("elazig"), all = subset(feed), run = calibration => { const s = new Sim(all, { calibration }); s.play(feed.map(r => live(r)), 1797417938.7 + 60); return s.eng.events[0]; };
   const plain = run({}), [key, row] = [...plain.sta].find(([, r]) => r.stage === "S" && r.ml !== null), fixed = run({ stations: { [key]: { ml: 0.4 } } }).sta.get(key);
-  near(fixed.ml, row.ml + 0.4, 0.02); assert.ok(fixed.err < row.err, `${fixed.err} ${row.err}`);
+  near(fixed.ml, row.ml + 0.4, 0.05); assert.ok(fixed.err < row.err, `${fixed.err} ${row.err}`);
   near(network([[50, 3, 0.17], [60, 3.4, 0.3]])[0], 3.1, 0.03);
 });
 

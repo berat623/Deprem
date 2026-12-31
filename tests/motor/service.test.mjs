@@ -409,3 +409,31 @@ test("kopya çözüm temizliği: erken ve az istasyonlu çözüm, sonradan gelen
   });
   assert.equal(superseded(localQuake, strong, TABLE), false);
 });
+/* 27 Aralık 2026 22:23: M2,8'in S'lerinden 6 saniye sonrasına, birkaç yüz km içinde ikinci bir deprem kurulmuştu */
+test("bir depremin kendi S'lerinden kurulmuş sahte ikinci deprem silinir, saniyeler sonraki gerçek komşusu kalır", () => {
+  const t0 = NOW - 600, big = { lat: 38, lon: 28, depth: 8, t0 }, ghost = { lat: 38.5, lon: 28.4, depth: 10, t0: t0 + 6 }, spots = [[38.4, 28.1], [38.6, 28.9], [38.2, 28.8], [37.6, 28.5], [38.3, 27.6], [38.9, 28.2]];
+  const base = (id, src, nsta, stations) => ({ id, ...src, mag: 2.5, magtype: "ML", status: "otomatik", nsta, npick: 2 * nsta, updated: NOW, place: { name: "Manisa", near: "" }, first: { delay: 45 }, mech: [], stations });
+  const at = (src, ph, lat, lon) => src.t0 + lookup(TABLE, dist(src.lat, src.lon, lat, lon), src.depth, ph);
+  const strong = base("a", big, 11, spots.map(([lat, lon], i) => ({ key: `KO.A${i}`, lat, lon, p: at(big, P, lat, lon) })));
+  const fake = base("b", ghost, 6, spots.map(([lat, lon], i) => ({ key: `KO.B${i}`, lat, lon, ...i < 4 ? { p: at(big, SG, lat, lon) + 0.4 } : { p: at(ghost, P, lat, lon) } })));
+  const true2 = base("c", { ...big, lat: 38.03, t0: t0 + 6.8 }, 6, spots.map(([lat, lon], i) => ({ key: `KO.C${i}`, lat, lon, p: at({ ...big, lat: 38.03, t0: t0 + 6.8 }, P, lat, lon), s: at({ ...big, lat: 38.03, t0: t0 + 6.8 }, SG, lat, lon) })));
+  assert.equal(superseded(fake, strong, TABLE), true); assert.equal(superseded(strong, fake, TABLE), false); assert.equal(superseded(true2, strong, TABLE), false); assert.equal(superseded(strong, true2, TABLE), false);
+  const store = new Memory(), parts = { inv: {}, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => NOW };
+  for (const e of [strong, fake, true2]) store.save(e);
+  new Service(parts); assert.deepEqual(store.recent(0).map(e => e.id).sort(), ["a", "c"]);
+});
+test("eski kuralın saniyelerce sonrasına yazdığı ikiz açılışta kalkar, depremin kendisi büyük olan büyüklükle kalır", () => {
+  const { quake } = press(), store = new Memory(), t0 = NOW - 5 * 86400;
+  const seen = [{ key: "KO.A", lat: 38, lon: 28, p: t0 + 5 }];
+  store.save({ ...quake("a", 2.1), t0, twin: "b", stations: seen }); store.save({ ...quake("b", 2.5), t0: t0 + 5.4, twin: "a", stations: [] });
+  store.save({ ...quake("c", 2.6), t0: t0 + 900, twin: "d", stations: seen }); store.save({ ...quake("d", 2.2), t0: t0 + 902, twin: "c", stations: [] });
+  new Service({ inv: {}, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => NOW });
+  assert.deepEqual(store.recent(0).map(e => e.id).sort(), ["a", "c", "d"]); assert.deepEqual([store.get("a").mag, store.get("a").twin, store.get("c").twin], [2.5, undefined, "d"]);
+});
+test("motor hiçbir adımı işlemci hakkı yenilenmeden atmaz: nefes sürerken durur, bitince sürer", async () => {
+  let steps = 0, go = null, calls = 0;
+  const s = new Service({ inv: {}, places: PLACES, picker: PICKER, table: TABLE, store: new Memory(), servers: [], clock: () => NOW, breath: () => ++calls === 3 ? new Promise(r => { go = r; }) : Promise.resolve() });
+  s.stepGap = 0; s.engine.step = () => { steps++; return true; };
+  s.start(); await until(() => go); await new Promise(r => setTimeout(r, 40)); assert.equal(steps, 2);
+  go(); await until(() => steps > 4); s.stop.on = true;
+});

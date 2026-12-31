@@ -78,3 +78,12 @@ test("yenilenen dalga biçimi fay düzlemini yeniler, sonuç vermeyen hesap eski
   ev.rows = ""; assert.ok(kagan(solve({}), OTHER) < 9); eng.firstMotion(ev); assert.ok(kagan(ev.fm.plane1, OTHER) < 9);
   const count = quality => { ev.fm.quality = quality; eng.publish(ev, at.t0 + 100); return sent.length; }; assert.deepEqual(["D", "D", "B", "B"].map(count), [1, 1, 2, 2]);
 });
+test("aranarak bulunan P'nin yönü de çözüme girer, konuma girmez", () => {
+  const eng = motor(), keys = eng.assoc.keys.filter(k => eng.kind[k] === "vel").map(k => [dist(38, 28, INV[k].lat, INV[k].lon), k]).sort((a, b) => a[0] - b[0]).slice(0, 9).map(v => v[1]), pick = (key, i) => ({ key, ph: 0, t: 1000 + i, prob: 0.9, snr: 9 });
+  const members = keys.slice(0, 6).map(pick), ev = makeEvent({ t0: 990, lat: 38, lon: 28, depth: 8, dist: members.map(() => 50), az: members.map((_, i) => 60 * i), toff: members.map(() => 80) }, members, 5, 1000);
+  for (const [i, key] of keys.slice(6).entries()) ev.reads.set(key, { times: [0, 0], have: 3, got: [1010 + i, null] });
+  const all = [...members, ...keys.slice(6).map((key, i) => ({ key, t: 1010 + i }))];
+  for (const p of all) eng.polar.set(`${p.key}|${p.t.toFixed(2)}`, [1, 0.05]);
+  let n = 0; eng.focal = rows => { n = rows.length; return null; };
+  eng.firstMotion(ev); assert.equal(n, 9); assert.equal(ev.members.length, 6);
+});

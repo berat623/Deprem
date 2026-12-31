@@ -87,7 +87,7 @@ test("yeniden başlayan motorun ilk konumu yanlışsa, konum düzelince kayıtl�
 function recorded(...events) {
   const store = new Memory(events.map(([id, dt]) => ({ id, t0: T0 + dt, lat: LAT, lon: LON, npick: 5, mag: 3 }))), s = unnamed(store);
   s.eng.notify = (kind, data) => { if (kind === "event") store.save(JSON.parse(JSON.stringify(data))); if (kind === "cancel") store.cancel(data.id); };
-  const [ev] = s.eng.events, second = dt => { const e = Object.assign(makeEvent({ ...ev.sol, t0: ev.sol.t0 + dt }, ev.members.slice(0, -2), ev.q, s.t), { ml: [4, 0.2, 5] }); s.eng.events.push(e); return e; };
+  const [ev] = s.eng.events, second = dt => { const e = Object.assign(makeEvent({ ...ev.sol, t0: ev.sol.t0 + dt }, ev.members.slice(0, -2).map(p => ({ ...p, t: p.t + dt })), ev.q, s.t), { ml: [4, 0.2, 5] }); s.eng.events.push(e); return e; };
   const publish = (e, dt, shift = 0) => { e.sol = { ...e.sol, lat: e.sol.lat + shift, near: null }; s.eng.publish(e, s.t + dt); };
   return { eng: s.eng, ev, second, publish, ids: () => store.recent(0).map(e => e.id).sort() };
 }

@@ -145,6 +145,12 @@ test("yeniden çözülen depremin büyüklüğü olduğu gibi kalır; P'den kest
   assert.deepEqual(got({}, { mag: 3, type: "MLp" }, { mag: 1.21, type: "ML" }), [1.2, "ML", 1.21]);
   assert.deepEqual(got({ mag: 4.8, magtype: "Mw", ml: { value: 5.9, err: 0.1, n: 12 } }, { mag: 5.9, type: "ML" }, { mag: 4.8, type: "Mw" }), [4.8, "Mw", 5.9]);
 });
+test("S'nin eski tanımıyla okunmuş depremler öğretilirken S'leri yeni tanıma kaydırılır; yalnız okuma tanımı değiştiyse deprem yeniden çözülmez", () => {
+  const delay = rev => { const store = new Memory(), told = motor(INV, { calibration: {}, clock: () => T0 }); for (let i = 0; i < 40; i++) store.save(full(told, `g${i}`, T0 - 80000 + 60 * i, { rev, gap: 90, dmin: 10, nsta: 9 }));
+    const s = new Service({ inv: INV, places: PLACES, picker: PICKER, table: TABLE, store, clock: () => T0, warn: assert.fail }); s.engine.revise = () => assert.fail("yeniden çözülmez"); while (s.recall()); return [0, 1].map(ph => s.engine.learned.delay("KO.AKDM", ph, VAN.lat, VAN.lon)); };
+  const [p, s] = delay(3), [q, r] = delay(REV);
+  near(p, q, 0.01); near(s - r, -0.28, 0.06);
+});
 /* eng'in çözdüğü, kaydedilmiş tam bir deprem */
 const full = (eng, id, t0, more) => { const e = quake(VAN.lat, VAN.lon), members = AROUND.flatMap((key, i) => [0, 1].map(ph => ({ id: 2 * i + ph, key, ph, t: arrival(e, key, ph) + t0 - T0, prob: 0.9, snr: 20, ev: null }))), ev = makeEvent(eng.assoc.solve(members, [VAN.lat, VAN.lon]), members, 5, t0 + 60); Object.assign(ev, { id, ml: [2.5, 0.1, 5], first: { delay: 60 } }); return { ...eng.view(ev, "kesin"), ...more }; };
 

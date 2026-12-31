@@ -12,14 +12,15 @@ import * as mechanism from "./mechanism.js";
 import * as moment from "./moment.js";
 import { SURE, WEAK, echo } from "./twin.js";
 import { records } from "./mseed.js";
-import { peaks } from "./picker.js";
+import { seek } from "./guide.js";
+import { RISE, peaks } from "./picker.js";
 import { LEAD, TAIL } from "./polar.js";
-import { P, PG, SG, XMAX, buildTable, lookup, takeoff } from "./ttimes.js";
+import { P, PG, S, SG, XMAX, buildTable, lookup, takeoff } from "./ttimes.js";
 import { Waves } from "./waves.js";
 
 /* region: yayımlanan bölge (enlem, boylam sınırları); lag: arşivlerin olağan gecikmesi (s) */
 export const config = { region: [33.5, 43.5, 23.5, 46.5], lag: 300 };
-export const REV = 3;                                                           // hız modeli, istasyon düzeltmeleri ve büyüklük formülünün sürümü: değişince saklı depremler açılışta yeniden çözülür (revise)
+export const REV = 3.1;                                                         // hız modeli, istasyon düzeltmeleri ve büyüklük formülünün sürümü: değişince saklı depremler açılışta yeniden çözülür (revise). Kesri okuma tanımınınki (learn.js, SHARP): yeniden çözdürmez
 const SPAN = 30.01, WORK = 4, QUEUE = 2000;                                     // seçici penceresi (s); bir adımda en çok pencere; bekleyen çağrı sınırı (açılışta arşivin 10 dakikası birden gelir)
 const AHEAD = 60;                                                               // s; bilgisayarın saati de biraz yanlış olabilir
 const POOL = 1800, ACTIVE = 1500, YOUNG = 180;                                  // s; pikler bu kadar saklanır; deprem bu kadar güncellenir; bu yaştan sonra seyrek baştan ilişkilendirilir
@@ -32,7 +33,7 @@ const KEEP = { live: 720, archive: 1260 };                                      
 const QUIET = { live: 600, flat: 300, strong: 120, archive: 400 }, BUDGET = 20e6;                                // s; canlı düşey, canlı yatay, hız ölçeri olan istasyonun ivmeölçeri, arşiv; bayt (128 MB Cloudflare sınırı için güvenli pay)
 
 export const makeEvent = (sol, members, q, born) => ({
-  id: "", sol, members, q, born, sta: new Map(), ml: null, dur: null, early: true, fm: null, rows: "", wave: null, mt: null, mtAt: 0, mtN: 0, asked: new Set(), history: [], first: null, echo: null,
+  id: "", sol, members, q, born, sta: new Map(), ml: null, dur: null, early: true, fm: null, rows: "", wave: null, mt: null, mtAt: 0, mtN: 0, asked: new Set(), history: [], first: null, echo: null, reads: new Map(),
   weak: null, dirty: true, checked: 0, thought: 0, stirred: false, shown: null, floor: 0, drawn: 0, plots: new Map() });
 /* [değer, tür, belirsizlik, istasyon sayısı] */
 export function magOf(ev) {
@@ -51,7 +52,7 @@ export class Engine {
     this.gates = new Map(); this.calls = []; this.unseen = new Map(); this.ran = new Map();                    // ön tetikleyiciler; bekleyen seçici çağrıları; henüz bakılmamış tetikler; bakılmış pencereler
     this.blind = new Set(); this.heard = new Set();                             // düşey sensörü ölü istasyonlar; kaydın sağlam olduğu görülen (istasyon, 10 s'lik dilim)
     this.picks = new Map(); this.fresh = new Map();                             // istasyon → pikler; 2 dakikalık dilim → ilişkilendirilmeyi bekleyen yeni pikler
-    this.events = []; this.polar = new Map(); this.unread = new Map(); this.swept = this.tied = this.tidied = 0; this.task = null; this.serial = 0; this.windows = 0;
+    this.events = []; this.polar = new Map(); this.unread = new Map(); this.gaps = new Map(); this.swept = this.tied = this.tidied = 0; this.task = null; this.serial = 0; this.windows = 0;
     this.farEvent = makeEvent(null, [], 0, 0);                                  // uzak depremlerin dalgasına ait piklerin sahibi
     this.named = new Set();                                                     // bu çalıştırmada verilen kimlikler
     this.at = {};                                                               // istasyon → komşularının uzaklıkları (nearby)
@@ -90,7 +91,7 @@ export class Engine {
     if (this.tie(now, ready)) ready = true;
     for (const ev of [...this.events]) try { this.review(ev, now); } catch (e) { this.warn(`${ev.id || "deprem"} işlenemedi: ${e.stack}`); }        // bir depremdeki hesap hatası ötekileri bekletmesin
     if (this.task) this.slice();
-    return this.hear() || ready || this.task !== null;
+    return this.hear() || ready || this.task !== null || this.fill();
   }
   /* from: bundan eskiler unutulur */
   sweep(now, from = now - POOL) {
@@ -153,16 +154,14 @@ export class Engine {
 
   /* e'de biten 30 saniyelik pencere. → bulunan bütün varışların anları */
   look(key, e, now) {
-    const kind = this.kind[key], s = e - SPAN, seen = [], [x, ok] = this.waves.window(key, s, e, kind), flat = ok[1] || ok[2];
-    if (this.blind.has(key)) { x[0] = x[1]; ok[0] = ok[1]; }
+    const kind = this.kind[key], s = e - SPAN, seen = [], [x, ok] = this.frame(key, e), flat = ok[1] || ok[2];
     if (!this.ran.has(key)) this.ran.set(key, []);
     this.ran.get(key).push({ e, flat });
     if (!ok[0]) return seen;
     this.windows++;
-    if (kind === "acc") for (const c of x) { const m = mean(c); let v = 0; for (let i = 0; i < c.length; i++) c[i] = (v += c[i] - m) * 0.01; }
     const probs = this.picker.probs(x, flat);
     let y = null;
-    for (const ph of flat ? [0, 1] : [0]) for (const [t, prob] of peaks(probs[ph])) if (t > 1 && (t < 29.6 || prob >= 0.5) && this.continuous(key, s + t)) {
+    for (const ph of flat ? [0, 1] : [0]) for (const [t, prob] of peaks(probs[ph], 0.3, 100, ph && RISE)) if (t > 1 && (t < 29.6 || prob >= 0.5) && this.continuous(key, s + t)) {
       if (!ph) y ??= sosfilt(BAND, x[0].map(v => v - x[0][0])).map(Math.abs);
       const p = this.clipped(key, s + t - 30, s + t - 1, kind) ? null : this.merge(key, ph, s + t, prob, ph ? 0 : snr(y, t));       // kesik kaydın köşeleri varış gibi görünür
       seen.push(s + t);
@@ -173,6 +172,38 @@ export class Engine {
     }
     return seen;
   }
+
+  /* Seçicinin e'de biten penceresi: hız, düşeyi ölü istasyonda düşeyin yerine yatay. → [bileşenler, hangileri var] */
+  frame(key, e) {
+    const [x, ok] = this.waves.window(key, e - SPAN, e, this.kind[key]);
+    if (this.blind.has(key)) { x[0] = x[1]; ok[0] = ok[1]; }
+    if (this.kind[key] === "acc") for (const c of x) { const m = mean(c); let v = 0; for (let i = 0; i < c.length; i++) c[i] = (v += c[i] - m) * 0.01; }
+    return [x, ok];
+  }
+
+  /* Çizilen bir istasyonda okunmamış P ve S'yi, yeri artık bilinen depremin dalgasının beklendiği anda arar (guide.js): boş kalan adımda bir istasyon. Yatayı gelmemiş istasyonda S düşeyden okunur. → aradı mı */
+  fill() {
+    const [[id, gap] = []] = this.gaps;
+    if (!id) return false;
+    const { ev, key, times, have } = gap;
+    this.gaps.delete(id);
+    if (!this.events.includes(ev)) return true;
+    const got = [null, null], d = this.around(ev.sol)[0][this.assoc.idx.get(key)], [tp, ts] = times, first = Math.max(tp - 20, Math.min(tp - 9, ts - 22)) + SPAN;
+    for (const [e, phases] of ts < first - 3 ? [[first, [0, 1]]] : [[first, [0]], [ts + 12, [1]]]) {
+      const [x, ok] = this.frame(key, e);
+      if (!ok[0]) continue;
+      for (const c of [1, 2]) if (!ok[c]) x[c] = x[0];
+      this.windows++;
+      const probs = this.picker.probs(x);
+      for (const ph of phases) { const r = seek(probs[ph], times[ph] - e + SPAN, d, ph); if (r) got[ph] = r[0] + e - SPAN; }
+    }
+    if (got[0] && got[1] && got[1] < got[0] + 0.5) got[1] = null;
+    ev.reads.set(key, { times, have, got });
+    if (![...this.gaps.values()].some(g => g.ev === ev)) ev.drawn = 0;           // çizim yeni okumalarla yenilenir
+    return true;
+  }
+  /* Dalganın istasyona beklenen varış anları: [P, S] */
+  expect(s, i) { const key = this.assoc.keys[i], d = this.around(s)[0][i]; return [P, SG].map((c, ph) => s.t0 + lookup(this.tab, d, s.depth, c) + this.learned.delay(key, ph, s.lat, s.lon)); }
 
   /* Dalganın beklendiği istasyonlara bakılır: zayıf varışlar ön tetikleyiciyi uyandırmaz. mag 0: yeri belirsiz şüpheli. watch: artçı izlemesi, yakın istasyonlar aralıksız okunur */
   aim(s, mag, members, watch = false) {
@@ -329,6 +360,7 @@ export class Engine {
         this.assign(ev, sol, members);
         this.events.push(ev);
       }
+      this.follow(fresh, a, b, now);
       this.setApart(around, 1 / 7.6);                                           // Pn hızında geçen, kaynağı bölgede bulunamayan dalga (İran, İtalya…)
     }
     this.repeats(fresh, now);
@@ -345,6 +377,21 @@ export class Engine {
       const one = pair.t < p.t ? pair : p, { lat, lon } = this.inv[one.key];
       this.suspect({ lat, lon, depth: 10, t0: one.t - 2 }, [p, pair], 0.5);
     }
+  }
+
+  /* Bir depremin dalgaları sürerken olan ikinci deprem (artçı, deprem fırtınası). Kuyruktaki okumalar olağan aramaya girmez, S'ler ve yankılar sahte deprem kurardı; burada kanıt yüksek tutulur:
+     en az dört istasyonda P, ikisinde S, kalite eşiğin bir buçuk katı ve okumaların en çok üçte biri sürmekte olan depremlerin dalgasıyla açıklanabilir */
+  follow(fresh, a, b, now) {
+    const free = this.pooled(p => !p.ev && a < p.t && p.t < b), news = fresh.filter(p => !p.ev && a < p.t && p.t < b && this.busy(p));
+    if (!news.length || keysOf(free.filter(p => !p.ph && p.prob >= 0.5)).size < 4 || !free.some(p => p.ph)) return;
+    const [found] = this.assoc.run(free, this.sees, { limit: 1, fresh: news });
+    if (!found) return;
+    const [sol, members, q] = found, seen = this.briefOf({ sol, members }, "");
+    if (q < 1.5 * QMIN || both(members) < 2 || keysOf(members.filter(p => !p.ph)).size < 4) return;
+    for (const e of this.events) if (Math.abs(e.sol.t0 - sol.t0) < 300) { const { own, n } = shared(seen, e.sol, this.tab); if (own > n / 3 || Math.abs(e.sol.t0 - sol.t0) < 4 && dist(e.sol.lat, e.sol.lon, sol.lat, sol.lon) < 120) return; }
+    const ev = makeEvent(sol, members, q, now);
+    this.assign(ev, sol, members);
+    this.events.push(ev);
   }
 
   /* Aynı anda, yakında bir deprem varsa aynı deprem ikiye bölünmüştür: ikisinin okumaları baştan ilişkilendirilir. → var mı */
@@ -512,7 +559,7 @@ export class Engine {
       if (b < ts + 4) continue;
       const [x, ok] = this.waves.window(key, a, b, kind, 20);
       if (!ok[0] && !(ok[1] && ok[2])) continue;
-      const got = magnitude.stationDuration([ok[0] ? x[0] : null, ok[1] ? x[1] : null, ok[2] ? x[2] : null], 20, kind, a, tp, ts, m.d, s.depth, mag, { complete: end >= cut - 0.5 });
+      const got = magnitude.stationDuration([ok[0] ? x[0] : null, ok[1] ? x[1] : null, ok[2] ? x[2] : null], 20, kind, a, tp, ts, m.d, s.depth, mag, s.t0);
       if (got) rows.push(got);
     }
     const dur = magnitude.combineDurations(rows);
@@ -532,13 +579,13 @@ export class Engine {
     this.polar.set(k, ok ? this.picker.polar.read(x, 100 * LEAD) : [0, 0.5]);
     return true;
   }
-  /* İlk hareket yönleri (varsa dalga biçimleriyle birlikte) ile fay düzlemi */
+  /* İlk hareket yönleri (varsa dalga biçimleriyle birlikte) ile fay düzlemi. Yeri bilinen depremde aranarak bulunan P'lerin (fill) yönü de okunur: çözümün doğruluğunu yön sayısı belirler */
   firstMotion(ev) {
-    const rows = [];
+    const rows = [], s = ev.sol, first = ev.members.flatMap((p, i) => p.ph ? [] : [{ p, d: s.dist[i], az: s.az[i], ih: s.toff[i] }]), had = new Set(first.map(r => r.p.key));
+    if (first.length >= 5) for (const [key, { got: [t] }] of ev.reads) if (t && !had.has(key)) { const i = this.assoc.idx.get(key), d = this.around(s)[0][i]; first.push({ p: { key, t }, d, az: azimuth(s.lat, s.lon, this.inv[key].lat, this.inv[key].lon), ih: takeoff(this.tab, d, s.depth, P) }); }
     ev.unread = false;
-    ev.members.forEach((p, i) => {
-      const d = ev.sol.dist[i];
-      if (p.ph || d >= 400 || this.kind[p.key] !== "vel") return;
+    first.forEach(({ p, d, az, ih }) => {
+      if (d >= 400 || this.kind[p.key] !== "vel") return;
       const k = `${p.key}|${p.t.toFixed(2)}`;
       if (!this.polar.has(k)) {
         if (this.waves.ends(p.key)[0] >= p.t + TAIL && this.waves.holds(p.key, "vel", 0, p.t - LEAD, p.t + TAIL)) { this.unread.set(k, p); ev.unread = true; }
@@ -547,7 +594,7 @@ export class Engine {
       const [pol, doubt] = this.polar.get(k);
       if (!ev.sta.has(p.key)) ev.sta.set(p.key, { d, final: false, hp: 0, stage: "", ml: null });
       ev.sta.get(p.key).pol = pol * (1 - doubt);
-      rows.push([ev.sol.az[i], ev.sol.toff[i], pol, doubt, d]);
+      rows.push([az, ih, pol, doubt, d]);
     });
     const id = JSON.stringify([ev.wave?.n, rows.map(r => r.map(v => round(v, 2)))]);              // değişmeyen veriyle arama yinelenmez
     if (id === ev.rows) return;
@@ -662,7 +709,8 @@ export class Engine {
   pair(ev, plots) {
     const found = echo(plots, (ev.mate ? 2 : 2.6) * 10 ** (0.5 * ((magOf(ev)[0] ?? 3) - 5)));                   // ilan edilmiş ikiz, büyüklük biraz artınca kaybolmaz
     if (!found) return;
-    if (found.top > (ev.mate ? WEAK : SURE)) { ev.twin = found; this.named.add(ev.mate ??= this.label(ev.sol.t0 + found.lag, ev)); }
+    const t = ev.sol.t0 + found.lag, apart = this.events.some(e => e !== ev && Math.abs(e.sol.t0 - t) < 1.5 && dist(e.sol.lat, e.sol.lon, ev.sol.lat, ev.sol.lon) < 50);        // ikincisi zaten ayrı çözülmüş
+    if (!apart && found.top > (ev.mate ? WEAK : SURE)) { ev.twin = found; this.named.add(ev.mate ??= this.label(ev.sol.t0 + found.lag, ev)); }
     else this.single(ev);
   }
   single(ev) { if (ev.mate) { this.notify("cancel", { id: ev.mate }); ev.twin = ev.mate = null; ev.shown &&= " "; } }
@@ -701,7 +749,7 @@ export class Engine {
     if (!this.dedupe(ev)) return;
     this.name(ev);
     if (ev.members.length < ev.floor) return;
-    if (now - ev.drawn > (now - ev.born < 180 ? 12 : 90)) { ev.drawn = now; this.measureDuration(ev); const data = this.snapshot(ev); if (data) { this.pair(ev, data); this.notify("waves", { id: ev.id, data }); } }
+    if (now - ev.drawn > (now - ev.born < 180 ? 12 : 90)) { ev.drawn = now; this.measureDuration(ev); const data = this.snapshot(ev); if (data) { this.pair(ev, data.filter(w => ev.members.some(p => !p.ph && p.key === w.key))); this.notify("waves", { id: ev.id, data }); } }
     const shown = JSON.stringify([round(s.lat, 2), round(s.lon, 2), round(s.depth), round(mag, 1), kind, ev.dur ?? null, ev.members.length, [...ev.sta.values()].reduce((n, r) => n + (r.ml !== null) + ("pga" in r), 0), [ev.mt, ev.fm].map(m => m && m.quality < "D" && [m.quality, ...ints(m.plane1)]), ev.twin && [round(ev.twin.lag, 1), round(Math.log10(ev.twin.share), 1), ev.twin.late]]);
     if (shown === ev.shown) return;
     ev.shown = shown;
@@ -751,13 +799,15 @@ export class Engine {
     return { ...out, intensity: this.shaking(sol, out.mag) };
   }
 
-  /* Çizim için en yakın istasyonların 20 Hz kayıtları (bileşenler kendi en büyük genliğine göre −999…999). Tamamlanan kayıt yeniden okunmaz; değişen yoksa null */
+  /* Çizim için en yakın istasyonların 20 Hz kayıtları (bileşenler kendi en büyük genliğine göre −999…999). Tamamlanan kayıt yeniden okunmaz; değişen yoksa null.
+     Okunmamış P ve S `fill`den istenir. Depremin hiç görünmediği istasyon, görenler yeterliyse çizilmez */
   snapshot(ev, most = 24) {
     const s = ev.sol, m = magOf(ev)[0] ?? 0, tail = Math.min(180, Math.max(35, Math.round(25 + 12 * 10 ** (0.45 * Math.max(0, m - 4.2))))), picked = new Map(ev.members.map(p => [`${p.key}|${p.ph}`, round(p.t, 2)])), [dists, order] = this.around(s), out = [], sos = butter(2, m < 4.5 ? 0.7 : 0.1, 20);
-    let changed = false;
+    let changed = false, tried = 0;
+    const seen = new Set(ev.members.map(p => p.key)), quiet = k => { const r = ev.reads.get(k); return !seen.has(k) && r && !r.got[0] && !r.got[1]; }, enough = order.filter(i => ev.plots.has(this.assoc.keys[i]) && !quiet(this.assoc.keys[i])).length >= 4;
     for (const i of order) {
       const d = dists[i], key = this.assoc.keys[i], kind = this.kind[key], a = s.t0 - 5, b = Math.min(this.waves.ends(key, kind)[0] ?? 0, s.t0 + d / 3 + tail), old = ev.plots.get(key);
-      if (out.length >= most || d > 600) break;
+      if (out.length >= most || tried >= 1.5 * most || d > 600) break;
       const have = this.waves.ends(key, kind).filter(e => e >= b - 1).length, id = [Math.round(a), Math.round(b), have].join();
       if (b - a >= 15 + d / 8 && old?.id !== id) {
         const [x, ok] = this.waves.window(key, a, b, kind, 20);
@@ -769,8 +819,13 @@ export class Engine {
       }
       const plot = ev.plots.get(key)?.plot;
       if (!plot) continue;
-      const p = picked.get(`${key}|0`) ?? null, q = picked.get(`${key}|1`) ?? null;
-      changed ||= plot.p !== p || plot.s !== q;
+      tried++;
+      const times = this.expect(s, i), read = ev.reads.get(key), known = read && Math.max(...times.map((t, k) => Math.abs(t - read.times[k]))) < 0.5 && read.have === have;
+      if (!known && !(picked.has(`${key}|0`) && picked.has(`${key}|1`)) && this.end(key) >= times[1] + 12) this.gaps.set(`${ev.id}|${key}`, { ev, key, times, have });
+      const [p, q] = [0, 1].map(ph => picked.get(`${key}|${ph}`) ?? (read?.got[ph] ? round(read.got[ph], 2) : null)), off = enough && quiet(key);
+      changed ||= plot.p !== p || plot.s !== q || !!ev.plots.get(key).off !== !!off;
+      ev.plots.get(key).off = off;
+      if (off) { Object.assign(plot, { p, s: q }); continue; }
       out.push({ ...Object.assign(plot, { p, s: q, d: round(d, 1) }), x: plot.x.map(c => c && Array.from(c)) });
     }
     return changed ? out : null;
@@ -807,6 +862,25 @@ export class Engine {
   fmView(m) { const [[xx, xy, xz], [, yy, yz], [, , zz]] = m.m; return { ...this.planes(m), kind: "fm", m: [xx, yy, zz, xy, xz, yz].map(v => round(v, 4)), n: m.n, waves: m.waves ?? 0, misfit: round(m.misfit, 2) }; }
 }
 
+/* a'nın okumalarından kaçı b'nin P, Pg, S, Sg varışıdır (own / n), geriye hangi istasyonlar kalır (rest), kaç istasyonda P'si b'ninki değilken S−P farkı da b'ye uymaz (apart) */
+function shared(a, b, tab) {
+  const out = { n: 0, own: 0, apart: 0, rest: new Set() };
+  for (const r of a.stations ?? []) if (r && r.lat != null) {
+    const d = dist(b.lat, b.lon, r.lat, r.lon), at = k => b.t0 + lookup(tab, d, b.depth ?? 10, k), from = (t, phases) => d < 600 && phases.some(k => Math.abs(t - at(k)) < 1.2 + 0.01 * d), taken = [r.p && from(r.p, [P, PG, S, SG]), r.s && from(r.s, [S, SG])];
+    [r.p, r.s].forEach((t, k) => { if (!t) return; out.n++; if (taken[k]) out.own++; else out.rest.add(r.key); });
+    if (r.p && r.s && !taken[0] && Math.abs(r.s - r.p - at(SG) + at(P)) > 1.5 + 0.01 * d) out.apart++;
+  }
+  return out;
+}
+/* Zayıfın okumaları güçlü depremin bağlanmamış dalgalarından mı devşirilmiş? En az yarısı öyleyse, geriye üçten çok istasyon kalmıyor ve kendi S−P farkı tutan iki istasyonu yoksa deprem değildir.
+   Güçlü: istasyonu ya da P ve S'si birlikte okunmuş istasyonu (en az iki) çok olan, yahut okumaları zayıfla açıklanamayan */
+function borrowed(weak, strong, tab) {
+  const pairs = e => (e.stations ?? []).filter(r => r?.p && r.s).length, w = shared(weak, strong, tab);
+  if (w.own < 3 || w.own < w.n / 2 || w.rest.size > 3 || w.apart >= 2) return false;
+  if ((strong.nsta ?? 0) > (weak.nsta ?? 0) || pairs(strong) >= pairs(weak) + 2) return true;
+  const s = shared(strong, weak, tab);
+  return s.n >= 6 && s.own < s.n / 3 && w.own >= 0.6 * w.n;
+}
 /* `weak`, aynı depremin daha zayıf/erken kopyası olup `strong` onun yerini aldı mı?
    Gerçek ikiz depremler (twin) ve yerel S−P kanıtı güçlü ayrı depremler korunur. */
 export function superseded(weak, strong, tab) {
@@ -814,6 +888,7 @@ export function superseded(weak, strong, tab) {
   if (weak.twin || strong.twin === weak.id) return false;
   if (Math.abs(strong.t0 - weak.t0) > 30) return false;
   if (dist(weak.lat, weak.lon, strong.lat, strong.lon) > 320) return false;
+  if (borrowed(weak, strong, tab)) return true;
   const wP = (weak.stations ?? []).filter(r => r && r.p != null && r.lat != null && r.lon != null);
   const sP = (strong.stations ?? []).filter(r => r && r.p != null);
   const wn = weak.nsta ?? wP.length, sn = strong.nsta ?? sP.length;

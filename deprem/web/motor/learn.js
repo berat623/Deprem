@@ -9,6 +9,9 @@ const SPREAD = 15, EDGE = 120, HALF = 60 * 86400, FLOOR = 0.3;                  
 const PAST = 3000, SAME = 0.5;                                                  // varışları saklanan deprem sayısı; aynı yerdeki iki depremin varış farkları arasındaki en büyük ayrım (s, yaklaşık 4 km)
 const NEAR = 50, BROAD = 3, MOST = 9000;                                        // derinlik dağılımı: çekirdek (km), genel dağılımın ağırlığı (deprem), tutulan deprem sayısı
 
+/* S'nin ilk yükselişi 3.1'den beri okunuyor; daha eskiler tepeye yakındı, ortalama bu kadar (s) geç */
+const SHARP = 3.1, LATE = 0.28;
+
 export class Learner {
   /* tab: seyahat süreleri; stations: { istasyon: { p, s } } başlangıç gecikmeleri [hücre, 0,01 s, deprem sayısı, …]; quakes: [enlem ve boylam (0,01°), derinlik (km), …] */
   constructor(tab, { stations = {}, quakes = [] } = {}) { Object.assign(this, { tab, stations, quakes: [...quakes], past: [], terms: new Map(), map: new Float64Array(ROWS * COLS), latest: -Infinity }); }
@@ -16,6 +19,7 @@ export class Learner {
   /* Kapanan deprem (engine.view). Gecikme yalnız iyi çözülmüş depremin güvenilir okumalarından öğrenilir */
   add(e) {
     if (e.twin) return;                                                         // ikizlerin okumaları karışıktır
+    if (e.rev < SHARP) e = { ...e, stations: e.stations.map(r => r.s ? { ...r, s: r.s - LATE } : r) };
     if (e.smaj <= SPREAD) this.remember(e);
     if (e.nsta >= 4 && e.smaj <= 10) {
       const rows = e.stations.filter(r => r.p && r.s && r.pprob >= 0.5 && r.sprob >= 0.5).flatMap(r => [r.key, r.p, r.s]);

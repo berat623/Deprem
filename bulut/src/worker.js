@@ -23,6 +23,7 @@ import { cleanDetail, gzipBytes, packDetail, packWaves } from "./paket.js";
 import { Share, buffer } from "./paylas.js";
 import { FORMAT, filename, report, unzip } from "./rapor.js";
 
+const BREATH = 8000;                                                            // ms; motor, nesneye istek gelmeden en çok bu kadar çalışır: açılışta birikmiş veri işlenirken nabız kuyrukta kalıp 30 s'lik işlemci hakkı bitiyor, nesne iki dakikada bir düşüyordu (31.12.2026)
 const BEAT = 20000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı (20 s: 30 s işlemci sınırının altında, günlük istek yarısı)
 const SITE = "https://berat623.github.io/Deprem/";
 const HEADERS = { ...SEC_HEADERS, "Cache-Control": "no-cache" };
@@ -90,7 +91,7 @@ export class Motor extends DurableObject {
         return mapData;
       };
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await maps(), waves: waves && await json(waves) }) });
-      this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead, polar }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
+      this.service = new Service({ inv, places: town, calibration: known, print, breath: () => this.breath(), format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead, polar }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
         store: this.store, open, web, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
       this.service.engine.work = 1;                                             // tek adımda 1 pencere: yoğunlukta HTTP/WS ve SeedLink gecikmesin
       this.service.stepGap = 0.08;                                              // sakin taramada 80 ms, etkin depremde 25 ms nefes: Cloudflare CPU kısıtını ve olay döngüsü donmasını önler
@@ -100,6 +101,8 @@ export class Motor extends DurableObject {
       this.service.start();
     });
   }
+  /* Son istekten beri BREATH geçtiyse nesne kendine istek gönderir ve işlenmesini bekler; bu sırada biriken paketler ve ziyaretçiler de sıraya girer */
+  async breath() { if (Date.now() - (this.fed ?? 0) > BREATH) await (this.feeding ??= pulse(this.env).catch(async e => { console.warn(`nefes: ${e.message}`); await new Promise(r => setTimeout(r, 1000)); }).finally(() => { this.feeding = null; })); }
   /* Günlük yazma sınırı dolduysa uyanma kurulamaz: motor durmasın, dakikada bir gelen nabızda (scheduled) yeniden denensin */
   async wake() { this.awake = Date.now(); try { await this.ctx.storage.setAlarm(this.awake + BEAT); } catch (e) { console.warn(`uyanma kurulamadı: ${e.message}`); } }
   /* Açılan sayfaya giden ilk ileti. HTTP /api/hello ile aynı önbelleği paylaşır; yeni bir çözüm gelince eskir */
@@ -121,9 +124,9 @@ export class Motor extends DurableObject {
     if (this.snaps.size > PACK_MAX) this.snaps.delete(this.snaps.keys().next().value);
     return made;
   }
-  /* Eskiden kaydedilmiş depremlerde `dur` yoksa saklı 20 Hz dalgalardan bir kez gerçek sarsıntı süresini ölçer */
+  /* Eskiden kaydedilmiş depremlerde `dur` yoksa ya da eski yöntemle ölçülmüşse saklı 20 Hz dalgalardan bir kez gerçek sarsıntı süresini ölçer */
   async withDur(ev) {
-    if (!ev || ev.dur != null) return ev;
+    if (!ev || ev.dur != null && ev.rev >= 3.1) return ev;
     const key = `${ev.id}:${Math.round((ev.updated ?? 0) * 10)}`;
     if (this.durs?.has(key)) { const d = this.durs.get(key); return d != null ? { ...ev, dur: d } : ev; }
     const wb = this.store.waves(ev.id);
@@ -154,7 +157,7 @@ export class Motor extends DurableObject {
 
   async fetch(req) {
     const { hostname, pathname, searchParams } = new URL(req.url), path = pathname.slice(1);
-    this.quota.spend();
+    this.quota.spend(); this.fed = Date.now();
     if (Date.now() - this.awake > 50000) { await this.wake(); this.store.flush(); }
     if (hostname === OWN && path === "nabiz") return new Response(null, { status: 204 });
     const wait = hostname === OWN ? 0 : this.quota.refuse(path, this.ctx.getWebSockets().length);

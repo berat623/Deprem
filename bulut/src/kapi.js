@@ -13,9 +13,10 @@ const JSON_CSP = "default-src 'none'; frame-ancestors 'none'";
 const NUM = /^[+-]?\d+(?:\.\d+)?$/, EVENT_PATH = /^\/api\/events\/([\w.-]{1,64})(\/waves|\/rapor\.pdf)?$/;
 const isQuotaError = e => /allowed volume|free tier|daily.*limit|quota/i.test(String(e?.message ?? e ?? ""));
 
-export const busy = wait => new Response("Motor şu an dolu", {
+/* why: Cloudflare'in nesne düşerken verdiği neden (bellek, işlemci, istek hakkı); X-Why başlığında */
+export const busy = (wait, why = "") => new Response("Motor şu an dolu", {
   status: 503,
-  headers: { ...SEC_HEADERS, "Content-Security-Policy": JSON_CSP, "Cache-Control": "no-store", "Retry-After": String(wait) },
+  headers: { ...SEC_HEADERS, "Content-Security-Policy": JSON_CSP, "Cache-Control": "no-store", "Retry-After": String(wait), ...why && { "X-Why": why.replace(/[^\x20-\x7e]/g, "?").slice(0, 200) } },
 });
 export const limited = (wait = 60, msg = "Çok fazla istek. Lütfen biraz bekleyin.") => Response.json(
   { error: msg },
@@ -180,7 +181,7 @@ export async function gate(req, { cache, motor, later, limits = null }) {
   const r = await motor.fetch(forward(req, info.url, info.ws)).catch(e => {
     const w = isQuotaError(e) ? 300 : 10;
     console.warn(`motor erişim hatası (${info.url}, wait=${w}): ${e?.message ?? e}`);
-    return busy(w);
+    return busy(w, String(e?.message ?? e));
   });
   const wait = r.status === 503 && r.headers.get("Retry-After");
   if (wait) later(cache.put(shut, new Response(wait, { headers: { "Cache-Control": `max-age=${wait}` } })));

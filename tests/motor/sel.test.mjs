@@ -120,7 +120,7 @@ test("ayrıntı, listedeki sürümün numarasıyla istenir: saklanan eski yanıt
 test("harici API kotası EarthScope yedeğini ve api/hello'yu tüketmez; saniyedeki önbellek dışı API sınırı çalışır", () => {
   let now = START + DAY / 2;
   const q = new Quota(table(), () => now);
-  q.spend(88250);                                                               // kalan ~1250: harici API durur, EarthScope yedeği (>1000) ve api/hello sürer
+  q.spend(83750);                                                               // kalan ~1250: harici API durur, EarthScope yedeği (>1000) ve api/hello sürer
   assert.ok(q.refuse("api/events", 0) > 60);
   assert.equal(q.refuse("api/hello", 0), 0); assert.equal(q.refuse("healthz", 0), 0); assert.ok(q.spare());
   now = START + DAY + 5;
@@ -239,4 +239,8 @@ test("geçici Durable Object sıfırlaması 5 dakika yerine 10 sn bekler; bu sı
   assert.equal((await ask("healthz")).status, 200);
   assert.equal((await ask("api/hello")).status, 200);
   assert.equal(calls.length, 5);
+});
+test("motor düşünce neden düştüğü yanıtta görünür", async () => {
+  const cache = { match: async () => undefined, put: async () => {} }, r = await gate(new Request("https://m/healthz"), { cache, motor: { fetch: async () => { throw new Error("Durable Object exceeded its memory limit\nand was reset."); } }, later: () => {} });
+  assert.equal(r.status, 503); assert.equal(r.headers.get("X-Why"), "Durable Object exceeded its memory limit?and was reset.");
 });

@@ -4,6 +4,7 @@
 import { quantile } from "./dsp.js";
 
 const SPS = 20, N = 2048, BAND = [1.5, 9], NEAR = 200, MOST = 14;               // çizim kayıtlarının örnekleme hızı; Fourier boyu; Hz; km; istasyon
+export const LATEST = 3;                                                        // s; daha geç gelen yankı ikiz sayılmaz: artık yerin kendi yankısıyla, S ve yüzey dalgasıyla karışır (canlıda 4–7 s'lik bütün ilanlar yanlıştı), gerçekse seçici ayrı deprem olarak görür
 export const SURE = 0.17, WEAK = 0.13;                                          // ikizin ilan edildiği ve ilandan vazgeçildiği yığın değerleri
 
 function fft(re, im) {
@@ -50,7 +51,8 @@ export function echo(plots, from = 0.8) {
   }
   if (sta < 5 || n < 10) return null;
   let k = Math.max(Math.round(0.8 * SPS), Math.ceil(from * SPS));
-  for (let i = k + 1; i < 9 * SPS; i++) if (stack[i] > stack[k]) k = i;
+  if (k > LATEST * SPS) return null;
+  for (let i = k + 1; i <= LATEST * SPS; i++) if (stack[i] > stack[k]) k = i;
   const [a, b, c] = [-1, 0, 1].map(i => stack[k + i] / n), top = b, r = Math.min(0.5, top / 0.92), bend = 2 * b - a - c;
   /* Büyük olan ikincisiyse P'den ve S'den sonraki ilk gecikme süresinin enerjisi ikinciden çok azdır; tek depremde dalga tersine söner */
   const energy = (x, i) => { let e = 0; for (let j = i; j < i + k; j++) e += (x[j] - 1.2 * x[j - 1] + 0.4 * x[j - 2]) ** 2 || 0; return e; }, grow = [];

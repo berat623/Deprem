@@ -89,9 +89,10 @@ function firm(all) {
   return { ml: early ? network(p) : full, early };
 }
 
-/* Gerçek sarsıntı süresi (Arias D5-95, sn): gürültü tabanı çıkarılmış S dalgası ivme enerjisi + durgun kuyruk kesimi +
-   bölgesel yol dağılımı düzeltmesi (R_ref = 15 km; Afshari & Stewart 2016 / Boore & Thompson 2014 doygun eğrisi). Tahmini formül kullanılmaz */
-const DUR_HP = {};
+/* Sarsıntı süresi: Arias şiddetinin (∫a²dt) %5'inden %95'ine birikmesi için geçen zaman (s), 15 km uzaklığa indirgenmiş (Afshari ve Stewart 2016'nın yol terimi).
+   Güçten gürültünün ortalaması çıkarılır (artı ve eksi sapmalar toplanırken birbirini götürür); gürültüye gömülen kuyruk koda yasasıyla, E(t) = A·t⁻²·e^(−bt) (Aki ve Chouet 1975), tamamlanır.
+   65 temiz kayda gürültü eklenince: sinyal/gürültü 10'da kayma %−3, 6'da %−10; kuyruğu eşikle kesen önceki yöntemde %−39 ve %−64 */
+const DUR_HP = {}, STEP = 0.5, UNSEEN = 0.2;                                    // güç bölmesi (s); modelle tamamlanan enerjinin en büyük payı
 const durFilter = (f, sps) => DUR_HP[`${f}|${sps}`] ??= butter(2, f, sps);
 const pathDisp = r => 13.5 * (1 - Math.exp(-r / 130));
 const PATH_REF = pathDisp(15);
@@ -99,84 +100,60 @@ const PATH_REF = pathDisp(15);
 /* Büyüklüğe ve uzaklığa göre kırılma + yol dağılımını kesmeden kapsayan S penceresi uzunluğu (sn) */
 export const durationTail = (mag, d) => Math.min(200, Math.max(25, 18 + 1.8 * 10 ** (0.48 * Math.max(1, (mag ?? 3.5) - 3)) + 0.12 * d));
 
-/* Tek istasyondan ölçülen anlamlı sarsıntı süresi. complete=false iken sarsıntı hâlâ sürüyorsa (kuyruk durulmadıysa) erken kesilmiş değer döndürmez (null) */
-export function stationDuration(x, sps, kind, tStart, tp, ts, d, depth, mag, { complete = true } = {}) {
+/* Tek istasyonun süresi: { d, dur, snr, h: yataydan mı, err: ln(süre) belirsizliği } ya da ölçülemiyorsa null. Kayıt [Z, K, D] (yok: null) tStart'ta başlar; tp, ts: varışlar; t0: oluş anı */
+export function stationDuration(x, sps, kind, tStart, tp, ts, d, depth, mag, t0) {
   const h = !!(x[1] && x[2]), chans = h ? [x[1], x[2]] : x[0] ? [x[0]] : null;
   if (!chans || !(sps > 0)) return null;
-  const n = Math.min(...chans.map(c => c.length));
+  const n = Math.min(...chans.map(c => c.length)), m = mag ?? 3.5, sos = durFilter(m >= 5.5 ? 0.15 : m >= 4 ? 0.35 : 0.7, sps), power = new Float64Array(n), B = Math.round(STEP * sps);
   if (n < sps * 6) return null;
-  const m = mag ?? 3.5, hp = m >= 5.5 ? 0.15 : m >= 4 ? 0.35 : 0.7, sos = durFilter(hp, sps);
-  const accs = chans.map(c => {
-    const sub = new Float64Array(n), m0 = c[0];
-    for (let i = 0; i < n; i++) sub[i] = c[i] - m0;
-    const f = sosfilt(sos, sub);
-    if (kind === "acc") return f;
-    const a = new Float64Array(n);
-    for (let i = 1; i < n; i++) a[i] = (f[i] - f[i - 1]) * sps;
-    return a;
-  });
-  const ip = Math.round((tp - tStart) * sps), is = Math.round((ts - tStart) * sps);
-  const pwrAt = i => accs.length === 2 ? accs[0][i] * accs[0][i] + accs[1][i] * accs[1][i] : accs[0][i] * accs[0][i];
-  const n0a = Math.max(Math.round(1.5 * sps), ip - Math.round(10 * sps)), n0b = Math.min(n - 1, ip - Math.round(0.8 * sps));
-  let noisePwr = 0;
-  if (n0b - n0a >= Math.round(0.8 * sps)) {
-    const blks = [], step = Math.max(1, Math.round(0.5 * sps));
-    for (let i = n0a; i + step <= n0b; i += step) {
-      let sum = 0;
-      for (let j = i; j < i + step; j++) sum += pwrAt(j);
-      blks.push(sum / step);
-    }
-    if (blks.length) noisePwr = quantile(blks, 0.5);
+  for (const c of chans) {
+    const f = sosfilt(sos, Float64Array.from(c.subarray(0, n), v => v - c[0]));
+    for (let i = 1; i < n; i++) power[i] += (kind === "acc" ? f[i] : (f[i] - f[i - 1]) * sps) ** 2;
   }
-  const iStart = Math.max(0, d < 20 ? Math.max(0, ip - Math.round(0.5 * sps)) : Math.max(ip, is - Math.round(1.5 * sps)));
-  const iMax = Math.min(n, is + Math.round(durationTail(m, d) * sps));
-  if (iMax <= iStart + Math.round(1.5 * sps)) return null;
-  const len = iMax - iStart, raw = new Float64Array(len);
-  let peakPwr = 0;
-  for (let i = 0; i < len; i++) { const p = pwrAt(iStart + i); raw[i] = p; if (p > peakPwr) peakPwr = p; }
-  const snr = noisePwr > 0 ? Math.sqrt(peakPwr / noisePwr) : 999;
-  if (snr < 6) return null;
-  const win = Math.max(1, Math.round(sps)), env = new Float64Array(len);
-  let run = 0, peakEnv = 0, peakIdx = 0;
-  for (let i = 0; i < len; i++) {
-    run += raw[i];
-    if (i >= win) run -= raw[i - win];
-    const e = Math.sqrt(run / Math.min(i + 1, win));
-    env[i] = e;
-    if (e > peakEnv) { peakEnv = e; peakIdx = i; }
+  const sum = i => { let v = 0; for (let j = i; j < i + B; j++) v += power[j]; return v / B; }, ip = Math.round((tp - tStart) * sps), is = Math.round((ts - tStart) * sps), quiet = [];
+  for (let i = Math.max(Math.round(1.5 * sps), ip - 10 * sps); i + B <= Math.min(n - 1, ip - Math.round(0.5 * sps)); i += B) quiet.push(sum(i));
+  if (quiet.length < 3) return null;
+  const noise = quantile(quiet, 0.5), rough = Math.max(0.25 * noise, (quantile(quiet, 0.84) - quantile(quiet, 0.16)) / 2);
+  const a = Math.max(0, d < 20 ? ip - Math.round(0.5 * sps) : Math.max(ip, is - Math.round(1.5 * sps))), K = Math.floor((Math.min(n, is + Math.round(durationTail(m, d) * sps)) - a) / B);
+  if (K < 8) return null;
+  const e = Float64Array.from({ length: K }, (_, k) => sum(a + k * B) - noise), top = e.reduce((q, v, k) => v > e[q] ? k : q, 0), snr = noise > 0 ? Math.sqrt(Math.max(0, e[top]) / noise) : 999;
+  if (!(snr >= 4)) return null;
+  const smooth = k => { let v = 0, c = 0; for (let j = Math.max(0, k - 2); j <= Math.min(K - 1, k + 2); j++) { v += e[j]; c++; } return v / c; }, age = k => tStart - t0 + a / sps + (k + 0.5) * STEP;
+  /* Kuyruğun görülen sonu: güç gürültüye iner ya da belirgin biçimde yeniden yükselir (başka bir deprem) */
+  let end = K, low = Infinity, at = 0;
+  for (let k = top + 2; k < end; k++) {
+    const v = smooth(k);
+    if (v < Math.max(1.2 * noise, 1.35 * rough)) end = k;
+    else if (k > top + 2 && v < low) { low = v; at = k; }
+    else if (v > 4 * low && k - at > 4) end = at;
   }
-  const quietThr = Math.max(2.5 * Math.sqrt(noisePwr), 0.04 * peakEnv), holdNeed = Math.round((m >= 5 ? 6 : 3) * sps);
-  let quietRun = 0, stopIdx = len;
-  for (let i = peakIdx; i < len; i++) {
-    if (env[i] < quietThr) { if (++quietRun >= holdNeed) { stopIdx = i - holdNeed + 1; break; } }
-    else quietRun = 0;
+  let c = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for (let k = top + 2; k < end; k++) { const v = smooth(k), t = age(k); if (!(v > 0 && t > 0)) continue; const y = Math.log(v) + 2 * Math.log(t); c++; sx += t; sy += y; sxx += t * t; sxy += t * y; }
+  const all = [...e.subarray(0, end)];
+  let seen = 0, total = 0;
+  for (const v of all) seen += v;
+  if (c >= 5) { const b = Math.max(0, -(c * sxy - sx * sy) / (c * sxx - sx * sx)), A = (sy + b * sx) / c; for (let k = end; k < end + 400; k++) all.push(Math.exp(A - 2 * Math.log(age(k)) - b * age(k))); }
+  for (const v of all) total += v;
+  if (!(seen > 0) || total - seen > UNSEEN * total) return null;
+  let run = 0, from = null, to = null;
+  for (let k = 0; k < all.length && to === null; k++) {
+    const next = run + all[k];
+    if (from === null && next >= 0.05 * total) from = k + (0.05 * total - run) / all[k];
+    if (next >= 0.95 * total) to = k + (0.95 * total - run) / all[k];
+    run = next;
   }
-  if (!complete && stopIdx === len) return null;
-  const floor = noisePwr * 3, sig = new Float64Array(stopIdx);
-  let tot = 0;
-  for (let i = 0; i < stopIdx; i++) { const p = raw[i] - floor; if (p > 0) { sig[i] = p; tot += p; } }
-  if (tot <= 0) return null;
-  let cur = 0, i5 = -1, i95 = stopIdx - 1;
-  for (let i = 0; i < stopIdx; i++) {
-    cur += sig[i];
-    if (i5 < 0 && cur >= 0.05 * tot) i5 = i;
-    if (cur >= 0.95 * tot) { i95 = i; break; }
-  }
-  const d595 = (i95 - i5) / sps;
-  if (!(d595 > 0)) return null;
-  const r = Math.hypot(d, depth ?? 10), excess = Math.max(0, pathDisp(r) - PATH_REF);
-  const dur = Math.max(0.5, Math.min(180, d595 - Math.min(0.7 * d595, excess)));
-  return { d, dur, snr, h };
+  if (from === null || !(to > from)) return null;
+  const raw = (to - from) * STEP, more = Math.max(0, pathDisp(Math.hypot(d, depth ?? 10)) - PATH_REF);
+  return { d, dur: Math.max(0.5, raw - Math.min(0.7 * raw, more)), snr, h, err: Math.hypot(0.12, 18 / snr ** 2, 1 - seen / total) };
 }
 
-/* İstasyon ölçümlerinden tek kesin sarsıntı süresi (sn): önce yakın, yüksek SNR yatay istasyonların ortancası */
+/* İstasyonların tek süresi (s): logaritmaların, belirsizliğe ve uzaklığa göre ağırlıklı sağlam (Huber) ortalaması */
 export function combineDurations(rows) {
   if (!rows?.length) return null;
-  const h = rows.filter(r => r.h), base = h.length >= 2 ? h : rows;
-  const hi = base.filter(r => r.snr >= 12), good = hi.length >= 3 ? hi : base;
-  const sorted = [...good].sort((a, b) => a.d - b.d);
-  const near = sorted.filter(r => r.d <= 150), pick = (near.length >= 3 ? near : sorted).slice(0, 8);
-  return Math.round(quantile(pick.map(r => r.dur), 0.5) * 10) / 10;
+  const flat = rows.filter(r => r.h), use = (flat.length >= 2 ? flat : rows).map(r => [Math.log(r.dur), 1 / (r.err ** 2 + 0.04 + (Math.max(0, r.d - 60) / 200) ** 2)]);
+  let m = quantile(use.map(u => u[0]), 0.5);
+  for (let k = 0; k < 20; k++) { let s = 0, w = 0; for (const [v, u] of use) { const g = u * Math.min(1, 0.35 / Math.max(1e-9, Math.abs(v - m))); s += g * v; w += g; } m = s / w; }
+  return Math.round(Math.exp(m) * 10) / 10;
 }
 
 /* Saklanmış 20 Hz dalga çizimlerinden (store.waves) gerçek sarsıntı süresi */
@@ -193,7 +170,7 @@ export function wavesDuration(waves, ev) {
       return out;
     };
     const r = Math.hypot(w.d, depth), tp = w.p ?? ev.t0 + r / 6, ts = w.s ?? ev.t0 + r / 3.45;
-    const m = stationDuration([scale(0), scale(1), scale(2)], w.sps || 20, w.kind || "vel", w.t, tp, ts, w.d, depth, ev.mag, { complete: true });
+    const m = stationDuration([scale(0), scale(1), scale(2)], w.sps || 20, w.kind || "vel", w.t, tp, ts, w.d, depth, ev.mag, ev.t0);
     if (m) rows.push(m);
   }
   return combineDurations(rows);

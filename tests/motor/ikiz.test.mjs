@@ -36,6 +36,17 @@ test("ikincisi daha büyükse büyüklükler yer değiştirir", () => {
   const { list: [a, b] } = play(twin(2.5, 2.5));
   near(b.t0 - a.t0, 2.5, 0.15); near(b.mag - a.mag, 0.4, 0.2, "büyüklük farkı"); assert.ok(a.intensity.max < b.intensity.max);
 });
+test("saniyelerce sonraki yankı ikiz sayılmaz, seçicinin ayrı çözdüğü deprem ikinci kez ikiz olarak yazılmaz", () => {
+  const { list } = play(twin(5, 0.6));
+  assert.ok(list.every(e => !e.twin), JSON.stringify(list.map(e => [e.id, e.twin])));
+  const eng = motor(HERE, { clock: () => T0 }), sol = { lat: 38.2, lon: 38.8, t0: T0 }, make = (t, more) => Object.assign(makeEvent({ ...sol, t0: T0 + t }, [], 5, T0), more), ev = make(0, { id: "a" }), s = play(twin(2, 0.5)).s;
+  eng.events.push(ev); eng.pair(ev, s.waves.data); assert.ok(ev.mate);
+  eng.events.push(make(2.2, { id: "b" })); eng.pair(ev, s.waves.data); assert.equal(ev.mate, null); assert.equal(ev.twin, null);
+});
+test("ilkinin dalgaları sürerken aynı yerde olan ikinci deprem ayrı bulunur", () => {
+  const { list } = play(twin(17, 1));
+  assert.equal(list.length, 2, JSON.stringify(list.map(e => [e.id, e.nsta]))); near(list[1].t0 - list[0].t0, 17, 1); assert.ok(km(list[1], list[0].lat, list[0].lon) < 12); assert.ok(list[1].nsta >= 4);
+});
 test("yeniden başlayan motor, sürdürdüğü depremi çekerse ikizini de çeker", () => {
   const sent = [], eng = motor(HERE, { clock: () => T0, notify: (k, d) => sent.push([k, d.id]) }), ev = Object.assign(makeEvent({ lat: 38.2, lon: 38.8, t0: T0 }, [], 5, T0), { id: "a", mate: "b", shown: " " });
   eng.events.push(ev); eng.withdraw(ev); assert.deepEqual(sent, [["cancel", "a"], ["cancel", "b"]]);

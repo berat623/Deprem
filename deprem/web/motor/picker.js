@@ -139,12 +139,17 @@ export class Picker {
   }
 }
 
-/* Olasılık eğrisindeki tepeler (parabolik alt-örnek kestirimli): [[pencere başından saniye, olasılık]], `sep` örnek içinde en güçlüsü */
-export function peaks(p, thr = 0.3, sep = 100) {
+/* S'nin okunduğu an: olasılığın, tepesinin bu payına yükseldiği yer. Tepe, uzmanların okuduğu başlangıçtan 0,4 s geçtir (231 S, ISC bülteni 2024) ve depremi olduğundan sığ gösterir; P'nin tepesinde yanlılık yoktur */
+export const RISE = 0.6;
+export function onset(p, i, share) { const low = share * p[i]; while (i > 0 && p[i - 1] >= low) i--; return i; }
+
+/* Olasılık eğrisindeki tepeler (parabolik alt-örnek kestirimli): [[pencere başından saniye, olasılık]], `sep` örnek içinde en güçlüsü. rise: tepe yerine olasılığın bu payına yükseldiği an verilir */
+export function peaks(p, thr = 0.3, sep = 100, rise = 0) {
   const c = [], out = [];
   for (let i = 1; i < p.length - 1; i++) if (p[i] > thr && p[i] >= p[i - 1] && p[i] > p[i + 1]) c.push(i);
   for (const i of c.sort((a, b) => p[b] - p[a] || a - b)) if (out.every(j => Math.abs(i - j) >= sep)) out.push(i);
   return out.sort((a, b) => a - b).map(i => {
+    if (rise) return [onset(p, i, rise) / 100, p[i]];
     const l = p[i - 1], m = p[i], r = p[i + 1], d = l - 2 * m + r;
     const off = d < -1e-6 ? Math.max(-0.5, Math.min(0.5, 0.5 * (l - r) / d)) : 0;
     return [(i + off) / 100, m];
