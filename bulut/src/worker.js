@@ -92,7 +92,8 @@ export class Motor extends DurableObject {
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await maps(), waves: waves && await json(waves) }) });
       this.service = new Service({ inv, places: town, calibration: known, print, format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead, polar }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
         store: this.store, open, web, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
-      this.service.engine.work = 2;                                             // tek adımda 2 pencere: yoğunlukta HTTP/WS ve SeedLink gecikmesin
+      this.service.engine.work = 1;                                             // tek adımda 1 pencere: yoğunlukta HTTP/WS ve SeedLink gecikmesin
+      this.service.stepGap = 0.08;                                              // sakin taramada 80 ms, etkin depremde 25 ms nefes: Cloudflare CPU kısıtını ve olay döngüsü donmasını önler
       this.service.engine.budget = 14e6;                                        // 14 MB ham dalga bütçesi: 128 MB Durable Object bellek sıfırlanmalarını önler
       this.snaps = new Map();
       this.durs = new Map();

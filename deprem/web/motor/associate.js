@@ -31,6 +31,7 @@ export class Associator {
     this.units = Float64Array.from(la.flatMap((v, i) => unit(v, lo[i])));
     this.depths = [10, 60, 120].map(q => ({ z: q, p: row(tab, q, P), s: row(tab, q, SG) }));
     this.near = new Array(la.length);                                           // ızgara noktası → yakından uzağa istasyonlar (gerektikçe hesaplanır)
+    this.nearBuf = new Uint32Array(this.keys.length);                           // sıralama için tek geçici tampon (çöp bellek üretmez)
     this.doubts = [];                                                           // kanıtı yetmeyen adaylar: [[çözüm, pikler, kalite]]; okuyan boşaltır
   }
   /* Izgara noktasının bütün istasyonlara küresel uzaklığı (elipsoitten farkı %0,3): yalnız kaba arama için */
@@ -172,7 +173,15 @@ export class Associator {
       const g = this.node[k], { p: rp, s: rs } = this.depths[this.z[k]];
       if (g !== old) {
         this.reach(g, far); old = g; wide = 0;
-        near = this.near[g] ??= Uint16Array.from(Float64Array.from(far, (d, s) => Math.round(d * 64) * 1024 + s).sort(), v => v % 1024);
+        if (!(near = this.near[g])) {
+          if (ns <= 1024) {
+            const tb = this.nearBuf;
+            for (let s = 0; s < ns; s++) tb[s] = ((far[s] * 64 + 0.5) | 0) * 1024 + s;
+            tb.sort();
+            near = this.near[g] = new Uint16Array(ns);
+            for (let s = 0; s < ns; s++) near[s] = tb[s] & 1023;
+          } else near = this.near[g] = Uint16Array.from(Float64Array.from(far, (d, s) => Math.round(d * 64) * 4096 + s).sort(), v => v % 4096);
+        }
         let r = 0, e = 0, q = 0;                                                // yakınlık ölçeği (karesi): hep çalışan üçüncü istasyon üst sınırdır; hiç çalışmış üçüncüyle aynıysa zamanla değişmez
         for (let c = 0; q < ns && c < 3; q++) { if (ever[near[q]] && ++e === 3) r = far[near[q]]; if (always[near[q]]) c++; }
         const last = q < ns || always[near[ns - 1]] ? far[near[q - 1]] : Infinity;

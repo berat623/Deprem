@@ -28,12 +28,20 @@ function weights(bytes) {
 function conv(x, w, bias, y, n, stride, shift) {
   const ni = x.length, end = PAD + n;
   for (let o = 0; o < y.length; o++) {
-    const out = y[o];
-    out.fill(bias[o], PAD, end);
-    for (let c = 0; c < ni; c++) {
-      const k = 7 * (o * ni + c), v = x[c], w0 = w[k], w1 = w[k + 1], w2 = w[k + 2], w3 = w[k + 3], w4 = w[k + 4], w5 = w[k + 5], w6 = w[k + 6];
-      for (let i = PAD, j = PAD - shift; i < end; i++, j += stride)
-        out[i] += w0 * v[j] + w1 * v[j + 1] + w2 * v[j + 2] + w3 * v[j + 3] + w4 * v[j + 4] + w5 * v[j + 5] + w6 * v[j + 6];
+    const out = y[o], b = bias[o];
+    for (let i = PAD; i < end; i++) out[i] = b;
+    if (stride === 1) {
+      for (let c = 0; c < ni; c++) {
+        const k = 7 * (o * ni + c), v = x[c], w0 = w[k], w1 = w[k + 1], w2 = w[k + 2], w3 = w[k + 3], w4 = w[k + 4], w5 = w[k + 5], w6 = w[k + 6];
+        for (let i = PAD, j = PAD - shift; i < end; i++, j++)
+          out[i] += w0 * v[j] + w1 * v[j + 1] + w2 * v[j + 2] + w3 * v[j + 3] + w4 * v[j + 4] + w5 * v[j + 5] + w6 * v[j + 6];
+      }
+    } else {
+      for (let c = 0; c < ni; c++) {
+        const k = 7 * (o * ni + c), v = x[c], w0 = w[k], w1 = w[k + 1], w2 = w[k + 2], w3 = w[k + 3], w4 = w[k + 4], w5 = w[k + 5], w6 = w[k + 6];
+        for (let i = PAD, j = PAD - shift; i < end; i++, j += stride)
+          out[i] += w0 * v[j] + w1 * v[j + 1] + w2 * v[j + 2] + w3 * v[j + 3] + w4 * v[j + 4] + w5 * v[j + 5] + w6 * v[j + 6];
+      }
     }
     for (let i = PAD; i < end; i++) if (out[i] < 0) out[i] = 0;
   }
@@ -41,16 +49,22 @@ function conv(x, w, bias, y, n, stride, shift) {
 
 /* 4 kat sıklaştıran ters evrişim, yığın normalleştirme ve ReLU; çıktının ilk `skip` örneği atılır. Ağırlık sırası [giriş, çıkış, 7] */
 function up(x, nx, w, scale, bias, y, n, skip) {
+  const end = PAD + nx, outEnd = PAD + n;
   for (let o = 0; o < y.length; o++) {
     const out = y[o];
     out.fill(0);
-    for (let c = 0; c < x.length; c++) for (let q = 0; q < 7; q++) {
-      const a = w[7 * (c * y.length + o) + q], v = x[c];
-      for (let i = PAD, j = PAD + q - skip, end = PAD + nx; i < end; i++, j += 4) out[j] += a * v[i];
+    for (let c = 0; c < x.length; c++) {
+      const k = 7 * (c * y.length + o), v = x[c], w0 = w[k], w1 = w[k + 1], w2 = w[k + 2], w3 = w[k + 3], w4 = w[k + 4], w5 = w[k + 5], w6 = w[k + 6];
+      for (let i = PAD, j = PAD - skip; i < end; i++, j += 4) {
+        const vi = v[i];
+        out[j] += w0 * vi; out[j + 1] += w1 * vi; out[j + 2] += w2 * vi; out[j + 3] += w3 * vi;
+        out[j + 4] += w4 * vi; out[j + 5] += w5 * vi; out[j + 6] += w6 * vi;
+      }
     }
     out.fill(0, 0, PAD);                                                        // taşan uçlar
-    out.fill(0, PAD + n);
-    for (let i = PAD, end = PAD + n; i < end; i++) out[i] = Math.max(0, out[i] * scale[o] + bias[o]);
+    out.fill(0, outEnd);
+    const sc = scale[o], bi = bias[o];
+    for (let i = PAD; i < outEnd; i++) { const z = out[i] * sc + bi; out[i] = z > 0 ? z : 0; }
   }
 }
 

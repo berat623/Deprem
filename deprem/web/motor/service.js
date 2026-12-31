@@ -14,7 +14,7 @@ export class Service {
   /* open, web: SeedLink taşıyıcısı ve yedeği (seedlink.js), get: arşiv isteği (archive.js; yoksa arşiv taranmaz), send(ileti): açık sayfalara duyuru, clients(): açık sayfa sayısı,
      print(deprem, { near, since, now, waves }): analiz raporunu hazırlar, → { name, data } (yoksa rapor yapılmaz); format: raporun biçimi son değiştiği an */
   constructor({ store, send = () => {}, clients = () => 0, open, web = null, get = null, print = null, format = 0, servers = SERVERS, clock = () => Date.now() / 1000, warn = console.warn, info = () => {}, ...parts }) {
-    Object.assign(this, { store, send, clients, open, web, print, servers, clock, warn, status: {}, stop: { on: false }, saving: null, born: clock(), past: clock() - 365 * 86400, moved: new Set() });
+    Object.assign(this, { store, send, clients, open, web, print, servers, clock, warn, status: {}, stop: { on: false }, saving: null, born: clock(), past: clock() - 365 * 86400, moved: new Set(), stepGap: 0.015 });
     this.done = new Map(store.reports().map(r => [r.id, r]));                   // hazır raporlar
     this.due = new Map(print ? store.recent(clock() - 7 * 86400, 2.95).filter(e => e.fault).slice(0, REPORTS).filter(e => !this.done.has(e.id)).map(e => [e.id, { t: 0 }]) : []);       // sıradakiler: kimlik → { t: en erken ne zaman, near: yalnız çevresinde deprem oldu diye mi }
     this.turn = 0;                                                              // çevresi için yenilenen son raporun zamanı
@@ -183,7 +183,7 @@ export class Service {
       while (!stop.on) {
         let busy = false;
         try { busy = this.engine.step(); if (!busy) this.recall(); } catch (e) { warn(`motor adımı: ${e.stack}`); await rest(1); }        // tek bozuk veri bütün hizmeti durdurmasın; yoğunlukta HTTP isteklerine nefes bırakılır
-        await rest(busy ? 0.015 : 0.2);
+        await rest(busy ? (this.engine.events.length ? Math.min(this.stepGap, 0.025) : this.stepGap) : 0.2);
       }
     })();
     (async () => { while (!stop.on) { await rest(5); this.beat(); } })();
