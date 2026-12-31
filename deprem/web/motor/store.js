@@ -1,11 +1,20 @@
 /* Depremlerin kaydı. Memory: testte bellekte; Cloudflare'de aynı arayüzü SQLite karşılar (bulut/src/kayit.js). */
 import { dist } from "./geo.js";
+import { predict, roman } from "./intensity.js";
 
 const KEYS = ["id", "t0", "lat", "lon", "depth", "dur", "mag", "magtype", "grade", "status", "nsta", "npick", "updated", "twin"];         // twin: aynı yerde saniyeler arayla olan öbür depremin kimliği
-/* Listenin kullandıkları; gerisi (hata payı, istasyonlar, şiddet, fay düzlemi) deprem açılınca istenir */
+/* Her deprem için geriye dönük uyumlu şiddet tahmini (MMI) */
+export function intensityOf(e) {
+  if (e?.intensity?.max != null && e?.intensity?.roman) return { max: +Number(e.intensity.max).toFixed(1), roman: e.intensity.roman };
+  if (e?.mag == null) return null;
+  const max = +predict(e.mag, Math.max(e.depth ?? 10, 2)).toFixed(1);
+  return { max, roman: roman(max) };
+}
+/* Listenin kullandıkları; gerisi (hata payı, istasyonlar, şiddet halkaları, fay düzlemi) deprem açılınca istenir */
 export function brief(e) {
-  const out = Object.fromEntries(KEYS.filter(k => k in e).map(k => [k, e[k]])), m = mechanism(e);
+  const out = Object.fromEntries(KEYS.filter(k => k in e).map(k => [k, e[k]])), m = mechanism(e), inten = intensityOf(e);
   Object.assign(out, { place: e.place.name, near: e.place.near, delay: e.first.delay });
+  if (inten) out.intensity = inten;
   if (m) out.fault = m.style;
   return out;
 }

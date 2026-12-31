@@ -81,12 +81,12 @@ export class Motor extends DurableObject {
       const web = async server => { if (!quota.spare()) throw new Error("günlük istek hakkı azaldı"); const link = await socket(server); return { ...link, read: async () => { const b = quota.spare() ? await link.read() : null; if (b) quota.frame(); return b; } }; };
       if (env.BUFFER_KEY) this.share = new Share({ link: buffer(env.BUFFER_KEY), storage: ctx.storage });
       const town = new Places(towns);
-      /* Haritaların verisi art arda raporlarda yeniden açılmasın diye 15 sn tutulur, hemen boşaltılır (128 MB RAM güvenliği) */
+      /* Haritaların verisi art arda raporlarda yeniden açılmasın diye 3 dk tutulur, sonra boşaltılır (128 MB RAM güvenliği) */
       let mapData = null, dropMap = null;
       const maps = async () => {
         clearTimeout(dropMap);
         mapData ??= await unzip(rapor);
-        dropMap = setTimeout(() => { mapData = null; }, 15000);
+        dropMap = setTimeout(() => { mapData = null; }, 180000);
         return mapData;
       };
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await maps(), waves: waves && await json(waves) }) });

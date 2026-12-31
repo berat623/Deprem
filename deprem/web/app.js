@@ -56,7 +56,6 @@ function row(e) {
     h("td", {}, e.nsta), h("td", {}, e.grade, h("span", {}, ` ${GRADE[e.grade]}`)));
 }
 function count() {
-  $("#count").textContent = S.events.size ? `Son 72 saatte otomatik çözülen ${S.total} deprem` : "Son depremler";
   if (!S.events.size) body.replaceChildren(h("tr", {}, h("td", { colspan: 9 }, "Son 72 saatte çözülmüş deprem yok. İstasyonlar dinleniyor, yeni deprem kendiliğinden görünür.")));
 }
 function put(e) {

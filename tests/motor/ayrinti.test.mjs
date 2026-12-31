@@ -47,16 +47,19 @@ test("seyreltilen çizgi görüntüyü bozmaz: her pikselin en küçük ve en b�
   assert.ok(keep.length <= 2 * Math.ceil(d.length / 7.3), `${keep.length}`);
   assert.deepEqual(thin([5, 1, 9], i => 10 * i), [0, 1, 2]);                    // geniş ekranda bütün örnekler kalır
 });
-test("ayrıntıda paylaşım metni yoktur; derinliğin hemen altında kesin ölçülen süre (sn) gösterilir, tahmini yazılmaz", async () => {
+test("ayrıntıda paylaşım metni, belirsizlik aralığı (±) ve kullanılan veri yoktur; derinliğin hemen altında kesin ölçülen süre (sn) gösterilir", async () => {
   const { pane } = await show(), words = n => (n.kids ?? []).flatMap(k => k?.kids ? words(k) : [String(k)]);
   const all = words(pane);
   assert.ok(!all.some(t => t.includes("Paylaşım metni")), "Paylaşım metni kaldırılmış olmalı");
-  assert.ok(!all.some(t => /tahmini|~/.test(t)), "Yaklaşık/tahmini süre yazılmamalı");
+  assert.ok(!all.some(t => /tahmini|~|±|Kullanılan veri/.test(t)), "Belirsizlik (±), tahmini süre ve kullanılan veri olmamalı");
   const dts = pane.all("dt").map(d => words(d).join(""));
   const di = dts.indexOf("Derinlik");
   assert.ok(di >= 0 && dts[di + 1] === "Süre", `dt sırası: ${dts.join(", ")}`);
   const dds = pane.all("dd").map(d => words(d).join(""));
+  assert.equal(dds[dts.indexOf("Büyüklük")], "ML 2.1");
+  assert.equal(dds[di], "7.0 km");
   assert.equal(dds[di + 1], "4.2 sn");
+  assert.equal(dds[dts.indexOf("Konum")], "39.0000 K, 30.0000 D");
 });
 
 test("gelen dalgalar yalnız kendi bölümünü yeniler; adres çubuğu gizlenince (genişlik aynı) sayfa baştan çizilmez", async () => {

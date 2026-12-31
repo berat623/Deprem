@@ -6,7 +6,7 @@ out=$1 parts="static-$2" motor=$4
 # tarayıcılar dosyaları 10 dakika saklar: klasör adı sürümü taşır, yeni sayfa eski betikle çalışmaz
 mkdir -p "$out/$parts/motor"
 cp deprem/web/*.js deprem/web/*.svg deprem/web/*.woff2 "$out/$parts/"
-cp deprem/web/motor/store.js deprem/web/motor/geo.js "$out/$parts/motor/"
+cp deprem/web/motor/store.js deprem/web/motor/geo.js deprem/web/motor/intensity.js "$out/$parts/motor/"
 cp deprem/web/index.html "$out/"
 early=$(for m in $motor; do printf '<link rel="preconnect" href="%s" crossorigin><link rel="dns-prefetch" href="%s">' "${m%/}" "$m"; done)
 first=${motor%% *}

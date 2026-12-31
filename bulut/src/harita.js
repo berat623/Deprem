@@ -10,63 +10,98 @@ const NAMES = [["KARADENİZ", 1, 3000, [42.6, 34.5], [42, 31.3], [41.6, 29.7], [
   ["YUNANİSTAN", 0, 1500, [39.4, 22], [41.1, 25.3], [37.6, 22.2], [40.9, 23.4], [36.2, 27.97]], ["BULGARİSTAN", 0, 1500, [42.6, 25.4], [42.15, 26.9], [42, 24.2]], ["ROMANYA", 0, 1500, [45.4, 25.2], [44.3, 27.8]], ["GÜRCİSTAN", 0, 1500, [42, 43.6], [41.5, 43.4], [41.6, 45]], ["ERMENİSTAN", 0, 1500, [40.35, 44.6], [40.8, 44], [39.6, 45.9]], ["AZERBAYCAN", 0, 1500, [40.4, 47.6], [39.4, 48.3], [39.35, 45.35]], ["İRAN", 0, 1500, [37.4, 46.5], [38.9, 44.75], [38.3, 44.6], [37.6, 44.9], [35.6, 47], [38.2, 47.6]], ["IRAK", 0, 1500, [35.6, 43.4], [36.8, 43.3], [37.05, 42.9]], ["SURİYE", 0, 1500, [35.1, 38.2], [36.3, 37.7], [36.6, 40.3], [35.6, 36.6]], ["LÜBNAN", 0, 900, [33.95, 35.95]], ["KIBRIS", 0, 1500, [35, 33.15]], ["ÜRDÜN", 0, 1500, [31.3, 36.6]], ["MISIR", 0, 1500, [30.6, 31]], ["LİBYA", 0, 1500, [31.8, 22]],
   ["ARNAVUTLUK", 0, 1500, [41.1, 20.05]], ["KUZEY MAKEDONYA", 0, 900, [41.5, 21.6]], ["SIRBİSTAN", 0, 1500, [43.7, 21]], ["RUSYA", 0, 1500, [44, 43], [43.4, 45.5]], ["UKRAYNA", 0, 1500, [46.6, 32.8]], ["TÜRKİYE", 0, 1500, [39.2, 33.6], [38.4, 42.9], [37.15, 28.95], [41.35, 42], [36.95, 37.5], [39.7, 43.5], [41.2, 27.2], [37.4, 43.3], [39.3, 27.4]]];
 const CENTRE = { Sakarya: "Adapazarı", Kocaeli: "İzmit", Hatay: "Antakya" }, plain = s => s.toLowerCase().replaceAll("â", "a");
-const BOXES = new WeakMap();
-function bounds(l) {
-  let b = BOXES.get(l);
-  if (b) return b;
+const GEOM = new WeakMap(), CAP_CACHE = new WeakMap();
+function geom(l) {
+  let g = GEOM.get(l);
+  if (g) return g;
+  const n = l.length, coords = new Float32Array(n);
   let a = 0, c = 0, west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
-  for (let i = 0, n = l.length; i < n; i += 2) {
+  for (let i = 0; i < n; i += 2) {
     a += l[i]; c += l[i + 1];
-    if (a < west) west = a; if (a > east) east = a;
-    if (c < south) south = c; if (c > north) north = c;
+    const lo = a / 1000, la = c / 1000;
+    coords[i] = lo; coords[i + 1] = la;
+    if (lo < west) west = lo; if (lo > east) east = lo;
+    if (la < south) south = la; if (la > north) north = la;
   }
-  BOXES.set(l, b = [west / 1000, east / 1000, south / 1000, north / 1000]);
-  return b;
+  GEOM.set(l, g = { west, east, south, north, coords });
+  return g;
 }
 export const upper = s => s.replaceAll("i", "İ").replaceAll("ı", "I").toUpperCase();
-/* Yerleşim bir il merkezi mi */
-export const capital = (P, i) => { const [, region, country] = P.areas[P.area[i]]; return country === "Türkiye" && P.town[i] && (plain(P.name(i)) === plain(region) || CENTRE[region] === P.name(i)); };
+/* Yerleşim bir il merkezi mi (Places başına bir kez bit dizisinde önbelleklenir) */
+function capMask(P) {
+  let mask = CAP_CACHE.get(P);
+  if (mask) return mask;
+  const n = P.lat.length;
+  mask = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!P.town[i]) continue;
+    const [, region, country] = P.areas[P.area[i]];
+    if (country === "Türkiye" && (plain(P.name(i)) === plain(region) || CENTRE[region] === P.name(i))) mask[i] = 1;
+  }
+  CAP_CACHE.set(P, mask);
+  return mask;
+}
+export const capital = (P, i) => !!capMask(P)[i];
 
 export class Chart {
   /* x, y, w, h: çerçeve (punto); lat, lon: ortası; km: genişliği */
   constructor(doc, data, { x, y, w, h, lat, lon, km }) {
-    const k = w / km;
-    Object.assign(this, { doc, data, x, y, w, h, lat, lon, km, kx: k * 111.32 * Math.cos(lat * RAD), ky: k * 111.2, busy: [], frameRect: doc.rect(x, y, w, h) });
+    const k = w / km, kx = k * 111.32 * Math.cos(lat * RAD), ky = k * 111.2;
+    const padX = (w / 2 + 4) / kx, padY = (h / 2 + 4) / ky;
+    Object.assign(this, { doc, data, x, y, w, h, lat, lon, km, kx, ky, cx: x + w / 2, cy: y + h / 2, west: lon - padX, east: lon + padX, south: lat - padY, north: lat + padY, busy: [], frameRect: doc.rect(x, y, w, h) });
   }
-  at(lat, lon) { return [this.x + this.w / 2 + (lon - this.lon) * this.kx, this.y + this.h / 2 - (lat - this.lat) * this.ky]; }
+  at(lat, lon) { return [this.cx + (lon - this.lon) * this.kx, this.cy - (lat - this.lat) * this.ky]; }
   pt(km) { return km * this.w / this.km; }
   sees([x, y], room = 0) { return x > this.x + room && x < this.x + this.w - room && y > this.y + room && y < this.y + this.h - room; }
 
-  /* Sıkışık çizgi (1/1000 derece farklar) → sayfadaki noktalar */
-  route(l) { const out = []; let a = 0, b = 0; for (let i = 0; i < l.length; i += 2) out.push(this.at((b += l[i + 1]) / 1000, (a += l[i]) / 1000)); return out; }
-  thin(points) { const out = []; let p = null; for (const q of points) if (!p || Math.hypot(q[0] - p[0], q[1] - p[1]) > .45 || q === points.at(-1)) out.push(p = q); return out; }
-  /* Çizgi görünüme girebilir mi: sınır kutusu bir kez hesaplanıp WeakMap'te tutulur */
-  near(l) {
-    const [west, east, south, north] = bounds(l);
-    const [x0, y0] = this.at(north, west), [x1, y1] = this.at(south, east);
-    return x1 > this.x - 4 && x0 < this.x + this.w + 4 && y1 > this.y - 4 && y0 < this.y + this.h + 4;
+  /* Sıkışık çizgi (önbellekli Float32Array) → sayfadaki noktalar */
+  route(coords) {
+    const { cx, cy, lon, lat, kx, ky } = this, n = coords.length, out = new Array(n >> 1);
+    for (let i = 0, k = 0; i < n; i += 2, k++) out[k] = [cx + (coords[i] - lon) * kx, cy - (coords[i + 1] - lat) * ky];
+    return out;
   }
+  thin(points) {
+    const len = points.length, last = len - 1, out = [];
+    let px = 0, py = 0, has = false;
+    for (let i = 0; i < len; i++) {
+      const q = points[i], dx = q[0] - px, dy = q[1] - py;
+      if (!has || dx * dx + dy * dy > .2025 || i === last) { out.push(q); px = q[0]; py = q[1]; has = true; }
+    }
+    return out;
+  }
+  /* Çizgi görünüme girebilir mi: doğrudan coğrafi sınır kutusu karşılaştırması */
+  near(g) { return g.east > this.west && g.west < this.east && g.north > this.south && g.south < this.north; }
   /* Çizgilerin çerçeveye değen parçaları */
   strokes(lines) {
-    const out = [], { x, y, w, h } = this;
-    for (const l of lines) if (this.near(l)) {
-      const pts = this.route(l); let run = null;
+    const out = [], { x, y, w, h } = this, x2 = x + w, y2 = y + h;
+    for (let li = 0; li < lines.length; li++) {
+      const g = geom(lines[li]);
+      if (!this.near(g)) continue;
+      const pts = this.route(g.coords); let run = null;
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i];
-        if (Math.max(a[0], b[0]) > x && Math.min(a[0], b[0]) < x + w && Math.max(a[1], b[1]) > y && Math.min(a[1], b[1]) < y + h) { if (!run) out.push(run = [a]); run.push(b); } else run = null;
+        if ((a[0] > x || b[0] > x) && (a[0] < x2 || b[0] < x2) && (a[1] > y || b[1] > y) && (a[1] < y2 || b[1] < y2)) { if (!run) out.push(run = [a]); run.push(b); } else run = null;
       }
     }
     return out.map(r => this.doc.poly(this.thin(r), false)).join("\n");
   }
   /* Alanlar, çerçevenin biraz dışına kırpılmış (Sutherland–Hodgman) */
   areas(rings) {
-    const { x, y, w, h } = this, out = [];
-    for (const l of rings) if (this.near(l)) {
-      let ring = this.route(l);
-      for (const [axis, limit, sign] of [[0, x - 4, 1], [0, x + w + 4, -1], [1, y - 4, 1], [1, y + h + 4, -1]]) {
+    const { x, y, w, h } = this, out = [], edges = [[0, x - 4, 1], [0, x + w + 4, -1], [1, y - 4, 1], [1, y + h + 4, -1]];
+    for (let ri = 0; ri < rings.length; ri++) {
+      const g = geom(rings[ri]);
+      if (!this.near(g)) continue;
+      let ring = this.route(g.coords);
+      for (let ei = 0; ei < 4; ei++) {
         if (!ring.length) break;
-        const cut = []; let p = ring.at(-1), a = sign * (p[axis] - limit);
-        for (const q of ring) { const b = sign * (q[axis] - limit); if (a >= 0 !== b >= 0) cut.push(p.map((v, i) => v + (q[i] - v) * a / (a - b))); if (b >= 0) cut.push(q); p = q; a = b; }
+        const [axis, limit, sign] = edges[ei], cut = [];
+        let p = ring[ring.length - 1], a = sign * (p[axis] - limit);
+        for (let i = 0; i < ring.length; i++) {
+          const q = ring[i], b = sign * (q[axis] - limit);
+          if ((a >= 0) !== (b >= 0)) { const t = a / (a - b); cut.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+          if (b >= 0) cut.push(q);
+          p = q; a = b;
+        }
         ring = cut;
       }
       ring = this.thin(ring);
@@ -88,7 +123,7 @@ export class Chart {
     }
   }
   /* Logo, haritanın arkasında filigran */
-  mark(alpha = .17) { const s = .9 * Math.min(this.w, this.h) / 2000; this.doc.put(this.doc.logo, [s, 0, 0, s, this.x + this.w / 2 - 1000 * s, this.y + this.h / 2 - 1000 * s], { fill: TONE.ink, alpha }); }
+  mark(alpha = .17) { const s = .9 * Math.min(this.w, this.h) / 2000; this.doc.put(this.doc.logo, [s, 0, 0, s, this.cx - 1000 * s, this.cy - 1000 * s], { fill: TONE.ink, alpha }); }
 
   /* Zemin: kabartma, deniz ve göller, filigran, il ve ülke sınırları, diri faylar */
   base({ faults = true, provinces = true } = {}) {
@@ -120,12 +155,18 @@ export class Chart {
     this.busy.push([x - 3, y - 3, x + w + 3, y + h + 3]);
   }
 
-  free(b) { return b[0] > this.x + 4 && b[1] > this.y + 4 && b[2] < this.x + this.w - 4 && b[3] < this.y + this.h - 4 && this.busy.every(o => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]); }
+  free(b) {
+    if (b[0] <= this.x + 4 || b[1] <= this.y + 4 || b[2] >= this.x + this.w - 4 || b[3] >= this.y + this.h - 4) return false;
+    const busy = this.busy;
+    for (let i = 0; i < busy.length; i++) { const o = busy[i]; if (!(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3])) return false; }
+    return true;
+  }
   /* Yazıyı noktanın çevresinde ilk boş yere koyar. → yazıldı mı */
   label(s, x, y, { gap = 3.5, centre = false, ...style }) {
     const w = this.doc.width(s, style), z = style.size;
-    for (const [dx, dy] of centre ? [[-w / 2, z * .35]] : [[gap, z * .33], [-w - gap, z * .33], [-w / 2, -gap - z * .1], [-w / 2, gap + z * .75], [gap, -gap], [gap, gap + z * .6], [-w - gap, -gap], [-w - gap, gap + z * .6]]) {
-      const box = [x + dx - 1, y + dy - z * .75, x + dx + w + 1, y + dy + z * .22];
+    const offsets = centre ? [[-w / 2, z * .35]] : [[gap, z * .33], [-w - gap, z * .33], [-w / 2, -gap - z * .1], [-w / 2, gap + z * .75], [gap, -gap], [gap, gap + z * .6], [-w - gap, -gap], [-w - gap, gap + z * .6]];
+    for (let i = 0; i < offsets.length; i++) {
+      const dx = offsets[i][0], dy = offsets[i][1], box = [x + dx - 1, y + dy - z * .75, x + dx + w + 1, y + dy + z * .22];
       if (!this.free(box)) continue;
       this.busy.push(box); this.doc.text(s, x + dx, y + dy, { halo: TONE.pale, ...style });
       return true;
@@ -134,15 +175,26 @@ export class Chart {
   }
   /* Yerleşimler: önce depreme adını veren ilçe (first), il merkezleri, sonra nüfusa göre; sığmayan yazılmaz. Ülke ve deniz adları da eklenir */
   names(P, most = 34, first = "") {
-    const reach = Math.hypot(this.w, this.h) / 2 * this.km / this.w, list = P.near(this.lat, this.lon, reach).filter(([, i]) => P.town[i] && this.sees(this.at(P.lat[i], P.lon[i]), 6)).map(([, i]) => ({ i, big: capital(P, i), own: P.name(i) === first })).sort((a, b) => b.own - a.own || b.big - a.big || P.pop[b.i] - P.pop[a.i]), minPop = this.km > 700 ? 200000 : this.km > 420 ? 60000 : 0;
+    const reach = Math.hypot(this.w, this.h) / 2 * this.km / this.w, minPop = this.km > 700 ? 200000 : this.km > 420 ? 60000 : 0, caps = capMask(P);
+    const list = [];
+    for (const [, i] of P.near(this.lat, this.lon, reach)) {
+      if (!P.town[i]) continue;
+      const big = caps[i], pop = P.pop[i];
+      if (!big && pop < minPop && P.name(i) !== first) continue;
+      const xy = this.at(P.lat[i], P.lon[i]);
+      if (!this.sees(xy, 6)) continue;
+      const name = P.name(i);
+      list.push({ i, big, own: name === first ? 1 : 0, name, pop, x: xy[0], y: xy[1] });
+    }
+    list.sort((a, b) => b.own - a.own || b.big - a.big || b.pop - a.pop);
     for (const [name, wet, far, ...spots] of NAMES) if (this.km < far) for (const [lat, lon] of spots) {
       const p = this.at(lat, lon), low = name !== upper(name);
       if (this.sees(p, 20) && this.label(name, ...p, { centre: true, font: "i", size: low ? 7 : 8.5, color: wet ? "#41615f" : TONE.dim })) break;
     }
     let n = 0;
-    for (const { i, big, own } of list) {
-      if (n >= most || (!big && !own && P.pop[i] < minPop)) continue;
-      const [x, y] = this.at(P.lat[i], P.lon[i]), name = P.name(i), hidden = !this.busy.every(o => x < o[0] - 1 || x > o[2] + 1 || y < o[1] - 1 || y > o[3] + 1);
+    for (const { big, own, name, x, y } of list) {
+      if (n >= most) break;
+      const hidden = !this.busy.every(o => x < o[0] - 1 || x > o[2] + 1 || y < o[1] - 1 || y > o[3] + 1);
       if (hidden && !own || !this.label(big ? upper(name) : name, x, y, { font: big ? "b" : "r", size: big ? 7.6 : 6.8, gap: hidden ? 14 : 3.5 }) || hidden) continue;                          // yıldızın altındaki ilçenin yalnız adı yazılır
       this.doc.draw(big ? this.doc.rect(x - 1.7, y - 1.7, 3.4, 3.4) : this.doc.circle(x, y, 1.25), { fill: TONE.ink, stroke: TONE.pale, width: .5 });
       this.busy.push([x - 2, y - 2, x + 2, y + 2]); n++;
@@ -185,14 +237,34 @@ export const triangle = (doc, x, y, r, fill = TONE.ink) => doc.draw(doc.poly([[x
 
 /* Odak mekanizması: alt yarımküre, eşit alan; sıkışma alanı dolu. m = [Mxx, Myy, Mzz, Mxy, Mxz, Myz] (x kuzey, y doğu, z aşağı) */
 export function ball(doc, { m, planes, axes }, x, y, R, { letters = false, fill = TONE.red } = {}) {
-  const [xx, yy, zz, xy, xz, yz] = m, N = Math.max(24, Math.min(80, Math.round(R * 1.5))), g = i => -1.03 + 2.06 * i / N, at = (i, j) => [x + g(i) * R, y + g(j) * R], path = [];
-  const v = Array.from({ length: N + 1 }, (_, j) => Array.from({ length: N + 1 }, (_, i) => { const e = g(i), n = -g(j), r2 = e * e + n * n, s = Math.sqrt(Math.max(0, 2 - r2)), X = n * s, Y = e * s, Z = 1 - r2; return xx * X * X + yy * Y * Y + zz * Z * Z + 2 * (xy * X * Y + xz * X * Z + yz * Y * Z); }));
-  for (let j = 0; j < N; j++) for (let i = 0, from = null; i <= N; i++) {
-    const cell = i < N ? [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]] : [];
-    if (cell.length && cell.every(([a, b]) => v[b][a] > 0)) { from ??= i; continue; }
-    if (from !== null) { path.push(doc.rect(...at(from, j), 2.06 * R / N * (i - from), 2.06 * R / N)); from = null; }
-    const cut = cell.flatMap(([a, b], k) => { const [c, d] = cell[(k + 1) % 4], p = v[b][a], q = v[d][c], t = p / (p - q); return [...(p > 0 ? [at(a, b)] : []), ...(p > 0 !== q > 0 ? [at(a + (c - a) * t, b + (d - b) * t)] : [])]; });
-    if (cut.length > 2) path.push(doc.poly(cut));
+  const [xx, yy, zz, xy, xz, yz] = m, N = Math.max(20, Math.min(44, Math.round(R * 1.1))), step = 2.06 / N, stride = N + 1, v = new Float32Array(stride * stride), path = [];
+  for (let j = 0; j <= N; j++) {
+    const n = -(-1.03 + step * j), rowOff = j * stride;
+    for (let i = 0; i <= N; i++) {
+      const e = -1.03 + step * i, r2 = e * e + n * n, s = Math.sqrt(r2 < 2 ? 2 - r2 : 0), X = n * s, Y = e * s, Z = 1 - r2;
+      v[rowOff + i] = xx * X * X + yy * Y * Y + zz * Z * Z + 2 * (xy * X * Y + xz * X * Z + yz * Y * Z);
+    }
+  }
+  const at = (i, j) => [x + (-1.03 + step * i) * R, y + (-1.03 + step * j) * R], cellW = step * R;
+  for (let j = 0; j < N; j++) {
+    const r0 = j * stride, r1 = r0 + stride;
+    for (let i = 0, from = -1; i <= N; i++) {
+      if (i < N) {
+        const v00 = v[r0 + i], v10 = v[r0 + i + 1], v11 = v[r1 + i + 1], v01 = v[r1 + i];
+        if (v00 > 0 && v10 > 0 && v11 > 0 && v01 > 0) { if (from < 0) from = i; continue; }
+        if (from >= 0) { path.push(doc.rect(...at(from, j), cellW * (i - from), cellW)); from = -1; }
+        if (v00 <= 0 && v10 <= 0 && v11 <= 0 && v01 <= 0) continue;
+        const pts = [[i, j, v00], [i + 1, j, v10], [i + 1, j + 1, v11], [i, j + 1, v01]], cut = [];
+        for (let k = 0; k < 4; k++) {
+          const [a, b, p] = pts[k], [c, d, q] = pts[(k + 1) & 3];
+          if (p > 0) cut.push(at(a, b));
+          if ((p > 0) !== (q > 0)) { const t = p / (p - q); cut.push(at(a + (c - a) * t, b + (d - b) * t)); }
+        }
+        if (cut.length > 2) path.push(doc.poly(cut));
+      } else if (from >= 0) {
+        path.push(doc.rect(...at(from, j), cellW * (i - from), cellW)); from = -1;
+      }
+    }
   }
   doc.draw(doc.circle(x, y, R), { fill: TONE.pale }); doc.clip(doc.circle(x, y, R), () => doc.draw(path.join("\n"), { fill }));
   const size = 2 * R + 6, put = ([a, b]) => [x - size / 2 + a, y - size / 2 + b];                                                             // çizgiler sitedekiyle aynı hesap

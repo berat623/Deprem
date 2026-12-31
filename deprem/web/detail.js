@@ -49,14 +49,13 @@ const around = (v, r) => [-1, 1].map(k => [v.lat + k * r / 111.2, v.lon + k * r 
 function summary(v) {
   const near = v.place, mw = v.magtype === "Mw" && v.ml;
   return facts([
-    ["Büyüklük", h("b", {}, `${kind(v.magtype)} ${num(v.mag)}`), `${v.nmag > 1 ? ` ± ${num(v.magerr)}` : ""} (${v.nmag} istasyon)`, mw && `, ML ${num(v.ml.value)}`],
-    ["Derinlik", h("b", {}, `${num(v.depth)} km`), v.fixed ? " (veri yetersiz, sabit alındı)" : ` ± ${num(v.zerr)}`],
+    ["Büyüklük", h("b", {}, `${kind(v.magtype)} ${num(v.mag)}`), mw && `, ML ${num(v.ml.value)}`],
+    ["Derinlik", h("b", {}, `${num(v.depth)} km`)],
     v.dur != null && ["Süre", h("b", {}, `${num(v.dur)} sn`)],
-    ["Konum", `${num(v.lat, 4)} K, ${num(v.lon, 4)} D ± ${num(v.smaj)} km`],
+    ["Konum", `${num(v.lat, 4)} K, ${num(v.lon, 4)} D`],
     near.near && ["En yakın yerleşim", `${near.near}, ${num(near.km)} km ${near.dir}${near.dir.endsWith("i") ? "nde" : "nda"}`],
     ["Şiddet (tahmin)", h("b", {}, v.intensity.roman), `, ${FELT[step(v.intensity.max)]}`],
     ["Nitelik", `${v.grade}, ${GRADE[v.grade]}`],
-    ["Kullanılan veri", `${v.nsta} istasyon, ${v.npick} P ve S okuması`],
     ["Kapsama", `${v.gap}° açıklık, en yakın ${num(v.dmin, 0)} km, artık ${num(v.rms, 2)} sn`],
     ["İlk çözüm", `${span(v.first.delay)} sonra, ${num(v.first.mag)}, ${v.first.nsta} istasyon`],
     ["Durum", settled(v) ? "Son otomatik çözüm" : v.status === "ilk" ? "İlk çözüm, düzeliyor" : "Veri geldikçe düzeliyor"],

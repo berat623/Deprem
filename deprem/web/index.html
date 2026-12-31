@@ -36,7 +36,7 @@ h1 { font-size: 1em; font-weight: 400; }
 h1 a { display: inline-flex; align-items: center; gap: clamp(16px, 2.6vw, 34px); color: inherit; text-decoration: none; text-align: left; font-size: clamp(1.05rem, .85rem + .9vw, 1.5rem); line-height: 1.35; }
 h1 img { display: block; width: clamp(150px, 15vw, 188px); height: auto; }
 h1 b { display: block; font-size: 2.35em; line-height: 1.15; letter-spacing: .13em; }
-.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin: clamp(10px, 1.4vw, 18px) 0 6px; padding: 9px 4px 0; background: linear-gradient(var(--ink) 3px, transparent 3px 6px, var(--ink) 6px 7px, transparent 7px); }
+.top { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; margin: clamp(10px, 1.4vw, 18px) 0 6px; padding: 9px 4px 0; background: linear-gradient(var(--ink) 3px, transparent 3px 6px, var(--ink) 6px 7px, transparent 7px); }
 .top a { display: inline-block; padding: 6px 4px; }
 
 /* liste: büyüklük arttıkça satır koyulaşır */
@@ -138,7 +138,7 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 <body>
 <header>
 <h1><a href="#"><img src="static/logo.svg" width="188" height="188" decoding="async" fetchpriority="low" alt=""><span><b>SİSMAR</b> Sismoloji ve Deprem Araştırma Merkezi</span></a></h1>
-<div class="top"><p id="count">Son depremler</p><nav aria-label="Görünüm"><a href="#">Liste</a> | <a href="#harita">Harita</a></nav></div>
+<div class="top"><nav aria-label="Görünüm"><a href="#">Liste</a> | <a href="#harita">Harita</a></nav></div>
 </header>
 <main>
 <div id="list">

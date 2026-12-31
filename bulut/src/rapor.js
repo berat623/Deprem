@@ -209,6 +209,7 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
   const towns = cut(80, 6, i => P.town[i]).map(([d, i]) => [P.name(i), home(i) ? P.areas[P.area[i]][1] : country(i), fix(d)]), big = cut(250, 6, city).map(([d, i]) => [P.name(i), country(i), fix(d)]);
   flow.pair("Merkez üssüne en yakın ilçe ve şehir merkezleri", [[["Yerleşim", 1.5], ["İl / ülke", 1.2], ["Uzaklık (km)", 1]], towns], [[["Şehir", 1.5], ["Ülke", 1.2], ["Uzaklık (km)", 1]], big]);
 
+  await yieldTurn();
   flow.head("1.1. Çözümün Niteliği ve Kullanılan İstasyonlar", false);
   const nets = [...new Set(stations.map(s => s.key.split(".")[0]))].sort(), strong = stations.filter(s => s.pga > 0).sort((a, b) => b.pga - a.pga);
   flow.text(`Konum çözümünde ${nets.length} sismik ağa bağlı ${e.nsta} istasyondan okunan ${e.npick} P ve S dalgası varış zamanı kullanılmıştır. Varış zamanları, sürekli gelen kayıtlar üzerinde faz seçici ile belirlenmiştir. Çözümde kullanılan kabuk hız modeli ve istasyon düzeltmeleri, bölgesel varış zamanı okumalarından hesaplanmıştır. ${e.magtype === "Mw" ? `Büyüklük (Mw), ${e.nmag} istasyonun uzun periyotlu kayıtlarının ters çözümünden elde edilmiştir. ` : e.nmag > 1 ? `Büyüklük, ${e.nmag} istasyonda ölçülen genliklerden hesaplanmıştır; istasyonlar arasındaki dağılım ± ${fix(e.magerr)} düzeyindedir. ` : ""}Sistem ilk çözümü, depremin oluşundan ${e.first.delay < 120 ? `${Math.round(e.first.delay)} saniye` : `${fix(e.first.delay / 60)} dakika`} sonra ${e.first.nsta} istasyonla yayımlamıştır.`);
@@ -237,6 +238,7 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
     });
   });
 
+  await yieldTurn();
   flow.head("1.2. Deprem Etkinliği", false);
   const others = near.filter(q => q.id !== e.id && q.mag != null && from(q) <= 50).sort((a, b) => a.t0 - b.t0), later = others.filter(q => q.t0 > e.t0), top = [...later].sort((a, b) => b.mag - a.mag)[0], span = `${short(since)} ile raporun hazırlandığı ${short(now)} ${clock(now, 16)} (TSİ) arasında, merkez üssünün 50 km çevresinde`;
   flow.text(others.length ? `Sistemin kataloğunda, ${span} bu depremden ${!later.length ? `önce ${others.length} deprem bulunmaktadır; sonrasında kaydedilmiş deprem yoktur` : later.length === others.length ? `sonra ${later.length} deprem bulunmaktadır; daha önce kaydedilmiş deprem yoktur` : `önce ${others.length - later.length}, bu depremden sonra ise ${later.length} deprem bulunmaktadır`}.${top ? ` ${later.length > 1 ? "Sonraki depremlerin en büyüğü" : "Sonraki deprem"} ${short(top.t0)} ${clock(top.t0, 16)} (TSİ) tarihli ve ${kind(top.magtype ?? "ML")} ${fix(top.mag)} büyüklüğündedir.` : ""}` : `Sistemin kataloğuna göre ${span} başka deprem kaydedilmemiştir.`);
@@ -304,8 +306,20 @@ export async function report(e, { data, places: P, near = [], since, now, waves 
     flow.table("Merkez üssüne en yakın diri faylar", [["Uzaklık (km)", 1], ["Yön", 1], ["Uzanım", 1.9], ["Fay türü", 2], ["Kayma hızı (mm/yıl)", 1.2]], list.map(f => [fix(f.km), WIND[Math.round(f.az / 45) % 8], trend(f.run), FAULT[f.kind], f.rate == null ? "–" : fix(f.rate, f.rate < 1 ? 2 : 1)]));
   } else flow.text("Kullanılan diri fay veri tabanında, merkez üssünün 100 km çevresinde haritalanmış fay bulunmamaktadır.");
   flow.head("3.1. Tarihsel ve Aletsel Dönem Depremleri", false);
-  const past = data.quakes.map(([d, lat, lon, depth, mag]) => ({ d: String(d), lat, lon, depth, mag, km: 0 })), old = data.history.map(([year, month, day, lat, lon, mag, mmi]) => ({ year, month, day, lat, lon, mag, mmi }));
-  for (const q of [...past, ...old]) q.km = from(q);
+  const dLat = 3.2, dLon = 3.2 / Math.max(.3, Math.cos(e.lat * RAD)), past = [], old = [];
+  for (let i = 0; i < data.quakes.length; i++) {
+    const [d, lat, lon, depth, mag] = data.quakes[i];
+    if (Math.abs(lat - e.lat) > dLat || Math.abs(lon - e.lon) > dLon) continue;
+    const km = dist(e.lat, e.lon, lat, lon);
+    if (km < 330) past.push({ d: String(d), lat, lon, depth, mag, km });
+  }
+  for (let i = 0; i < data.history.length; i++) {
+    const [year, month, day, lat, lon, mag, mmi] = data.history[i];
+    if (Math.abs(lat - e.lat) > dLat || Math.abs(lon - e.lon) > dLon) continue;
+    const km = dist(e.lat, e.lon, lat, lon);
+    if (km < 330) old.push({ year, month, day, lat, lon, mag, mmi, km });
+  }
+  await yieldTurn();
   const day = q => { if (q.d) return `${q.d.slice(6, 8)}.${q.d.slice(4, 6)}.${q.d.slice(0, 4)}`; const y = q.year < 0 ? `MÖ ${-q.year}` : String(q.year); return q.day && q.month && q.year > 0 ? `${String(q.day).padStart(2, "0")}.${String(q.month).padStart(2, "0")}.${y}` : q.month ? `${MONTHS[q.month - 1]} ${y}` : y; };
   const own = `${local(e.t0 - 10800).slice(0, 10).replaceAll("-", "")}`, close = past.filter(q => q.km <= 100 && !(q.d.slice(0, 8) === own && q.km < 50)), strongest = [...close].sort((a, b) => b.mag - a.mag || a.km - b.km)[0], six = past.filter(q => q.km <= 150 && q.mag >= 6 && q.d.slice(0, 8) !== own), ancient = old.filter(q => q.km <= 150);
   flow.text(`Aletsel dönemde (1900 yılından bu yana) merkez üssünün 100 km çevresinde büyüklüğü 5.0 ve üzerinde olan deprem sayısı ${close.length}, 6.0 ve üzerinde olan deprem sayısı ise ${close.filter(q => q.mag >= 6).length} olarak belirlenmiştir.${strongest ? ` Bunların en büyüğü, ${day(strongest)} tarihinde merkez üssünden ${Math.round(strongest.km)} km uzaklıkta meydana gelen ${fix(strongest.mag)} büyüklüğündeki depremdir.` : ""} ${ancient.length ? `Tarihsel dönemde (1900 öncesi) 150 km çevrede kayıtlara geçmiş önemli deprem sayısı ${ancient.length} olarak verilmektedir.` : "Tarihsel dönem (1900 öncesi) için 150 km çevrede kayıtlara geçmiş önemli deprem bulunmamaktadır."}`);

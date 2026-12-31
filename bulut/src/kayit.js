@@ -1,6 +1,8 @@
 /* Depremlerin kalıcı kaydı: Durable Object'in SQLite'ı. Arayüzü bellektekiyle aynıdır (deprem/web/motor/store.js); dalga çizimleri sıkıştırılmış saklanır.
    Ücretsiz planda günde 100 bin satır yazılabilir (dizinin her kaydı da bir satır), 5 milyon satır okunabilir, 1 GB yer vardır */
-import { brief, earlier, newest, same } from "../../deprem/web/motor/store.js";
+import { brief, earlier, intensityOf, newest, same } from "../../deprem/web/motor/store.js";
+
+const parseBrief = raw => { const b = JSON.parse(raw); if (!b.intensity) { const i = intensityOf(b); if (i) b.intensity = i; } return b; };
 
 const pipe = (data, through) => new Response(new Response(data).body.pipeThrough(through));
 export const inflate = data => pipe(data, new DecompressionStream("gzip")).text();
@@ -18,7 +20,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS report(id TEXT PRIMARY KEY, at REAL, name TEXT, data BLOB);
       CREATE TABLE IF NOT EXISTS attempt(id TEXT PRIMARY KEY, at REAL);`);
     /* Son 38 günün özetleri bellekte de durur (bir haftalık raporun 30 gün öncesi): tablo her sayfa açılışında ve raporda baştan okunursa büyük bir artçı dizisinde günlük okuma sınırı dolar */
-    for (const { id, brief } of this.run("SELECT id, brief FROM event WHERE t0 >= ?", this.from)) this.list.set(id, JSON.parse(brief));
+    for (const { id, brief } of this.run("SELECT id, brief FROM event WHERE t0 >= ?", this.from)) this.list.set(id, parseBrief(brief));
     /* Yeniden başlatmadan kalan ikinci kayıt: motorun ayırmadığı, 3 saniye ve 20 km içindeki iki deprem aynısıdır; okuması çok olan, eşitse sonraki kalır */
     const week = [...this.list.values()].filter(e => e.t0 > now - 7 * 86400 && !e.twin).sort((a, b) => a.t0 - b.t0);
     week.forEach((a, i) => { for (let j = i + 1, b; (b = week[j]) && b.t0 - a.t0 <= 3; j++) if (Math.abs(a.lat - b.lat) < 0.2 && Math.abs(a.lon - b.lon) < 0.2) this.cancel(a.npick > b.npick || a.npick === b.npick && a.id > b.id ? b.id : a.id); });
@@ -46,8 +48,8 @@ export class Store {
 
   save(e) { const b = brief(e), key = `event ${e.id}`; this.list.set(e.id, b); if (e.status === "kesin") this.fresh.delete(key); this.put(key, EVENT, e.id, e.t0, e.lat, e.lon, e.mag, e.npick, JSON.stringify(b), JSON.stringify(e)); }
   cancel(id) { this.list.delete(id); for (const t of ["event", "wave", "report", "attempt"]) { this.fresh.delete(`${t} ${id}`); this.put(`${t} ${id}`, `DELETE FROM ${t} WHERE id = ?`, id); } }
-  recent(since, minmag = -9) { return since >= this.from ? newest(this.list, since, minmag) : this.run("SELECT brief FROM event WHERE t0 >= ? AND mag >= ? ORDER BY t0 DESC LIMIT 5000", since, minmag).map(r => JSON.parse(r.brief)); }
-  before(t, n) { const near = earlier(this.list, t, n).filter(e => e.t0 >= this.from); return near.length === n ? near : [...near, ...this.run("SELECT brief FROM event WHERE t0 < ? ORDER BY t0 DESC LIMIT ?", Math.min(t, this.from), n - near.length).map(r => JSON.parse(r.brief))]; }
+  recent(since, minmag = -9) { return since >= this.from ? newest(this.list, since, minmag) : this.run("SELECT brief FROM event WHERE t0 >= ? AND mag >= ? ORDER BY t0 DESC LIMIT 5000", since, minmag).map(r => parseBrief(r.brief)); }
+  before(t, n) { const near = earlier(this.list, t, n).filter(e => e.t0 >= this.from); return near.length === n ? near : [...near, ...this.run("SELECT brief FROM event WHERE t0 < ? ORDER BY t0 DESC LIMIT ?", Math.min(t, this.from), n - near.length).map(r => parseBrief(r.brief))]; }
   get(id) { const full = this.held("event", "full", id); return full ? JSON.parse(full) : null; }
   between(a, b, n) { return this.run("SELECT full FROM event WHERE t0 > ? AND t0 < ? ORDER BY t0 LIMIT ?", a, b, n).map(r => JSON.parse(r.full)); }
   async saveWaves(id, data) { const file = new Uint8Array(await pipe(JSON.stringify(data), new CompressionStream("gzip")).arrayBuffer()); if (this.list.has(id)) this.put(`wave ${id}`, WAVE, id, file); }       // sıkıştırılırken geri çekilmiş olabilir

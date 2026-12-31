@@ -206,7 +206,8 @@ test("hizmet: sayfa açılışta son 72 saatten yalnız listenin kullandıkları
   assert.equal(s.route("api/events/2026eski").status, 200);
   assert.equal(s.route("api/events", new URLSearchParams({ hours: "168" })).body.length, 621);
   assert.deepEqual([h.events[0].place, h.events[0].near, h.events[0].fault, h.events[1].fault], ["Pütürge (Malatya)", "Söğütlü", "Ters", undefined]);
-  assert.ok(JSON.stringify(h).length < 100 * 260, `${JSON.stringify(h).length} B`);
+  assert.deepEqual(h.events[0].intensity, { max: 2, roman: "II" });
+  assert.ok(JSON.stringify(h).length < 100 * 300, `${JSON.stringify(h).length} B`);
 });
 
 test("hizmet: çözüm kaydedilir, ziyaretçilere duyurulur, sayfanın istediği yollar yanıtlanır", async () => {
