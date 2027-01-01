@@ -1,11 +1,10 @@
 /* P/S faz seçici: üç PhaseNet modelinin birleşimi (ağırlıklar SeisBench/INSTANCE, GEOFON, STEAD eğitimleri). Python sürümü: deprem/picker.py */
+import { PAD, kernel } from "./conv.js";
 import { HP1, sosfilt } from "./dsp.js";
 import { Polar } from "./polar.js";
 
 export const N = 3001;                                  // 100 Hz'de 30 s
-const PAD = 8;                                          // tamponların iki ucundaki sıfırlar: uçlarda ayrı döngü gerekmesin
 const LEN = [3001, 751, 188, 47, 12], CH = [8, 16, 32, 64, 128];
-const buf = (channels, n) => Array.from({ length: channels }, () => new Float32Array(n + 2 * PAD));
 
 /* ONNX dosyasındaki (protobuf) ağırlıklar, dosyadaki sırayla (Float32: yarı bellek, aynı duyarlılık) */
 function weights(bytes) {
@@ -24,75 +23,33 @@ function weights(bytes) {
   return out;
 }
 
-/* y[o] = ReLU(bias + Σ w[o, c] ⋆ x[c]): 7 örneklik çekirdek, `stride` adım; çıktının ilk örneği girişin `shift` öncesinden başlar */
-function conv(x, w, bias, y, n, stride, shift) {
-  const ni = x.length, end = PAD + n;
-  for (let o = 0; o < y.length; o++) {
-    const out = y[o], b = bias[o];
-    for (let i = PAD; i < end; i++) out[i] = b;
-    if (stride === 1) {
-      for (let c = 0; c < ni; c++) {
-        const k = 7 * (o * ni + c), v = x[c], w0 = w[k], w1 = w[k + 1], w2 = w[k + 2], w3 = w[k + 3], w4 = w[k + 4], w5 = w[k + 5], w6 = w[k + 6];
-        for (let i = PAD, j = PAD - shift; i < end; i++, j++)
-          out[i] += w0 * v[j] + w1 * v[j + 1] + w2 * v[j + 2] + w3 * v[j + 3] + w4 * v[j + 4] + w5 * v[j + 5] + w6 * v[j + 6];
-      }
-    } else {
-      for (let c = 0; c < ni; c++) {
-        const k = 7 * (o * ni + c), v = x[c], w0 = w[k], w1 = w[k + 1], w2 = w[k + 2], w3 = w[k + 3], w4 = w[k + 4], w5 = w[k + 5], w6 = w[k + 6];
-        for (let i = PAD, j = PAD - shift; i < end; i++, j += stride)
-          out[i] += w0 * v[j] + w1 * v[j + 1] + w2 * v[j + 2] + w3 * v[j + 3] + w4 * v[j + 4] + w5 * v[j + 5] + w6 * v[j + 6];
-      }
-    }
-    for (let i = PAD; i < end; i++) if (out[i] < 0) out[i] = 0;
-  }
-}
-
-/* 4 kat sıklaştıran ters evrişim, yığın normalleştirme ve ReLU; çıktının ilk `skip` örneği atılır. Ağırlık sırası [giriş, çıkış, 7] */
-function up(x, nx, w, scale, bias, y, n, skip) {
-  const end = PAD + nx, outEnd = PAD + n;
-  for (let o = 0; o < y.length; o++) {
-    const out = y[o];
-    out.fill(0);
-    for (let c = 0; c < x.length; c++) {
-      const k = 7 * (c * y.length + o), v = x[c], w0 = w[k], w1 = w[k + 1], w2 = w[k + 2], w3 = w[k + 3], w4 = w[k + 4], w5 = w[k + 5], w6 = w[k + 6];
-      for (let i = PAD, j = PAD - skip; i < end; i++, j += 4) {
-        const vi = v[i];
-        out[j] += w0 * vi; out[j + 1] += w1 * vi; out[j + 2] += w2 * vi; out[j + 3] += w3 * vi;
-        out[j + 4] += w4 * vi; out[j + 5] += w5 * vi; out[j + 6] += w6 * vi;
-      }
-    }
-    out.fill(0, 0, PAD);                                                        // taşan uçlar
-    out.fill(0, outEnd);
-    const sc = scale[o], bi = bias[o];
-    for (let i = PAD; i < outEnd; i++) { const z = out[i] * sc + bi; out[i] = z > 0 ? z : 0; }
-  }
-}
-
 class PhaseNet {
-  constructor(bytes) {
+  /* k: SIMD çekirdeği (conv.js), T: modellerin ortak tamponları */
+  constructor(bytes, k, T) {
     const t = weights(bytes), last = t.length;
+    Object.assign(this, { k, T });
     this.ups = [0, 1, 2, 3].map(i => {
       const [w, gain, shift, mean, variance] = t.slice(5 * i, 5 * i + 5), scale = gain.map((g, j) => g / Math.sqrt(variance[j] + 1e-3));
-      return { w, scale, bias: shift.map((s, j) => s - mean[j] * scale[j]) };
+      return { w: k.copy(w), scale, bias: shift.map((s, j) => s - mean[j] * scale[j]) };
     });
     this.out = t.slice(20, 22);
-    this.convs = Array.from({ length: (last - 22) / 2 }, (_, i) => t.slice(22 + 2 * i, 24 + 2 * i));
+    this.convs = Array.from({ length: (last - 22) / 2 }, (_, i) => [k.copy(t[22 + 2 * i]), t[23 + 2 * i]]);
   }
 
   /* x: üç bileşen (PAD kadar kenarlı). → [P, S] olasılıkları */
   run(x) {
-    const T = PhaseNet.T, [first, ...rest] = this.convs;
-    conv(x, ...first, T.inc, LEN[0], 1, 3);
+    const { k, T } = this, [first, ...rest] = this.convs;
+    k.conv(x, ...first, T.inc, LEN[0]);
     let h = T.inc;
     for (let i = 0; i < 5; i++) {
-      conv(h, ...rest[2 * i], T.same[i], LEN[i], 1, 3);
-      if (i < 4) conv(T.same[i], ...rest[2 * i + 1], h = T.down[i], LEN[i + 1], 4, [3, 2, 1, 2][i]);
+      k.conv(h, ...rest[2 * i], T.same[i], LEN[i]);
+      if (i < 4) k.down(T.same[i], ...rest[2 * i + 1], h = T.down[i], LEN[i + 1], [3, 2, 1, 2][i]);
     }
     h = T.same[4];
     for (let i = 3; i >= 0; i--) {
       const u = this.ups[3 - i];
-      up(h, LEN[i + 1], u.w, u.scale, u.bias, T.up[i], LEN[i], i ? 1 : 2);
-      conv([...T.same[i], ...T.up[i]], ...rest[12 - i], h = T.back[i], LEN[i], 1, 3);
+      k.up(h, LEN[i + 1], u.w, u.scale, u.bias, T.up[i], LEN[i], i ? 1 : 2);
+      k.conv(T.both[i], ...rest[12 - i], h = T.back[i], LEN[i]);
     }
     const [w, b] = this.out, p = new Float32Array(N), s = new Float32Array(N);
     for (let i = 0; i < N; i++) {
@@ -104,10 +61,14 @@ class PhaseNet {
     return [p, s];
   }
 }
-PhaseNet.T = { inc: buf(8, N), same: CH.map((c, i) => buf(c, LEN[i])), down: [0, 1, 2, 3].map(i => buf(CH[i], LEN[i + 1])), up: [0, 1, 2, 3].map(i => buf(CH[i], LEN[i])), back: [0, 1, 2, 3].map(i => buf(CH[i], LEN[i])) };
+/* both: aynı boydaki iki katmanın kanalları art arda (kodlayıcıdan gelen, sıklaştırılan) */
+function buffers(k) {
+  const both = [0, 1, 2, 3].map(i => k.rows(2 * CH[i], LEN[i])), small = f => [0, 1, 2, 3].map(f);
+  return { raw: k.rows(3, N), high: k.rows(3, N), inc: k.rows(8, N), both, same: [...both.map((b, i) => b.slice(0, CH[i])), k.rows(CH[4], LEN[4])], up: both.map((b, i) => b.slice(CH[i])), down: small(i => k.rows(CH[i], LEN[i + 1])), back: small(i => k.rows(CH[i], LEN[i])) };
+}
 
 /* Düz döngüler ve hazır tamponlar: seçici saniyede birkaç kez çalışır, dizi yöntemleri pencere başına megabaytlarca çöp ederdi */
-const RAW = buf(3, N), HIGH = buf(3, N), zeroed = new Float32Array(N);
+const zeroed = new Float32Array(N);
 function norm(x, out) {
   let m = 0, top = 1e-30;
   for (let i = 0; i < N; i++) m += x[i] / N;
@@ -121,11 +82,12 @@ function high(x) {
 }
 
 export class Picker {
-  constructor(files) { [this.instance, this.geofon, this.stead] = ["instance", "geofon", "stead"].map(k => new PhaseNet(files[k])); this.polar = new Polar(files.polar); }
+  /* files: model dosyaları ve çekirdek (conv.wasm) */
+  constructor(files) { const k = kernel(files.conv), T = this.T = buffers(k); [this.instance, this.geofon, this.stead] = ["instance", "geofon", "stead"].map(f => new PhaseNet(files[f], k, T)); this.polar = new Polar(files.polar); }
 
   /* x: Z-K-D hız (3 × 3001). → [P, S] olasılıkları. INSTANCE yakın, GEOFON uzak P'de; STEAD + INSTANCE birleşimi S'de en yüksek doğruluğu verir. flat: yatay kayıt var mı (yoksa S'ye bakılmaz) */
   probs(x, flat = true) {
-    const raw = x.map((v, c) => norm(v, RAW[c])), hp = x.map((v, c) => norm(high(v), HIGH[c]));
+    const raw = x.map((v, c) => norm(v, this.T.raw[c])), hp = x.map((v, c) => norm(high(v), this.T.high[c]));
     const [a, aS] = this.instance.run(hp), [b] = this.geofon.run(raw), s = flat ? this.stead.run(hp)[1] : null;
     for (let i = 0; i < N; i++) {
       const p1 = a[i], p2 = b[i];

@@ -43,6 +43,19 @@ export function packDetail(e) {
   };
 }
 
+/* Sitenin listesi (?slim=1): yalnız gösterilen alanlar, sütun sütun. Zaman bir öncekinden farkıyla yazılır; kimlik oluş zamanından, büyüklük türü ML'den, yakın yer adın başından belliyse 0 olur. Açan: app.js, unpackList */
+const whole = (x, k) => x == null ? null : Math.round(x * k), stamp = t => new Date(Math.floor(t) * 1000).toISOString().replace(/\D/g, "").slice(0, 14);
+export function packList(list) {
+  const t = list.map(e => whole(e.t0, 100)), col = f => list.map(f);
+  return [
+    col(e => e.id === stamp(e.t0) ? 0 : e.id), t.map((v, i) => i ? t[i - 1] - v : v), col(e => whole(e.lat, 1e4)), col(e => whole(e.lon, 1e4)), col(e => e.depth), col(e => e.mag),
+    col(e => e.magtype === "ML" ? 0 : e.magtype), col(e => e.place), col(e => !e.near || e.place.startsWith(e.near) ? 0 : e.near), col(e => e.fault ?? 0), col(e => e.pdf ?? 0), col((e, i) => e.updated == null ? null : whole(e.updated, 10) - whole(t[i], 0.1)),
+  ];
+}
+export const packHello = ({ type, now, total, tiles, events }) => ({ type, now, total, tiles, e: packList(events) });
+/* Bağlanan sayfaya giden ilk ileti. have: sayfadaki listenin zamanı (bildirmeyen eski uygulamaya tam liste), changed: listenin son değiştiği an */
+export const greeting = (have, changed, now, full, slim) => have == null ? full() : have > changed ? JSON.stringify({ type: "status", now }) : slim();
+
 /* Tek bileşenlik (0: düşey, 1: kuzey-güney, 2: doğu-batı) ikili dalga akışı (SW1):
    [0..3] "SW1\0" | [4..7] uint32 LE başlık uzunluğu | UTF-8 JSON meta dizisi | modüler 8-bit delta örnekleri (±127 düzey ≈ 0,17 CSS px) */
 export function packWaves(waves, comp) {

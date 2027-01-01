@@ -1,6 +1,6 @@
 /* Motorun günlük istek hakkı. Cloudflare'in ücretsiz planında bu nesne günde 100 bin istek alır: sayfanın bağlantısı ve soruları, uyanmalar, gelen her 20 WebSocket iletisi. Hak dolarsa motor 03.00'e dek durur.
    Bu yüzden önce motorun kendi işi ayrılır, ziyaretçiye artanı verilir */
-const LIMIT = 95000, OWN = 20000, WEB = 65000;                                  // istek/gün: sayım hatasına pay bırakan sınır; motorun kendisi (20 s'de bir uyanma ve nabız, dakikada bir dış nabız ≈ 10.080; yoğunlukta 8 s'de bir nefes); EarthScope'un yedek kapısı
+const LIMIT = 95000, OWN = 10000, WEB = 65000;                                  // istek/gün: sayım hatasına pay bırakan sınır; motorun kendisi (20 s'de bir nefes, dakikada bir uyanma ve dış nabız ≈ 7.200); EarthScope'un yedek kapısı
 const OPEN = 2000, RATE = 50, API_RATE = 30, API_RESERVE = 1500, WS_RESERVE = 3000, SHUT = 300;           // aynı anda açık sayfa; saniyede yeni bağlantı; saniyede önbellek dışı API (price birimiyle); harici API'nin ve yeni bağlantıların dokunamayacağı paylar; s, hak yokken yeniden sorma aralığı
 /* Birden harcanabilecek birikim. Boşalınca yalnız günün kalanına eşit yayılan pay kadar dolar: tek bir saldırgan günün hakkını bir saatte bitiremez */
 const BURST = { ws: 4000, api: 3000 }, EMPTY = 15;                              // EMPTY: s, birikim boşken yeniden sorma aralığı

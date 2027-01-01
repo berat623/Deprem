@@ -34,6 +34,15 @@ async function pull(url, how, bin, key) {
   finally { if (t) clearTimeout(t); }
 }
 export const json = (path, how) => pull(path, how);
+/* Motorun sütun sütun paketlediği liste (bulut/src/paket.js, packList) */
+export function unpackList([ids, ts, lat, lon, depth, mag, type, name, near, fault, pdf, upd]) {
+  let t = 0;
+  return ids.map((id, i) => {
+    t = i ? t - ts[i] : ts[i];
+    return { id: id || new Date(Math.floor(t / 100) * 1000).toISOString().replace(/\D/g, "").slice(0, 14), t0: t / 100, lat: lat[i] / 1e4, lon: lon[i] / 1e4, depth: depth[i], mag: mag[i], magtype: type[i] || "ML", place: name[i], near: near[i] || "", fault: fault[i], pdf: pdf[i], updated: upd[i] == null ? null : (upd[i] + Math.round(t / 10)) / 10 };
+  });
+}
+export const whole = m => m?.e ? { ...m, events: unpackList(m.e) } : m, LIST = "api/hello?slim=1";
 export const S = {
   events: new Map(), total: 0, offset: 0, tiles: "", copy: false,
   get cloud() { return !!HOSTS[0] && !S.copy; },
@@ -81,8 +90,9 @@ function trim(dropTail = false) {
 export const more = () => !left ? Promise.resolve(0) : asking ??= (async () => {
   const cut = now() - WINDOW, from = oldest();
   if (from <= cut) { left = false; return 0; }
-  const got = await S.ask(`api/events?before=${from}`); asking = null;
-  if (!got) return 0;
+  const raw = await S.ask(`api/events?before=${from}&slim=1`); asking = null;
+  if (!raw) return 0;
+  const got = Array.isArray(raw[0]) ? unpackList(raw) : raw;
   const fresh = got.filter(e => e.t0 >= cut && !S.events.has(e.id));
   left = got.length > 499 && got.at(-1).t0 >= cut;
   for (const e of fresh) S.events.set(e.id, e);
@@ -93,10 +103,10 @@ export const more = () => !left ? Promise.resolve(0) : asking ??= (async () => {
 const tail = PAGE && new IntersectionObserver(async ([s]) => { if (s.isIntersecting && await more()) watch(); }, { rootMargin: "600px" }), watch = () => { tail.disconnect(); tail.observe($("#end")); };
 
 /* ---------- canlı bağlantı ---------- */
-let socket, beat = 0, tries = 0, backup;
+let socket, seen = 0, beat = 0, tries = 0, backup;
 export const ON = {
   hello(m, opts) {
-    const prevTiles = S.tiles;
+    const prevTiles = S.tiles; seen = m.at ?? m.now;
     S.tiles = typeof m.tiles === "string" && /^https:\/\//.test(m.tiles) ? m.tiles : ""; S.offset = m.now - Date.now() / 1000;
     const cut = now() - WINDOW, fresh = m.events.filter(e => e.t0 >= cut);
     const last = fresh.at(-1)?.t0 ?? cut, old = S.events.size > fresh.length ? [...S.events.values()].filter(e => e.t0 < last && e.t0 >= cut) : [], all = old.length && old.length < S.events.size ? [...fresh, ...old] : fresh;
@@ -122,14 +132,15 @@ export const ON = {
     view?.update(e.id);
   },
   cancel({ id }) { if (S.events.delete(id)) S.total = Math.max(S.events.size, S.total - 1); rowOf(id)?.remove(); sig = sign([...S.events.values()], S.total); count(); view?.update(id); },
-  status(m) { beat = Date.now(); S.offset = m.now - beat / 1000; trim(false); },
+  status(m) { beat = Date.now(); seen = m.now; S.offset = m.now - beat / 1000; trim(false); },
 };
 const spare = () => backup ??= import("./backup.js");
+/* seen: eldeki listenin motordaki zamanı; o günden beri değişmediyse motor listeyi yeniden göndermez */
 function connect() {
   let reached = false;
-  const ws = socket = new WebSocket(new URL("ws", HOSTS[0] || location.href).href.replace("http", "ws")), late = setTimeout(() => ws.close(), 8000);
+  const ws = socket = new WebSocket(new URL(`ws?t=${seen}`, HOSTS[0] || location.href).href.replace("http", "ws")), late = setTimeout(() => ws.close(), 8000);
   ws.onopen = () => { reached = true; clearTimeout(late); store.host = HOSTS[0]; tries = 0; beat = Date.now(); backup?.then(b => b.stop()); };
-  ws.onmessage = m => { const d = JSON.parse(m.data); ON[d.type]?.(d); };
+  ws.onmessage = m => { const d = whole(JSON.parse(m.data)); ON[d.type]?.(d); };
   ws.onclose = () => {
     clearTimeout(late);
     if (!reached) { HOSTS.push(HOSTS.shift()); if (HOSTS[0]) spare().then(b => b.copy(HOSTS)); }
@@ -139,7 +150,7 @@ function connect() {
 
 /* ---------- görünümler: #kimlik depremin ayrıntısı, #harita harita, boşsa liste ---------- */
 let view = null, at = 0;
-const preload = () => { import("./detail.js").catch(() => {}); import("./charts.js").catch(() => {}); import("./map.js").catch(() => {}); };
+const preload = () => { import("./detail.js").catch(() => {}); import("./map.js").catch(() => {}); };
 const warm = id => { if (ID_OK.test(id) && id !== "harita") { preload(); if (S.cloud) S.ask(`api/events/${encodeURIComponent(id)}?slim=1`); } };
 async function route() {
   let id = ""; try { id = decodeURIComponent(location.hash.slice(1)); } catch {}
@@ -170,7 +181,7 @@ if (PAGE) {
   setInterval(() => { if (socket?.readyState === 1 && Date.now() - beat > 20000) socket.close(); }, 5000);
   route();
   const cached = loadSnap();
-  if (cached) ON.hello({ ...cached, now: Date.now() / 1000 }, { cache: false });
-  if (HOSTS[0]) json(`${HOSTS[0]}api/hello`).then(m => { if (m?.events && !beat) ON.hello({ ...m, now: Date.now() / 1000 }); });
-  connect();
+  if (cached) ON.hello({ ...cached, at: 0, now: Date.now() / 1000 }, { cache: false });
+  const first = HOSTS[0] && json(HOSTS[0] + LIST).then(whole).then(m => { if (m?.events && !beat) ON.hello({ ...m, at: m.now, now: Date.now() / 1000 }); });
+  Promise.race([first, new Promise(r => setTimeout(r, first ? 3000 : 0))]).then(connect, connect);
 }

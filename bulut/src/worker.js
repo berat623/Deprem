@@ -3,6 +3,7 @@
 import { connect } from "cloudflare:sockets";
 import { DurableObject } from "cloudflare:workers";
 import calibration from "../../deprem/data/calibration.json.gz";
+import conv from "../../deprem/data/conv.wasm";
 import geofon from "../../deprem/data/geofon.onnx";
 import instance from "../../deprem/data/instance.onnx";
 import places from "../../deprem/data/places.json.gz";
@@ -19,12 +20,12 @@ import { buildTable } from "../../deprem/web/motor/ttimes.js";
 import { MAX_HOURS, MAX_URL, SEC_HEADERS, busy, fail, gate, ipKey, limited, preflight } from "./kapi.js";
 import { Store, inflate } from "./kayit.js";
 import { Quota, price, shelve } from "./kota.js";
-import { cleanDetail, gzipBytes, packDetail, packWaves } from "./paket.js";
+import { cleanDetail, greeting, gzipBytes, packDetail, packHello, packList, packWaves } from "./paket.js";
 import { LATE, Share, buffer } from "./paylas.js";
 import { FORMAT, filename, report, unzip } from "./rapor.js";
 
-const BREATH = 8000;                                                            // ms; motor, nesneye istek gelmeden en çok bu kadar çalışır: açılışta birikmiş veri işlenirken nabız kuyrukta kalıp 30 s'lik işlemci hakkı bitiyor, nesne iki dakikada bir düşüyordu (31.12.2026)
-const BEAT = 20000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı (20 s: 30 s işlemci sınırının altında, günlük istek yarısı)
+const BREATH = 20000;                                                           // ms; motor, nesneye istek gelmeden en çok bu kadar çalışır: açılışta birikmiş veri işlenirken nabız kuyrukta kalıp 30 s'lik işlemci hakkı bitiyor, nesne iki dakikada bir düşüyordu (31.12.2026)
+const BEAT = 60000;                                                             // ms; kayıtların diske yazıldığı uyanma aralığı. İşlemci hakkını nefes yeniler
 const SITE = "https://berat623.github.io/Deprem/";
 const HEADERS = { ...SEC_HEADERS, "Cache-Control": "no-cache" };
 const MAX_WS_PER_IP = 25, SNAP_TTL = 30000, PACK_TTL = 120000;                  // tek IP'den en çok açık WebSocket; sıcak liste / ayrıntı-dalga önbellek süresi
@@ -91,7 +92,7 @@ export class Motor extends DurableObject {
         return mapData;
       };
       const print = async (e, { waves, ...more }) => ({ name: filename(e), data: await report(e, { ...more, places: town, data: await maps(), waves: waves && await json(waves) }) });
-      this.service = new Service({ inv, places: town, calibration: known, print, breath: () => this.breath(), format: FORMAT, picker: new Picker(Object.fromEntries(Object.entries({ instance, geofon, stead, polar }).map(([k, f]) => [k, new Uint8Array(f)]))), table: buildTable(),
+      this.service = new Service({ inv, places: town, calibration: known, print, breath: () => this.breath(), format: FORMAT, picker: new Picker({ conv, ...Object.fromEntries(Object.entries({ instance, geofon, stead, polar }).map(([k, f]) => [k, new Uint8Array(f)])) }), table: buildTable(),
         store: this.store, open, web, get, send: m => this.tell(m), clients: () => ctx.getWebSockets().length, info: m => console.log(m) });
       this.service.engine.work = 1;                                             // tek adımda 1 pencere: yoğunlukta HTTP/WS ve SeedLink gecikmesin
       this.service.stepGap = 0.08;                                              // sakin taramada 80 ms, etkin depremde 25 ms nefes: Cloudflare CPU kısıtını ve olay döngüsü donmasını önler
@@ -99,6 +100,7 @@ export class Motor extends DurableObject {
       this.snaps = new Map();
       this.durs = new Map();
       this.service.start();
+      this.changed = Date.now() / 1000;                                         // s; listenin son değiştiği an
       for (const e of this.store.recent(Date.now() / 1000 - LATE, 4)) this.share?.see({ type: "event", event: e }).catch(e => console.warn(`paylaşım: ${e.stack}`));         // motor kapalıyken ya da takılmışken kaçan büyük deprem
     });
   }
@@ -106,8 +108,8 @@ export class Motor extends DurableObject {
   async breath() { if (Date.now() - (this.fed ?? 0) > BREATH) await (this.feeding ??= pulse(this.env).catch(async e => { console.warn(`nefes: ${e.message}`); await new Promise(r => setTimeout(r, 1000)); }).finally(() => { this.feeding = null; })); }
   /* Günlük yazma sınırı dolduysa uyanma kurulamaz: motor durmasın, dakikada bir gelen nabızda (scheduled) yeniden denensin */
   async wake() { this.awake = Date.now(); try { await this.ctx.storage.setAlarm(this.awake + BEAT); } catch (e) { console.warn(`uyanma kurulamadı: ${e.message}`); } }
-  /* Açılan sayfaya giden ilk ileti. HTTP /api/hello ile aynı önbelleği paylaşır; yeni bir çözüm gelince eskir */
-  greet() { return this.snap("hello", () => { const body = this.service.hello(); return { text: JSON.stringify(body), etag: helloTag(body) }; }).text; }
+  /* Açılış listesi; HTTP yanıtıyla canlı bağlantının ilk iletisi aynı hazır metni paylaşır, yeni bir çözüm gelince eskir */
+  hello(slim) { return this.snap(slim ? "hello1" : "hello", () => { const body = this.service.hello(); return { text: JSON.stringify(slim ? packHello(body) : body), etag: helloTag(body) }; }); }
   /* Sıcak uç noktaların seri hâlini kısa süre nesne belleğinde tutar: onlarca veri merkezinin önbelleği aynı anda dolunca JSON yeniden üretilmez */
   snap(key, build, ttl = SNAP_TTL) {
     const now = Date.now(), cur = this.snaps?.get(key);
@@ -134,8 +136,9 @@ export class Motor extends DurableObject {
     return d != null ? { ...ev, dur: d } : ev;
   }
   tell(message) {
-    if (message.type !== "status") this.snaps?.clear();
+    if (message.type !== "status") { this.snaps?.clear(); this.changed = Date.now() / 1000; }
     this.share?.see(message).catch(e => console.warn(`paylaşım: ${e.stack}`));
+    if (message.type === "status" && (this.skip = !this.skip)) return;          // durum sayfalara 10 s'de bir gider (20 s susan bağlantıyı sayfa koparır)
     const sockets = this.ctx.getWebSockets();
     if (!sockets.length) return;
     const text = JSON.stringify(message);
@@ -147,13 +150,12 @@ export class Motor extends DurableObject {
     await this.wake();
     this.store.flush();
     this.quota.save();
-    await pulse(this.env).catch(e => console.warn(`nabız: ${e.message}`));
   }
 
   async fetch(req) {
     const { hostname, pathname, searchParams } = new URL(req.url), path = pathname.slice(1);
     this.quota.spend(); this.fed = Date.now();
-    if (Date.now() - this.awake > 50000) { await this.wake(); this.store.flush(); }
+    if (Date.now() - this.awake > 1.5 * BEAT) { await this.wake(); this.store.flush(); }
     if (hostname === OWN && path === "nabiz") return new Response(null, { status: 204 });
     const wait = hostname === OWN ? 0 : this.quota.refuse(path, this.ctx.getWebSockets().length, price(path, searchParams));
     if (wait) { console.warn(`kota reddi (${path}): wait=${wait} used=${Math.round(this.quota.used)} left=${Math.round(this.quota.left())} open=${this.ctx.getWebSockets().length}`); return busy(wait); }
@@ -163,7 +165,8 @@ export class Motor extends DurableObject {
       if (tag && this.ctx.getWebSockets(tag).length >= MAX_WS_PER_IP) return limited(60, "Bu IP adresinden çok fazla açık bağlantı var.");
       const { 0: client, 1: server } = new WebSocketPair();
       this.ctx.acceptWebSocket(server, tag ? [tag] : []);
-      server.send(this.greet());
+      const t = searchParams.get("t");
+      server.send(greeting(t && Number(t), this.changed, Date.now() / 1000, () => this.hello().text, () => this.hello(true).text));
       return new Response(null, { status: 101, webSocket: client });
     }
     try {
@@ -179,11 +182,11 @@ export class Motor extends DurableObject {
         }
         const ev = this.service.route("api/events", searchParams);
         if (ev.status !== 200) return Response.json(ev.body, { status: ev.status, headers: HEADERS });
-        const s = this.snap(sk, () => ({ text: JSON.stringify(ev.body), etag: eventsTag(ev.body) }));
+        const s = this.snap(sk, () => ({ text: JSON.stringify(searchParams.has("slim") ? packList(ev.body) : ev.body), etag: eventsTag(ev.body) }));
         return new Response(s.text, { status: 200, headers: { ...keep(path, searchParams), "Content-Type": "application/json", ETag: s.etag } });
       }
       if (path === "api/hello") {
-        const s = this.snap("hello", () => { const body = this.service.hello(); return { text: JSON.stringify(body), etag: helloTag(body) }; });
+        const s = this.hello(searchParams.has("slim"));
         return new Response(s.text, { status: 200, headers: { ...keep(path, searchParams), "Content-Type": "application/json", ETag: s.etag } });
       }
       const r = this.service.route(path, searchParams);

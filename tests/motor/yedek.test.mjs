@@ -10,7 +10,7 @@ test("liste gelmeden ya da bağlantı kopukken istenen eski depremler sonradan y
   const all = Array.from({ length: 1200 }, (_, i) => ({ id: `e${i}`, t0: now - 300 * i - 60, lat: 38, lon: 39, depth: 5, mag: 2, magtype: "ML", grade: "B", nsta: 9, updated: now, place: "Yer (İl)", near: "" }));
   const in72h = all.filter(e => e.t0 >= now - WINDOW);
   let down = true;
-  S.events = new Map(); S.ask = async path => down ? null : all.filter(e => e.t0 < +path.split("=")[1]).slice(0, 500);
+  S.events = new Map(); S.ask = async path => down ? null : all.filter(e => e.t0 < parseFloat(path.split("=")[1])).slice(0, 500);
   assert.equal(await more(), 0);
   ON.hello({ now, events: in72h.slice(0, 100), total: in72h.length, tiles: "" });
   assert.equal(S.events.size, 100);

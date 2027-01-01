@@ -11,15 +11,11 @@
 <title>SİSMAR: Canlı Deprem Listesi</title>
 <link rel="icon" href="static/icon.svg" type="image/svg+xml">
 <link rel="modulepreload" href="static/app.js" fetchpriority="high">
-<link rel="preload" href="static/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="static/poppins-400-ext.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="static/poppins-600.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="static/poppins-600-ext.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="static/poppins-400-hafif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="static/poppins-600-hafif.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-@font-face { font-family: Poppins; font-weight: 400; font-display: swap; src: url("static/poppins-400-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
-@font-face { font-family: Poppins; font-weight: 400; font-display: swap; src: url("static/poppins-400.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2212; }
-@font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url("static/poppins-600-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
-@font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url("static/poppins-600.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2212; }
+@font-face { font-family: Poppins; font-weight: 400; font-display: swap; src: url("static/poppins-400-hafif.woff2") format("woff2"); }
+@font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url("static/poppins-600-hafif.woff2") format("woff2"); }
 /* yazı ve boşluklar ekranın genişliğiyle kendiliğinden büyüyüp küçülür */
 :root { --paper: #f3d4bc; --ink: #351e13; --dim: #613922; --rule: #d4a684; --hover: #e7bfa0; --red: #9a2c10; --blue: #22466a; font: clamp(14px, 13px + .13vw, 16px)/1.5 Poppins, "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust: 100%; scrollbar-color: var(--dim) var(--paper); }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -136,7 +132,7 @@ button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 </head>
 <body>
 <header>
-<h1><a href="#"><img src="static/logo.svg" width="188" height="188" decoding="async" fetchpriority="low" alt=""><span><b>SİSMAR</b> Sismoloji ve Deprem Araştırma Merkezi</span></a></h1>
+<h1><a href="#"><img src="static/logo-hafif.svg" width="188" height="188" decoding="async" fetchpriority="low" alt=""><span><b>SİSMAR</b> Sismoloji ve Deprem Araştırma Merkezi</span></a></h1>
 <div class="top"><nav aria-label="Görünüm"><a href="#">Liste</a> | <a href="#harita">Harita</a></nav></div>
 </header>
 <main>

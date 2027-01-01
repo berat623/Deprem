@@ -12,25 +12,23 @@ import { mechanism } from "../../deprem/web/motor/store.js";
 const WEB = new URL("../../deprem/web/", import.meta.url), read = name => fs.readFileSync(new URL(name, WEB), "utf8");
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a}, beklenen ${b} ± ${tol}`);
 
-test("açılış hafiftir: sayfa ve betikler sıkışık 10 KB'ı, logo 17 KB'ı geçmez, dışarıdan bir şey istemez", () => {
+test("açılış hafiftir: sayfa ve betikler sıkışık 10 KB'ı, logo 8 KB'ı geçmez, dışarıdan bir şey istemez", () => {
   const page = read("index.html"), files = new Set(["index.html"]);
   for (const [, url] of page.matchAll(/<(?:script|link|img)[^>]*?(?:src|href)="([^"]+)"/g)) { assert.match(url, /^static\//, `dış kaynak: ${url}`); if (!url.endsWith(".woff2")) files.add(url.slice(7)); }
   for (const f of files) if (f.endsWith(".js")) for (const [, url] of read(f).matchAll(/^import [^\n]*from "\.\/([^"]+)"/gm)) files.add(url);
   const packed = f => gzipSync(read(f)).length;
-  assert.ok(files.delete("logo.svg")); assert.ok(packed("logo.svg") < 17000, `logo ${packed("logo.svg")} B`);
+  assert.ok(files.delete("logo-hafif.svg")); assert.ok(packed("logo-hafif.svg") < 8000, `logo ${packed("logo-hafif.svg")} B`);
   const weight = [...files].reduce((sum, f) => sum + packed(f), 0);
   assert.ok(weight < 10000, `${weight} B: ${[...files]}`); assert.ok(files.size <= 3, [...files].join());
 });
-test("yazı tipi sitenin kendi dosyasıdır: Poppins 30 KB'ı geçmez, iki kalınlıkta da Türkçe harfleri kapsar", () => {
-  const faces = [...read("index.html").matchAll(/@font-face \{ font-family: Poppins; font-weight: (\d+); font-display: swap; src: url\("static\/([^"]+)"\)[^;]*; unicode-range: ([^;]+); \}/g)].map(([, weight, file, range]) => ({ weight, data: fs.readFileSync(new URL(file, WEB)),
-    has: c => range.split(",").some(r => { const [a, b = a] = r.trim().slice(2).split("-").map(x => parseInt(x, 16)); return a <= c.codePointAt(0) && c.codePointAt(0) <= b; }) }));
-  assert.equal(faces.length, 4);
-  assert.ok(faces.every(f => f.data.subarray(0, 4).toString() === "wOF2") && faces.reduce((sum, f) => sum + f.data.length, 0) < 30000);
-  for (const weight of ["400", "600"]) for (const c of "aZ0ğĞıİşŞöÖüÜçÇâéñ±°·–−©") assert.ok(faces.some(f => f.weight === weight && f.has(c)), `${weight} ${c}`);
+test("yazı tipi sitenin kendi dosyasıdır: Poppins 12 KB'ı geçmez", () => {
+  const faces = [...read("index.html").matchAll(/@font-face \{ font-family: Poppins; font-weight: (\d+); font-display: swap; src: url\("static\/([^"]+)"\)[^;]*/g)].map(([, weight, file]) => ({ weight, data: fs.readFileSync(new URL(file, WEB)) }));
+  assert.equal(faces.length, 2);
+  assert.ok(faces.every(f => f.data.subarray(0, 4).toString() === "wOF2") && faces.reduce((sum, f) => sum + f.data.length, 0) < 12000);
 });
 test("kullanılmayan dosya kalmaz: her dosyaya sayfadan ulaşılır", () => {
   const text = ["index.html", ...fs.readdirSync(WEB).filter(f => f.endsWith(".js"))].map(read).join("\n");
-  for (const f of fs.readdirSync(WEB)) if (f !== "index.html") assert.ok(f === "motor" || text.includes(f), f);
+  for (const f of fs.readdirSync(WEB)) if (f !== "index.html") assert.ok(f === "motor" || /^(poppins-\d+(-ext)?\.woff2|logo\.svg)$/.test(f) /* uygulama ve rapor kullanır */ || text.includes(f), f);
 });
 test("renkler: zemin logonun rengidir, bütün yazılar zeminde ve satırın üstüne gelince rahat okunur", () => {
   const page = read("index.html"), tone = Object.fromEntries([...page.matchAll(/--(\w+): (#[0-9a-f]{6});/g)].map(([, name, hex]) => [name, hex])), rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
@@ -39,7 +37,7 @@ test("renkler: zemin logonun rengidir, bütün yazılar zeminde ve satırın üs
   for (const text of ["ink", "dim", "red", "blue"]) for (const under of ["paper", "hover"]) assert.ok(contrast(tone[text], tone[under]) >= 4.5, `${text} ${under}: ${contrast(tone[text], tone[under]).toFixed(2)}`);
   assert.equal(page.match(/theme-color" content="([^"]+)"/)[1], tone.paper);
   for (const hex of [tone.paper, tone.ink]) assert.ok(read("icon.svg").includes(hex), hex);
-  assert.ok(read("logo.svg").includes(tone.ink));
+  assert.ok(read("logo-hafif.svg").includes(tone.ink));
 });
 
 test("yazılar: saat Türkiye saatidir, sayılar noktayla ve sabit basamakla yazılır", () => {

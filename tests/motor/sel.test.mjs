@@ -9,13 +9,13 @@ import { open, settle } from "./sayfa.mjs";
 const DAY = 86400, START = 20000 * DAY;                                         // UTC gece yarısı
 const table = () => { const db = new DatabaseSync(":memory:"); return { exec(q, ...v) { const s = db.prepare(q), rows = s.columns().length ? s.all(...v) : (s.run(...v), []); return { toArray: () => rows }; } }; };
 
-/* Bir gün: motorun kendi işi (20 s'de bir uyanma ve nabız, dakikada bir dış nabız), saniyede `rate` ziyaretçi; web: EarthScope'un yedek kapısı da açık */
+/* Bir gün: motorun kendi işi (20 s'de bir nefes, dakikada bir uyanma ve dış nabız), saniyede `rate` ziyaretçi; web: EarthScope'un yedek kapısı da açık */
 function day(rate, web = 0) {
   let now = START, used = 0, served = 0;
   const q = new Quota(table(), () => now), spend = () => { q.spend(); used++; }, shut = {};
   for (let s = 0; s < DAY; s++, now++) {
-    if (s % 20 === 0) { spend(); spend(); }
-    if (s % 60 === 0) spend();
+    if (s % 20 === 0) spend();
+    if (s % 60 === 0) { spend(); spend(); }
     if (web && q.spare()) { for (let k = 0; k < web; k++) q.frame(); used += web / 20; }
     for (let k = 0; k < rate; k++) {
       const path = k % 2 ? "ws" : "api/hello";
@@ -28,7 +28,7 @@ function day(rate, web = 0) {
 }
 
 test("ziyaretçi ne kadar çok olursa olsun motorun günlük hakkı bitmez", () => {
-  const calm = day(0); assert.ok(calm.used < 11000);
+  const calm = day(0); assert.ok(calm.used < 7500);
   for (const [rate, web] of [[1, 0], [6, 0], [6, 15]]) { const { used, served } = day(rate, web); assert.ok(used < 1e5, `${rate}/s: ${used}`); assert.ok(served > (web ? 10000 : 60000), `${served}`); }
 });
 test("yedek kapı açıkken yeni bağlantılar ona yer bırakır; hak azalınca önce ziyaretçi, sonra yedek kapı durur", () => {
@@ -37,7 +37,7 @@ test("yedek kapı açıkken yeni bağlantılar ona yer bırakır; hak azalınca 
   q.spend(60000); assert.equal(q.refuse("ws", 5), 0);
   q.frame(); assert.ok(q.refuse("ws", 5) > 60); assert.equal(q.refuse("api/hello", 5), 0); assert.ok(q.spare());
   now += 700; assert.equal(q.refuse("ws", 5), 0);                              // yedek kapı kapanalı on dakikadan çok oldu
-  q.spend(29600); assert.ok(q.refuse("ws", 5) && q.refuse("api/hello", 5) && !q.spare());
+  q.spend(34600); assert.ok(q.refuse("ws", 5) && q.refuse("api/hello", 5) && !q.spare());
   now = START + DAY; assert.equal(q.refuse("ws", 5), 0);                       // 03.00'te sayaç sıfırlanır
 });
 test("bağlantılar birden gelirse saniyede elliden çoğu ve iki binden fazlası beklemeye alınır", () => {
@@ -95,13 +95,13 @@ test("günlük sınır dolduysa nesne hata verir: kapı bunu da hatırlar", asyn
 test("canlı bağlantı kurulamıyorsa liste motorun saklanan yanıtından, o da yoksa sitenin kendi kopyasından gelir", async () => {
   const start = 1798070400, quake = (id, ago) => ({ id, t0: start - ago, lat: 38.2, lon: 38.3, depth: 9, mag: 5.1, magtype: "ML", nsta: 25, place: "Pütürge (Malatya)", updated: start }), sockets = [], asked = [];
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: start * 1000 });
-  let up = false, files = { "https://b.dev/api/hello": { now: start - 20, tiles: "", total: 1, events: [quake("a", 900)] } };
+  let up = false, files = { "https://b.dev/api/hello?slim=1": { now: start - 20, tiles: "", total: 1, events: [quake("a", 900)] } };
   const { node, page, fire } = open({ depo: "x/y", motor: "https://a.dev/ https://b.dev/" }, { WebSocket: class { constructor(url) { this.url = url; sockets.push(this); setImmediate(() => up ? this.onopen() : this.onclose()); } close() {} }, fetch: async url => { asked.push(url = String(url)); return { ok: url in files, json: async () => files[url] }; } });
   const { S } = await import("../../deprem/web/app.js"), box = () => node(".top").next, pass = async s => { for (let k = 0; k < s; k += 5) { mock.timers.tick(5000); await settle(); } };
-  await settle(); assert.equal(sockets[0].url, "wss://a.dev/ws");
+  await settle(); assert.equal(sockets[0].url, "wss://a.dev/ws?t=0");
   assert.deepEqual([...S.events.keys()], ["a"]); assert.match(box().kids.join(""), /^Son güncelleme 02:59:40$/);                                    // Türkiye saati
-  files["https://b.dev/api/hello"] = { now: start + 50, tiles: "", total: 2, events: [quake("b", -30), quake("a", 900)] };
-  await pass(70); assert.deepEqual([...S.events.keys()], ["b", "a"]); assert.deepEqual(sockets.map(s => s.url), ["wss://a.dev/ws", "wss://b.dev/ws"], "kopya varken motor sık aranmamalı");
+  files["https://b.dev/api/hello?slim=1"] = { now: start + 50, tiles: "", total: 2, events: [quake("b", -30), quake("a", 900)] };
+  await pass(70); assert.deepEqual([...S.events.keys()], ["b", "a"]); assert.deepEqual(sockets.map(s => s.url.split("?")[0]), ["wss://a.dev/ws", "wss://b.dev/ws"], "kopya varken motor sık aranmamalı");
   page.hidden = true; await pass(1200); const n = asked.length; await pass(1200); assert.equal(asked.length, n, "arkadaki sekme istek harcamamalı");
   assert.ok(sockets.length > 5); page.hidden = false; fire("visibilitychange"); await settle(); assert.ok(asked.length > n);
 
@@ -120,7 +120,7 @@ test("ayrıntı, listedeki sürümün numarasıyla istenir: saklanan eski yanıt
 test("harici API kotası EarthScope yedeğini ve api/hello'yu tüketmez; saniyedeki önbellek dışı API sınırı çalışır", () => {
   let now = START + DAY / 2;
   const q = new Quota(table(), () => now);
-  q.spend(83750);                                                               // kalan ~1250: harici API durur, EarthScope yedeği (>1000) ve api/hello sürer
+  q.spend(88750);                                                               // kalan ~1250: harici API durur, EarthScope yedeği (>1000) ve api/hello sürer
   assert.ok(q.refuse("api/events", 0) > 60);
   assert.equal(q.refuse("api/hello", 0), 0); assert.equal(q.refuse("healthz", 0), 0); assert.ok(q.spare());
   now = START + DAY + 5;

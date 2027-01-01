@@ -64,13 +64,14 @@ export function canonical(rawUrl) {
   let u;
   try { u = new URL(rawUrl); } catch { return { error: fail(400, "Geçersiz adres") }; }
   const { origin, pathname, searchParams } = u;
-  if (pathname === "/ws") return { origin, url: `${origin}/ws`, ws: true, cacheable: false, stale: false };
+  const slim = searchParams.get("slim") === "1";
+  if (pathname === "/ws") { const t = num(searchParams, "t", null, 0, 1e11); return { origin, url: `${origin}/ws${t == null ? "" : `?t=${t}`}`, ws: true, cacheable: false, stale: false }; }
   if (pathname === "/healthz") return { origin, url: `${origin}/healthz`, ws: false, cacheable: true, stale: false };
-  if (pathname === "/api/hello") return { origin, url: `${origin}/api/hello`, ws: false, cacheable: true, stale: "transient" };
+  if (pathname === "/api/hello") return { origin, url: `${origin}/api/hello${slim ? "?slim=1" : ""}`, ws: false, cacheable: true, stale: "transient" };
   if (pathname === "/api/events") {
     const before = num(searchParams, "before", 0, 0, 1e11);
     if (before === null) return { error: fail(400, "before, hours ve minmag geçerli sayı olmalı") };
-    if (before > 0) return { origin, url: `${origin}/api/events?before=${Math.round(before * 100) / 100}`, ws: false, cacheable: true, stale: true };
+    if (before > 0) return { origin, url: `${origin}/api/events?before=${Math.round(before * 100) / 100}${slim ? "&slim=1" : ""}`, ws: false, cacheable: true, stale: true };
     const hours = num(searchParams, "hours", 168, 0, MAX_HOURS), minmag = num(searchParams, "minmag", -9, -9, 10);
     if (hours === null) {
       const raw = searchParams.get("hours")?.trim() ?? "";
@@ -94,7 +95,7 @@ export function canonical(rawUrl) {
       if (c !== "0" && c !== "1" && c !== "2") return { error: fail(400, "c 0, 1 veya 2 olmalı") };
       p.set("c", c);
     }
-    if (!part && searchParams.get("slim") === "1") p.set("slim", "1");
+    if (!part && slim) p.set("slim", "1");
     const v = searchParams.has("v") ? num(searchParams, "v", null, 0, 1e11) : null;
     if (v !== null) p.set("v", String(Math.round(v * 100) / 100));
     const qs = p.toString();
@@ -194,7 +195,7 @@ export async function gate(req, { cache: store, motor, later, limits = null }) {
     later(cache.put(mark, new Response("1", { headers: { "Cache-Control": "max-age=5" } })));
   }
   /* Motorun reddettiği istek de günlük haktan gider: dağıtık saldırı burada, veri merkezi başına ortak sınırda durur */
-  if (!/\/(api\/hello|healthz)$/.test(info.url) && !(await allow(limits?.colo, info.ws ? "ws" : "api"))) return old ? aside() : finish(req, limited(30, "Yoğunluk var. Lütfen biraz bekleyin."));
+  if (!/\/(api\/hello(\?slim=1)?|healthz)$/.test(info.url) && !(await allow(limits?.colo, info.ws ? "ws" : "api"))) return old ? aside() : finish(req, limited(30, "Yoğunluk var. Lütfen biraz bekleyin."));
 
   if (!info.ws && !(await allow(limits?.miss, ip))) return old ? aside() : finish(req, limited(60, "Çok fazla önbellek dışı istek. Lütfen biraz bekleyin."));
 
