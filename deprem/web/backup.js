@@ -18,7 +18,7 @@ export async function copy(hosts) {
   S.copy = !!m;
   if (!m) { timer = null; return; }
   if (m.now > seen) { seen = m.now; ON.hello({ ...m, now: Date.now() / 1000 }); }
-  box.replaceChildren(`Son güncelleme ${when(seen)[1]}`);
+  box.replaceChildren(`Son güncelleme ${when(seen).slice(Date.now() / 1000 - seen > 43200 ? 0 : 1).join(" ")}`);
   if (!box.isConnected) document.querySelector(".top").after(box);
   const again = () => { if (document.hidden) document.addEventListener("visibilitychange", again, { once: true }); else if (S.copy) { timer = null; copy(hosts); } };
   timer = setTimeout(again, gap); gap = Math.min(600000, 1.5 * gap);

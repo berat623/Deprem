@@ -16,9 +16,9 @@ import { Places } from "../../deprem/web/motor/places.js";
 import { socket } from "../../deprem/web/motor/seedlink.js";
 import { Service } from "../../deprem/web/motor/service.js";
 import { buildTable } from "../../deprem/web/motor/ttimes.js";
-import { MAX_HOURS, MAX_URL, SEC_HEADERS, busy, fail, gate, limited, preflight } from "./kapi.js";
+import { MAX_HOURS, MAX_URL, SEC_HEADERS, busy, fail, gate, ipKey, limited, preflight } from "./kapi.js";
 import { Store, inflate } from "./kayit.js";
-import { Quota } from "./kota.js";
+import { Quota, price, shelve } from "./kota.js";
 import { cleanDetail, gzipBytes, packDetail, packWaves } from "./paket.js";
 import { LATE, Share, buffer } from "./paylas.js";
 import { FORMAT, filename, report, unzip } from "./rapor.js";
@@ -27,7 +27,7 @@ const BREATH = 8000;                                                            
 const BEAT = 20000;                                                             // ms; nesne hiç boşta kalmasın diye uyanma aralığı (20 s: 30 s işlemci sınırının altında, günlük istek yarısı)
 const SITE = "https://berat623.github.io/Deprem/";
 const HEADERS = { ...SEC_HEADERS, "Cache-Control": "no-cache" };
-const MAX_WS_PER_IP = 25, SNAP_TTL = 30000, PACK_TTL = 120000, PACK_MAX = 24;   // tek IP'den en çok açık WebSocket; sıcak liste / ayrıntı-dalga önbellek süresi ve üst sınırı
+const MAX_WS_PER_IP = 25, SNAP_TTL = 30000, PACK_TTL = 120000;                  // tek IP'den en çok açık WebSocket; sıcak liste / ayrıntı-dalga önbellek süresi
 /* s; yanıtın veri merkezinde ve tarayıcıda saklanma süresi (kapi.js). v: sayfanın bildiği sürüm numarası, çözüm değişince o da değişir */
 function keep(path, q) {
   let maxAge = 30;
@@ -112,18 +112,12 @@ export class Motor extends DurableObject {
   snap(key, build, ttl = SNAP_TTL) {
     const now = Date.now(), cur = this.snaps?.get(key);
     if (cur && now - cur.at < ttl) return cur;
-    const made = { at: now, ...build() };
-    (this.snaps ??= new Map()).set(key, made);
-    if (this.snaps.size > PACK_MAX) this.snaps.delete(this.snaps.keys().next().value);
-    return made;
+    return shelve(this.snaps ??= new Map(), key, { at: now, ...build() });
   }
   async snapAsync(key, build, ttl = PACK_TTL) {
     const now = Date.now(), cur = this.snaps?.get(key);
     if (cur && now - cur.at < ttl) return cur;
-    const made = { at: now, ...(await build()) };
-    (this.snaps ??= new Map()).set(key, made);
-    if (this.snaps.size > PACK_MAX) this.snaps.delete(this.snaps.keys().next().value);
-    return made;
+    return shelve(this.snaps ??= new Map(), key, { at: now, ...(await build()) });
   }
   /* Eskiden kaydedilmiş depremlerde `dur` yoksa ya da eski yöntemle ölçülmüşse saklı 20 Hz dalgalardan bir kez gerçek sarsıntı süresini ölçer */
   async withDur(ev) {
@@ -161,11 +155,11 @@ export class Motor extends DurableObject {
     this.quota.spend(); this.fed = Date.now();
     if (Date.now() - this.awake > 50000) { await this.wake(); this.store.flush(); }
     if (hostname === OWN && path === "nabiz") return new Response(null, { status: 204 });
-    const wait = hostname === OWN ? 0 : this.quota.refuse(path, this.ctx.getWebSockets().length);
+    const wait = hostname === OWN ? 0 : this.quota.refuse(path, this.ctx.getWebSockets().length, price(path, searchParams));
     if (wait) { console.warn(`kota reddi (${path}): wait=${wait} used=${Math.round(this.quota.used)} left=${Math.round(this.quota.left())} open=${this.ctx.getWebSockets().length}`); return busy(wait); }
     if (path === "ws") {
       if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return fail(426, "WebSocket bekleniyor");
-      const ip = req.headers.get("CF-Connecting-IP")?.trim(), tag = ip ? `ip:${ip.slice(0, 64)}` : null;
+      const ip = req.headers.get("CF-Connecting-IP"), tag = ip ? `ip:${ipKey(ip)}` : null;
       if (tag && this.ctx.getWebSockets(tag).length >= MAX_WS_PER_IP) return limited(60, "Bu IP adresinden çok fazla açık bağlantı var.");
       const { 0: client, 1: server } = new WebSocketPair();
       this.ctx.acceptWebSocket(server, tag ? [tag] : []);
@@ -198,7 +192,7 @@ export class Motor extends DurableObject {
         r.body.share = this.share?.state ?? null;
         r.body.quota = { used: Math.round(this.quota.used), left: Math.round(this.quota.left()), web: Date.now() / 1000 - this.quota.web < 600 };
       }
-      const headers = r.status === 200 && path !== "healthz" ? keep(path, searchParams) : HEADERS;
+      const headers = r.status === 200 && path !== "healthz" ? keep(path, searchParams) : r.status === 200 ? { ...HEADERS, "Cache-Control": "public, max-age=10" } : HEADERS;
       if (r.type) return new Response(r.body, { headers: { ...headers, "Content-Type": r.type, "Content-Disposition": `inline; filename="${String(r.name).replace(/["\\\r\n]/g, "")}"` } });
       if (r.body instanceof Uint8Array) {
         if (searchParams.has("c") && path.endsWith("/waves")) {
@@ -255,8 +249,8 @@ export default {
       cache: caches.default,
       motor: motor(env),
       later: p => ctx.waitUntil(p),
-      limits: { api: env.RL_API, miss: env.RL_MISS, ws: env.RL_WS },
-    });
+      limits: { api: env.RL_API, miss: env.RL_MISS, ws: env.RL_WS, colo: env.RL_COLO },
+    }).catch(e => { console.warn(`kapı hatası: ${e?.stack ?? e}`); return busy(10); });
   },
   scheduled: (_, env) => pulse(env),                                            // dakikada bir: nesne bir nedenle durduysa yeniden açılsın
 };

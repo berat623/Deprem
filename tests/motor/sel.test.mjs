@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { mock, test } from "node:test";
-import { ALLOWED_ORIGIN, canonical, gate, preflight } from "../../bulut/src/kapi.js";
-import { Quota } from "../../bulut/src/kota.js";
+import { ALLOWED_ORIGIN, canonical, gate, ipKey, preflight } from "../../bulut/src/kapi.js";
+import { Quota, price, shelve } from "../../bulut/src/kota.js";
 import { open, settle } from "./sayfa.mjs";
 
 const DAY = 86400, START = 20000 * DAY;                                         // UTC gece yarısı
@@ -125,7 +125,7 @@ test("harici API kotası EarthScope yedeğini ve api/hello'yu tüketmez; saniyed
   assert.equal(q.refuse("api/hello", 0), 0); assert.equal(q.refuse("healthz", 0), 0); assert.ok(q.spare());
   now = START + DAY + 5;
   const burst = Array.from({ length: 65 }, () => q.refuse("api/events", 0));
-  assert.equal(burst.filter(w => !w).length, 60); assert.equal(burst.at(-1), 2);
+  assert.equal(burst.filter(w => !w).length, 30); assert.equal(burst.at(-1), 2);
   now++; assert.equal(q.refuse("api/events", 0), 0);
 });
 
@@ -165,10 +165,12 @@ test("IP hız sınırı: önbellek isabetleri miss sınırını harcamaz, sını
   const send = (path, ip = "1.2.3.4") => gate(new Request(`https://m.dev/${path}`, { headers: { "CF-Connecting-IP": ip } }), opts);
   for (let k = 0; k < 4; k++) { const r = await send("api/events"); await Promise.all(jobs); assert.equal(r.status, 200); }
   assert.deepEqual([calls.length, counts.miss], [1, 1]);                        // 3 önbellek isabeti miss kotasından düşmedi
-  assert.equal((await send("healthz")).status, 200);                            // miss=2
-  const blocked = await send("healthz");                                        // miss=3 > 2 -> 429
+  assert.equal((await send("api/events?hours=4")).status, 200);                 // miss=2
+  const blocked = await send("api/events?hours=5");                             // miss=3 > 2 -> 429
   assert.equal(blocked.status, 429); assert.equal(blocked.headers.get("Retry-After"), "60"); assert.equal(blocked.headers.get("Access-Control-Allow-Origin"), ALLOWED_ORIGIN);
-  assert.equal((await send("api/events")).status, 429);                         // api=7 > 6 -> 429
+  const shared = await send("api/events");                                      // api=7 > 6: hazır yanıt motoru yormaz, aynı operatör adresini paylaşan gerçek ziyaretçi onu yine alır
+  assert.deepEqual([shared.status, shared.headers.get("X-Cache")], [200, "HIT"]);
+  assert.equal((await send("api/events?hours=6")).status, 429);
   assert.equal(calls.length, 2);
   assert.equal((await send("ws")).status, 200);
   assert.equal((await send("ws")).status, 429);                                 // ws=2 > 1 -> 429
@@ -240,7 +242,71 @@ test("geçici Durable Object sıfırlaması 5 dakika yerine 10 sn bekler; bu sı
   assert.equal((await ask("api/hello")).status, 200);
   assert.equal(calls.length, 5);
 });
-test("motor düşünce neden düştüğü yanıtta görünür", async () => {
+test("motor düşünce iç nedeni ziyaretçiye gösterilmez, günlüğe yazılır", async () => {
   const cache = { match: async () => undefined, put: async () => {} }, r = await gate(new Request("https://m/healthz"), { cache, motor: { fetch: async () => { throw new Error("Durable Object exceeded its memory limit\nand was reset."); } }, later: () => {} });
-  assert.equal(r.status, 503); assert.equal(r.headers.get("X-Why"), "Durable Object exceeded its memory limit?and was reset.");
+  assert.equal(r.status, 503); assert.equal(r.headers.get("X-Why"), null); assert.doesNotMatch(await r.text(), /memory/);
+});
+
+test("tek kişi sahte sürüm numaralarıyla önbelleği delse de günün hakkını bitiremez: hak saate yayılır, liste ve canlı bağlantı sürer", () => {
+  let now = START; const q = new Quota(table(), () => now), full = q.left();
+  for (let s = 0; s < DAY - 60; s++, now++) {
+    for (let k = 0; k < 5; k++) if (!q.refuse("api/events/x", 0)) q.spend();
+    if (s === DAY / 2) assert.ok(q.left() > 0.6 * full, `öğlen ${q.left()}`);
+  }
+  assert.equal(q.refuse("api/hello", 5), 0);
+  now = START + DAY / 2; const p = new Quota(table(), () => now); let first = 0;
+  for (let s = 0; s < 3600; s++, now++) for (let k = 0; k < 20; k++) if (!p.refuse("api/events/x", 0)) { p.spend(); first++; }
+  assert.ok(first < 7000, `bir saatte ${first}`); assert.equal(p.refuse("ws", 5), 0); assert.equal(p.refuse("api/hello", 5), 0);
+});
+test("canlı bağlantı seli de saate yayılır", () => {
+  let now = START, n = 0; const q = new Quota(table(), () => now);
+  for (let s = 0; s < 3600; s++, now++) for (let k = 0; k < 50; k++) if (!q.refuse("ws", 5)) { q.spend(); n++; }
+  assert.ok(n >= 4000 && n < 7000, `${n}`);
+});
+test("ağır sorgu hakkı çok harcar", () => {
+  const cost = (path, q = "") => price(path, new URLSearchParams(q));
+  assert.equal(cost("api/events/a"), 1); assert.equal(cost("api/events", "hours=24"), 1); assert.ok(cost("api/events", "hours=720") >= 5); assert.ok(cost("api/events") >= 2); assert.ok(cost("api/events/a/waves", "c=0") >= 3);
+  const q = new Quota(table(), () => START + 5); let n = 0; while (!q.refuse("api/events", 0, 5)) n++;
+  assert.equal(n, 6);
+});
+test("nesnenin belleğindeki hazır yanıtlar sayıyla ve boyutla sınırlı: 30 günlük listeler belleği dolduramaz", () => {
+  const m = new Map(); for (let k = 0; k < 50; k++) shelve(m, `ev${k}`, { text: "ç".repeat(1e6) });
+  assert.ok(m.size <= 4 && m.has("ev49"));
+  const n = new Map(); for (let k = 0; k < 50; k++) shelve(n, `d${k}`, { packed: new Uint8Array(1000) }); assert.equal(n.size, 24);
+  shelve(n, "dev", { text: "ç".repeat(9e6) }); assert.ok(!n.has("dev"));           // tek başına sığmayan hiç saklanmaz
+});
+test("IPv6 ziyaretçisi adresini değiştirerek sınırı aşamaz: /64 öbeği tek kişidir", async () => {
+  assert.equal(ipKey("85.1.2.3"), "85.1.2.3"); assert.equal(ipKey("2a00:1:2:3:aaaa::1"), ipKey("2A00:0001:2:3:bbbb:cccc:dddd:2")); assert.notEqual(ipKey("2a00:1:2:3::1"), ipKey("2a00:1:2:4::1"));
+  assert.equal(ipKey("2a00::5"), ipKey("2a00:0:0:0:9::")); assert.equal(ipKey("::ffff:85.1.2.3"), "85.1.2.3"); assert.equal(ipKey(""), "anon");
+  const keys = [], limit = { limit: async ({ key }) => (keys.push(key), { success: true }) };
+  for (const ip of ["2a00:1:2:3::1", "2a00:1:2:3::2"]) await gate(new Request("https://m.dev/healthz", { headers: { "CF-Connecting-IP": ip } }), { cache: { match: async () => {}, put: async () => {} }, motor: { fetch: async () => new Response("x") }, later: () => {}, limits: { api: limit } });
+  assert.equal(new Set(keys).size, 1);
+});
+test("önbelleğin süresi dolunca aynı anda gelenlerden yalnız biri motora gider, ötekiler eldeki kopyayı alır", async () => {
+  let hold = null; const { ask, calls, wait } = stage(async () => { await hold; return list(); });
+  await ask("api/hello"); wait(31);
+  let open; hold = new Promise(y => { open = y; });
+  const first = ask("api/hello"); await settle();
+  for (const r of await Promise.all(Array.from({ length: 50 }, () => Promise.race([ask("api/hello"), new Promise(y => setTimeout(y, 500))])))) assert.deepEqual([r?.status, r?.headers.get("X-Cache")], [200, "STALE"]);
+  open(); assert.equal((await first).status, 200); assert.equal(calls.length, 2);
+});
+test("binlerce ayrı adresten gelen saldırı kenarda durur; listenin ilk açılışı bu sınıra takılmaz", async () => {
+  const calls = [], count = {}, limits = { colo: { limit: async ({ key }) => ({ success: (count[key] = (count[key] ?? 0) + 1) <= 10 }) } }, send = (path, k) => gate(new Request(`https://m.dev/${path}`, { headers: { "CF-Connecting-IP": `9.9.${k}.1` } }), { cache: { match: async () => {}, put: async () => {} }, motor: { fetch: async r => { calls.push(r.url); return list(); } }, later: () => {}, limits });
+  for (let k = 0; k < 100; k++) { await send(`api/events/r${k}`, k); await send("ws", k); }
+  assert.equal(calls.length, 20); assert.equal((await send("api/events/z", 5)).status, 429); assert.equal((await send("api/hello", 5)).status, 200);
+});
+test("önbellek arızası siteyi düşürmez; sınırlayıcı arızası da", async () => {
+  const bad = async () => { throw new Error("cache"); }, jobs = [], r = await gate(new Request("https://m.dev/api/events"), { cache: { match: bad, put: bad }, motor: { fetch: async () => list() }, later: p => jobs.push(p), limits: { api: { limit: bad }, miss: { limit: bad } } });
+  assert.equal(r.status, 200); await Promise.all(jobs);
+});
+test("yanıtlar tarayıcı korumalarını taşır", async () => {
+  const r = await gate(new Request("https://m.dev/api/hello"), { cache: { match: async () => {}, put: async () => {} }, motor: { fetch: async () => list() }, later: () => {} });
+  for (const [k, v] of [["Strict-Transport-Security", /max-age=\d{8}/], ["Cross-Origin-Resource-Policy", /same-origin/], ["Permissions-Policy", /geolocation=\(\)/], ["X-Content-Type-Options", /nosniff/], ["X-Frame-Options", /DENY/]]) assert.match(r.headers.get(k) ?? "", v, k);
+});
+test("sayfanın güvenlik ilkesi yalnız gereken kaynaklara izin verir, yayın adımları sabit sürümlüdür", async () => {
+  const fs = await import("node:fs"), at = f => fs.readFileSync(new URL(`../../${f}`, import.meta.url), "utf8"), csp = /Content-Security-Policy" content="([^"]+)"/.exec(at("deprem/web/index.html"))[1];
+  for (const rule of ["default-src 'none'", "script-src 'self'", "require-trusted-types-for 'script'", "trusted-types 'none'", "base-uri 'none'", "form-action 'none'", "img-src 'self' data: https://tile.openstreetmap.org"]) assert.ok(csp.split("; ").includes(rule), rule);
+  assert.doesNotMatch(at("deprem/web/motor/service.js").match(/TILES = "([^"]+)"/)[1].replace("https://tile.openstreetmap.org/", ""), /:/);
+  for (const [, ref] of at(".github/workflows/site.yml").matchAll(/uses: \S+@(\S+)/g)) assert.match(ref, /^[0-9a-f]{40}$/);
+  assert.doesNotMatch(at(".github/site.sh"), /esbuild(?!@\d+\.\d+\.\d+)[" ]/);
 });

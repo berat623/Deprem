@@ -1,22 +1,27 @@
 /* Ziyaretçiyle motor arasındaki kapı. Motorun günlük istek hakkı sınırlıdır (kota.js):
    - Geçersiz yollar, kötü parametreler ve desteklenmeyen yöntemler motora hiç değmeden kenarda reddedilir.
    - Sorgu parametreleri kurallı biçime indirgenir: bilinmeyen ya da ufak farklarla önbellek delme engellenir.
-   - IP başına iki katmanlı hız sınırı (RL_API / RL_MISS / RL_WS) ve motor meşgulken /api/events için bayat yedek. */
+   - IP başına iki katmanlı hız sınırı (RL_API / RL_MISS / RL_WS) ve motor meşgulken /api/events için bayat yedek.
+   - Sınırı aşana da hazır yanıt verilir (motoru yormaz; mobil operatörde binlerce kişi tek IP'dir), motora ise geçirilmez.
+   - Süresi dolan yanıtı tek istek yeniler, o sırada gelenler eldekini alır. */
 export const MAX_URL = 512, MAX_HOURS = 720, STALE_TTL = 1800, ALLOWED_ORIGIN = "https://berat623.github.io";
 export const SEC_HEADERS = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "DENY",
+  "Strict-Transport-Security": "max-age=31536000",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Permissions-Policy": "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
 };
 const JSON_CSP = "default-src 'none'; frame-ancestors 'none'";
 const NUM = /^[+-]?\d+(?:\.\d+)?$/, EVENT_PATH = /^\/api\/events\/([\w.-]{1,64})(\/waves|\/rapor\.pdf)?$/;
 const isQuotaError = e => /allowed volume|free tier|daily.*limit|quota/i.test(String(e?.message ?? e ?? ""));
 
-/* why: Cloudflare'in nesne düşerken verdiği neden (bellek, işlemci, istek hakkı); X-Why başlığında */
-export const busy = (wait, why = "") => new Response("Motor şu an dolu", {
+export const busy = wait => new Response("Motor şu an dolu", {
   status: 503,
-  headers: { ...SEC_HEADERS, "Content-Security-Policy": JSON_CSP, "Cache-Control": "no-store", "Retry-After": String(wait), ...why && { "X-Why": why.replace(/[^\x20-\x7e]/g, "?").slice(0, 200) } },
+  headers: { ...SEC_HEADERS, "Content-Security-Policy": JSON_CSP, "Cache-Control": "no-store", "Retry-After": String(wait) },
 });
 export const limited = (wait = 60, msg = "Çok fazla istek. Lütfen biraz bekleyin.") => Response.json(
   { error: msg },
@@ -60,7 +65,7 @@ export function canonical(rawUrl) {
   try { u = new URL(rawUrl); } catch { return { error: fail(400, "Geçersiz adres") }; }
   const { origin, pathname, searchParams } = u;
   if (pathname === "/ws") return { origin, url: `${origin}/ws`, ws: true, cacheable: false, stale: false };
-  if (pathname === "/healthz") return { origin, url: `${origin}/healthz`, ws: false, cacheable: false, stale: false };
+  if (pathname === "/healthz") return { origin, url: `${origin}/healthz`, ws: false, cacheable: true, stale: false };
   if (pathname === "/api/hello") return { origin, url: `${origin}/api/hello`, ws: false, cacheable: true, stale: "transient" };
   if (pathname === "/api/events") {
     const before = num(searchParams, "before", 0, 0, 1e11);
@@ -135,8 +140,15 @@ async function allow(limiter, key) {
   catch { return true; }
 }
 
-function clientIp(req) {
-  return req.headers.get("CF-Connecting-IP")?.trim() || req.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || "anon";
+/* Sınırların anahtarı. Her IPv6 abonesinin 2^64 adresi vardır: ilk dört öbeği (/64) tek kişi sayılır */
+export function ipKey(ip) {
+  ip = ip?.trim().toLowerCase().slice(0, 64);
+  if (!ip) return "anon";
+  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+  if (v4 || !ip.includes(":")) return v4?.[1] ?? ip;
+  const [head, tail] = ip.split("::"), a = head ? head.split(":") : [], b = tail ? tail.split(":") : [];
+  if (tail !== undefined) while (a.length + b.length < 8) a.push("0");
+  return [...a, ...b].slice(0, 4).map(g => g.replace(/^0+(?=.)/, "")).join(":");
 }
 
 function forward(req, url, ws) {
@@ -147,50 +159,55 @@ function forward(req, url, ws) {
   return new Request(url, { method: "GET", headers });
 }
 
-/* cache: Cloudflare önbelleği, motor: { fetch }, later(iş): yanıt beklemeden sürecek iş, limits: { api, miss, ws } */
-export async function gate(req, { cache, motor, later, limits = null }) {
+/* cache: Cloudflare önbelleği, motor: { fetch }, later(iş): yanıt beklemeden sürecek iş, limits: { api, miss, ws: kişi başına, colo: veri merkezindeki herkese } */
+export async function gate(req, { cache: store, motor, later, limits = null }) {
+  const cache = { match: async k => { try { return await store.match(k); } catch { return undefined; } }, put: async (k, r) => { try { await store.put(k, r); } catch { /* önbelleksiz de sürer */ } } };
   if (req.url.length > MAX_URL) return finish(req, fail(414, "İstek adresi çok uzun"));
   const blocked = badOrigin(req);
   if (blocked) return finish(req, blocked);
   const info = canonical(req.url);
   if (info.error) return finish(req, info.error);
-  const ip = clientIp(req);
+  const ip = ipKey(req.headers.get("CF-Connecting-IP"));
+  let over = null;
   if (info.ws) {
     if (!(await allow(limits?.ws, ip))) return finish(req, limited(60, "Çok fazla canlı bağlantı denemesi. Lütfen biraz bekleyin."));
   } else if (!(await allow(limits?.api, ip))) {
-    return finish(req, limited(60));
+    over = limited(60);
   }
 
   const shut = `${info.origin}/kilit/${info.ws ? "ws" : "api"}`;
   const staleKey = info.stale ? `${info.origin}/yedek${info.url.slice(info.origin.length)}` : null;
   const kept = info.cacheable ? await cache.match(info.url) : null;
   if (kept) return finish(req, kept, "HIT");
+  const old = staleKey ? await cache.match(staleKey) : null, aside = () => finish(req, old, "STALE", { stale: true });
+  if (over) return old ? aside() : finish(req, over);
 
   const no = await cache.match(shut);
   if (no) {
     const wait = await no.text();
-    if (staleKey && (info.stale === true || Number(wait) < 60)) {
-      const stale = await cache.match(staleKey);
-      if (stale) return finish(req, stale, "STALE", { stale: true });
-    }
-    return finish(req, busy(wait));
+    return old && (info.stale === true || Number(wait) < 60) ? aside() : finish(req, busy(wait));
   }
 
-  if (!info.ws && !(await allow(limits?.miss, ip))) return finish(req, limited(60, "Çok fazla önbellek dışı istek. Lütfen biraz bekleyin."));
+  if (old) {
+    const mark = `${info.origin}/yenileniyor${info.url.slice(info.origin.length)}`;
+    if (await cache.match(mark)) return aside();
+    later(cache.put(mark, new Response("1", { headers: { "Cache-Control": "max-age=5" } })));
+  }
+  /* Motorun reddettiği istek de günlük haktan gider: dağıtık saldırı burada, veri merkezi başına ortak sınırda durur */
+  if (!/\/(api\/hello|healthz)$/.test(info.url) && !(await allow(limits?.colo, info.ws ? "ws" : "api"))) return old ? aside() : finish(req, limited(30, "Yoğunluk var. Lütfen biraz bekleyin."));
+
+  if (!info.ws && !(await allow(limits?.miss, ip))) return old ? aside() : finish(req, limited(60, "Çok fazla önbellek dışı istek. Lütfen biraz bekleyin."));
 
   const r = await motor.fetch(forward(req, info.url, info.ws)).catch(e => {
     const w = isQuotaError(e) ? 300 : 10;
     console.warn(`motor erişim hatası (${info.url}, wait=${w}): ${e?.message ?? e}`);
-    return busy(w, String(e?.message ?? e));
+    return busy(w);
   });
   const wait = r.status === 503 && r.headers.get("Retry-After");
   if (wait) later(cache.put(shut, new Response(wait, { headers: { "Cache-Control": `max-age=${wait}` } })));
   if (info.ws) return r;
 
-  if (r.status >= 500 && staleKey && (info.stale === true || !wait || Number(wait) < 60)) {
-    const stale = await cache.match(staleKey);
-    if (stale) return finish(req, stale, "STALE", { stale: true });
-  }
+  if (r.status >= 500 && old && (info.stale === true || !wait || Number(wait) < 60)) return aside();
 
   const cacheable = info.cacheable && r.status === 200 && /max-age/.test(r.headers.get("Cache-Control") ?? "");
   if (cacheable) {

@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
     paths: ["deprem/web/**", ".github/site.sh", ".github/workflows/site.yml"]
+  schedule: [{ cron: "7,37 * * * *" }]                     # motora hiç ulaşılamazsa sayfanın gösterdiği kopyayı (son.json) yeniler
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +19,8 @@ jobs:
       name: github-pages
       url: ${{ steps.yayin.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
       - run: bash .github/site.sh _site ${GITHUB_SHA::8} $GITHUB_REPOSITORY "$MOTOR_URL"
         env: { MOTOR_URL: "${{ vars.MOTOR_URL }}" }
       - run: |
@@ -26,11 +28,11 @@ jobs:
             if curl -fsSL -m 20 -o _site/son.json "$from" && jq -e '.events and .now' _site/son.json; then echo "$from"; break; else rm -f _site/son.json; fi
           done
         env: { MOTOR_URL: "${{ vars.MOTOR_URL }}" }
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
       - id: yayin
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
         continue-on-error: true
       - if: steps.yayin.outcome == 'failure'
         run: sleep 20
       - if: steps.yayin.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

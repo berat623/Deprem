@@ -160,6 +160,7 @@ async function route() {
   }
 }
 if (PAGE) {
+  if (globalThis.top && top !== self) PAGE.documentElement.hidden = true;       // başka bir sitenin çerçevesinde görünmez (GitHub Pages X-Frame-Options gönderemiyor)
   history.scrollRestoration = "manual";
   body.addEventListener("click", e => { const id = e.target.closest("tr")?.dataset.id; if (id && !e.target.closest("a") && !String(getSelection())) location.hash = id; });
   body.addEventListener("pointerover", preload, { once: true });
