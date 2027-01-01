@@ -13,7 +13,7 @@ const rest = s => new Promise(r => setTimeout(r, 1000 * s)), number = (q, name, 
 
 export class Service {
   /* open, web: SeedLink taşıyıcısı ve yedeği (seedlink.js), get: arşiv isteği (archive.js; yoksa arşiv taranmaz), send(ileti): açık sayfalara duyuru, clients(): açık sayfa sayısı,
-     breath(): motorun her adımından ve her rapordan önce beklenir (Cloudflare'de işlemci hakkını yeniler),
+     breath(sakin): motorun her adımından ve her rapordan önce beklenir (Cloudflare'de işlemci hakkını yeniler); sakin: son adımda yapılacak iş yoktu,
      print(deprem, { near, since, now, waves }): analiz raporunu hazırlar, → { name, data } (yoksa rapor yapılmaz); format: raporun biçimi son değiştiği an */
   constructor({ store, send = () => {}, clients = () => 0, open, web = null, get = null, print = null, breath = null, format = 0, servers = SERVERS, clock = () => Date.now() / 1000, warn = console.warn, info = () => {}, ...parts }) {
     Object.assign(this, { store, send, clients, open, web, print, breath, servers, clock, warn, status: {}, stop: { on: false }, saving: null, born: clock(), past: clock() - 365 * 86400, moved: new Set(), stepGap: 0.015 });
@@ -191,9 +191,10 @@ export class Service {
     for (const server of this.servers) stream({ open, web, server, stations: selection(this.engine.inv, server.name), onData: b => this.engine.add(b), clock, warn, stop });
     for (const a of this.archives) a.run(stop);
     (async () => {
+      let calm = false;
       while (!stop.on) {
         let busy = false;
-        try { await this.breath?.(); busy = this.engine.step(); if (!busy) this.recall(); } catch (e) { warn(`motor adımı: ${e.stack}`); await rest(1); }        // tek bozuk veri bütün hizmeti durdurmasın; yoğunlukta HTTP isteklerine nefes bırakılır
+        try { await this.breath?.(calm); calm = false; busy = this.engine.step(); calm = !busy && !this.recall(); } catch (e) { warn(`motor adımı: ${e.stack}`); await rest(1); }        // tek bozuk veri bütün hizmeti durdurmasın; yoğunlukta HTTP isteklerine nefes bırakılır
         await rest(busy ? (this.engine.events.length ? Math.min(this.stepGap, 0.025) : this.stepGap) : 0.2);
       }
     })();

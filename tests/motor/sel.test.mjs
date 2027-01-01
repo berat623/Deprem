@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { mock, test } from "node:test";
 import { ALLOWED_ORIGIN, canonical, gate, ipKey, preflight } from "../../bulut/src/kapi.js";
-import { Quota, price, shelve } from "../../bulut/src/kota.js";
+import { Quota, breathless, price, shelve } from "../../bulut/src/kota.js";
 import { open, settle } from "./sayfa.mjs";
 
 const DAY = 86400, START = 20000 * DAY;                                         // UTC gece yarısı
@@ -309,4 +309,8 @@ test("sayfanın güvenlik ilkesi yalnız gereken kaynaklara izin verir, yayın a
   assert.doesNotMatch(at("deprem/web/motor/service.js").match(/TILES = "([^"]+)"/)[1].replace("https://tile.openstreetmap.org/", ""), /:/);
   for (const [, ref] of at(".github/workflows/site.yml").matchAll(/uses: \S+@(\S+)/g)) assert.match(ref, /^[0-9a-f]{40}$/);
   assert.doesNotMatch(at(".github/site.sh"), /esbuild(?!@\d+\.\d+\.\d+)[" ]/);
+});
+test("nefes: aralıksız çalışan motor 8 s'de, sakin motor 20 s'de bir işlemci hakkını yeniler", () => {
+  assert.ok(breathless(5)=== false && breathless(99000)); assert.ok(!breathless(107000, 100000, 0)); assert.ok(breathless(108001, 100000, 0));
+  assert.ok(!breathless(119000, 100000, 118900)); assert.ok(breathless(120001, 100000, 120001)); assert.ok(breathless(113001, 100000, 105000));
 });

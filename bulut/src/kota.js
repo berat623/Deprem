@@ -22,6 +22,9 @@ export function shelve(map, key, made) {
   return made;
 }
 
+/* Motor kendine istek göndermeli mi? (ms) fed: son gelen istek, rested: motorun son boş kaldığı an. Aralıksız işte 8 s, sakinken 20 s: gelen her istek 30 s'lik işlemci hakkını yeniler */
+export const breathless = (now, fed = 0, rested = 0) => now - fed > 20000 || now - Math.max(fed, rested) > 8000;
+
 export class Quota {
   constructor(sql, clock = () => Date.now() / 1000) {
     sql.exec("CREATE TABLE IF NOT EXISTS quota(id INTEGER PRIMARY KEY, day INT, used REAL)");

@@ -437,3 +437,10 @@ test("motor hiçbir adımı işlemci hakkı yenilenmeden atmaz: nefes sürerken 
   s.start(); await until(() => go); await new Promise(r => setTimeout(r, 40)); assert.equal(steps, 2);
   go(); await until(() => steps > 4); s.stop.on = true;
 });
+test("nefese motorun sakin olup olmadığı bildirilir: iş varken ve eski depremler yeniden okunurken sakin sayılmaz", async () => {
+  const told = [], s = new Service({ inv: {}, places: PLACES, picker: PICKER, table: TABLE, store: new Memory(), servers: [], clock: () => NOW, breath: calm => { told.push(calm); return Promise.resolve(); } });
+  const work = [true, true, false, false, false], past = [true, false, false]; s.stepGap = 0.001;
+  s.engine.step = () => { if (!work.length) s.stop.on = true; return work.shift() ?? false; }; s.recall = () => past.shift() ?? false;
+  s.start(); await new Promise(r => setTimeout(r, 1000)); s.stop.on = true;
+  assert.deepEqual(told.slice(0, 5), [false, false, false, false, true]);
+});

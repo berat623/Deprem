@@ -19,12 +19,12 @@ import { Service } from "../../deprem/web/motor/service.js";
 import { buildTable } from "../../deprem/web/motor/ttimes.js";
 import { MAX_HOURS, MAX_URL, SEC_HEADERS, busy, fail, gate, ipKey, limited, preflight } from "./kapi.js";
 import { Store, inflate } from "./kayit.js";
-import { Quota, price, shelve } from "./kota.js";
+import { Quota, breathless, price, shelve } from "./kota.js";
 import { cleanDetail, greeting, gzipBytes, packDetail, packHello, packList, packWaves } from "./paket.js";
 import { LATE, Share, buffer } from "./paylas.js";
 import { FORMAT, filename, report, unzip } from "./rapor.js";
 
-const BREATH = 20000;                                                           // ms; motor, nesneye istek gelmeden en çok bu kadar çalışır: açılışta birikmiş veri işlenirken nabız kuyrukta kalıp 30 s'lik işlemci hakkı bitiyor, nesne iki dakikada bir düşüyordu (31.12.2026)
+/* Motor, nesneye istek gelmeden en çok 8-20 s çalışır (kota.js, breathless): açılışta birikmiş veri işlenirken nabız kuyrukta kalıp 30 s'lik işlemci hakkı bitiyor, nesne iki dakikada bir düşüyordu (31.12.2026) */
 const BEAT = 60000;                                                             // ms; kayıtların diske yazıldığı uyanma aralığı. İşlemci hakkını nefes yeniler
 const SITE = "https://berat623.github.io/Deprem/";
 const HEADERS = { ...SEC_HEADERS, "Cache-Control": "no-cache" };
@@ -104,8 +104,8 @@ export class Motor extends DurableObject {
       for (const e of this.store.recent(Date.now() / 1000 - LATE, 4)) this.share?.see({ type: "event", event: e }).catch(e => console.warn(`paylaşım: ${e.stack}`));         // motor kapalıyken ya da takılmışken kaçan büyük deprem
     });
   }
-  /* Son istekten beri BREATH geçtiyse nesne kendine istek gönderir ve işlenmesini bekler; bu sırada biriken paketler ve ziyaretçiler de sıraya girer */
-  async breath() { if (Date.now() - (this.fed ?? 0) > BREATH) await (this.feeding ??= pulse(this.env).catch(async e => { console.warn(`nefes: ${e.message}`); await new Promise(r => setTimeout(r, 1000)); }).finally(() => { this.feeding = null; })); }
+  /* Süre dolduysa nesne kendine istek gönderir ve işlenmesini bekler; bu sırada biriken paketler ve ziyaretçiler de sıraya girer */
+  async breath(calm = false) { const now = Date.now(); if (calm) this.rested = now; if (breathless(now, this.fed, this.rested)) await (this.feeding ??= pulse(this.env).catch(async e => { console.warn(`nefes: ${e.message}`); await new Promise(r => setTimeout(r, 1000)); }).finally(() => { this.feeding = null; })); }
   /* Günlük yazma sınırı dolduysa uyanma kurulamaz: motor durmasın, dakikada bir gelen nabızda (scheduled) yeniden denensin */
   async wake() { this.awake = Date.now(); try { await this.ctx.storage.setAlarm(this.awake + BEAT); } catch (e) { console.warn(`uyanma kurulamadı: ${e.message}`); } }
   /* Açılış listesi; HTTP yanıtıyla canlı bağlantının ilk iletisi aynı hazır metni paylaşır, yeni bir çözüm gelince eskir */
