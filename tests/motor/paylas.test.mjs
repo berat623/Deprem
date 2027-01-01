@@ -4,7 +4,7 @@ import test from "node:test";
 import { Share, buffer } from "../../bulut/src/paylas.js";
 import { text } from "../../bulut/src/metin.js";
 
-const VAN = { id: "20261224093221", t0: 1798104741, lat: 38.97, lon: 43.7, depth: 8.7, dur: 4.2, mag: 3.1, magtype: "ML", nsta: 26, place: "Muradiye (Van)", near: "Açıkyol" };
+const VAN = { id: "20261224093221", t0: 1798104741, lat: 38.97, lon: 43.7, depth: 8.7, dur: 4.2, mag: 4.1, magtype: "ML", nsta: 26, place: "Muradiye (Van)", near: "Açıkyol" };
 /* Kayıt gerçek depo gibi kopya tutar; saat ve Buffer elde */
 function kur(saved = new Map()) {
   if (!saved.has("acilis")) saved.set("acilis", true);
@@ -19,7 +19,7 @@ function kur(saved = new Map()) {
 
 test("gönderi: X algoritmasına uygun biçim, süre (sn) içerir, ilk çözüm uyarısı yok, 280 harfe sığar", () => {
   const msg = text(VAN);
-  assert.match(msg, /^🟡 #DEPREM \| 3\.1 ML\n📍 Açıkyol–Muradiye \(Van\)/);
+  assert.match(msg, /^🟠 #DEPREM \| 4\.1 ML\n📍 Açıkyol–Muradiye \(Van\)/);
   assert.match(msg, /📉 Derinlik: 8\.7 km\n⏱️ Süre: 4\.2 sn\n🕒 24\.12\.2026 12:32:21 \(TSİ\)/);
   assert.match(msg, /#SonDakika #Van$/); assert.doesNotMatch(msg, /Hissettiniz/);
   assert.ok(msg.includes(`\n🗺️ https://www.google.com/maps?q=${VAN.lat},${VAN.lon}\n`));
@@ -44,42 +44,27 @@ test("ilk bağlantıda bir kez açılış gönderisi atılır, son gönderinin z
 
 test("bir deprem bir kez paylaşılır: güncellenince, kimliği değişince ve motor yeniden açılınca yinelenmez", async () => {
   const saved = new Map(), s = kur(saved);
-  await s.event(); await s.event({ mag: 3.3 }); await s.event({ id: "20261224093223", t0: VAN.t0 + 2 });
+  await s.event(); await s.event({ mag: 4.3 }); await s.event({ id: "20261224093223", t0: VAN.t0 + 2 });
   assert.deepEqual(s.posts, [text(VAN)]);
   const again = kur(saved);
   await again.event(); await again.event({ id: "20261224093219", t0: VAN.t0 - 2 });
   assert.equal(again.posts.length, 0);
-  await s.event({ id: "x", t0: VAN.t0 + 40, mag: 3.6 });                          // bir dakika sonraki başka deprem
+  await s.event({ id: "x", t0: VAN.t0 + 40, mag: 4.6 });                          // bir dakika sonraki başka deprem
   assert.equal(s.posts.length, 2);
 });
 
-test("3.0 altı, ön büyüklükte, az istasyonlu ya da eski deprem paylaşılmaz; koşul sonradan sağlanınca paylaşılır", async () => {
+test("4.0 altı, ön büyüklükte ya da az istasyonlu deprem paylaşılmaz; koşul sağlanınca altı saate dek hemen paylaşılır", async () => {
   const s = kur();
-  for (const e of [{ mag: 2.94 }, { magtype: "MLp" }, { nsta: 7 }]) await s.event(e);
-  assert.equal(s.posts.length, 0);
-  await s.event({ mag: 2.95 });
-  assert.equal(s.posts.length, 1);
-  const late = kur(); late.now = VAN.t0 + 1300;
-  await late.event();
-  assert.equal(late.posts.length, 0);
-});
-
-test("4.0 ve üzeri deprem gecikse de altı saat içinde paylaşılır (31.12.2026 Girit: kesin çözüm 25. dakikada geldi)", async () => {
-  const s = kur(); s.now = VAN.t0 + 5 * 3600;
-  await s.event({ mag: 3.9 }); assert.equal(s.posts.length, 0);
-  await s.event({ mag: 4 }); assert.equal(s.posts.length, 1); await s.event({ mag: 4 }); assert.equal(s.posts.length, 1);
+  for (const e of [{ mag: 3 }, { mag: 3.94 }, { magtype: "MLp" }, { nsta: 7 }]) await s.event(e);
+  assert.equal(s.posts.length, 0); assert.equal(s.share.state.min, 4);
+  s.now = VAN.t0 + 5 * 3600; await s.event({ mag: 3.95 }); await s.event(); assert.equal(s.posts.length, 1);                         // 31.12.2026 Girit: kesin çözüm 25. dakikada geldi
   const old = kur(); old.now = VAN.t0 + 7 * 3600; await old.event({ mag: 5 }); assert.equal(old.posts.length, 0);
 });
 
-test("büyük bir artçı dizisinde sınır yükselir: küçükler payı bitirmez, büyükler hep paylaşılır; pay açılınca sınır iner", async () => {
-  const s = kur(), at = (n, mag) => { s.now = VAN.t0 + n * 60 + 50; return s.event({ id: `a${n}`, t0: VAN.t0 + n * 60, mag }); };
-  for (let n = 0; n < 50; n++) await at(n, 3.1);
-  assert.equal(s.posts.length, 42);
-  await at(50, 4); assert.equal(s.posts.length, 43);
-  await at(1600, 3.1); assert.equal(s.posts.length, 44);                         // ertesi gün
-  const month = kur(new Map([["paylasilan", Array.from({ length: 850 }, (_, i) => ({ id: `b${i}`, t0: 0, lat: 0, lon: 0, at: VAN.t0 - 86400 * (2 + i / 40), gone: 0 }))]]));
-  await month.event({ mag: 3.9 }); assert.equal(month.posts.length, 0);
-  await month.event({ mag: 4 }); assert.equal(month.posts.length, 1);
+test("Buffer'a gönderi sürerken gelen ikinci deprem sıradaki durum iletisini beklemez", async () => {
+  const s = kur(), post = s.share.link.post; let go; s.share.link.post = t => new Promise(y => { go = () => y(post(t)); });
+  const first = s.event(); await new Promise(setImmediate); await s.event({ id: "b", t0: VAN.t0 + 40 }); go(); await new Promise(setImmediate); go(); await first;
+  assert.equal(s.posts.length, 2);
 });
 
 test("geri çekilen deprem için üç dakika sonra düzeltme paylaşılır; deprem bu arada dönerse paylaşılmaz", async () => {
@@ -94,18 +79,18 @@ test("geri çekilen deprem için üç dakika sonra düzeltme paylaşılır; depr
   assert.deepEqual(again.posts, ["DÜZELTME\n24.12.2026 12:32 için paylaştığımız Açıkyol–Muradiye (Van) depremi sonraki verilerle doğrulanmadı, çözüm geri çekildi."]);
 });
 
-test("Buffer yanıt vermezse yarım dakika sonra yeniden denenir, geri çekilen deprem artık paylaşılmaz", async () => {
+test("Buffer yanıt vermezse beş saniye sonra, sonra seyrelerek yeniden denenir, geri çekilen deprem artık paylaşılmaz", async () => {
   const s = kur();
   await s.tick(1); s.fail = "sunucu sustu";
-  await s.event(); await s.tick(10); s.fail = null; await s.tick(10);
+  await s.event(); await s.tick(2); s.fail = null; await s.tick(2);
   assert.equal(s.posts.length, 0); assert.equal(s.warned.length, 1); assert.match(s.share.state.error, /sunucu sustu/);
-  await s.tick(20);
+  await s.tick(1);
   assert.equal(s.posts.length, 1); assert.equal(s.share.state.error, null);
   const t = kur(); await t.tick(1); t.fail = "yok"; await t.event(); await t.cancel(); t.fail = null; await t.tick(60);
   assert.equal(t.posts.length, 0);
   const u = kur(); await u.tick(1); u.fail = "sınır doldu"; await u.event();      // her deneme aylık paydan gider
   for (let i = 0; i < 240; i++) await u.tick(5);
-  assert.ok(u.tried > 3 && u.tried < 8, `${u.tried} deneme`);
+  assert.ok(u.tried > 3 && u.tried < 10, `${u.tried} deneme`);
 });
 
 test("Buffer: X kanalı bulunur, gönderi hemen paylaşılır; 200 ile gelen hata da hatadır", async () => {
@@ -128,5 +113,5 @@ test("yeniden açılışta son paylaşım zamanı ve günlük/aylık sayaçlar k
   await s.event();
   const again = kur(saved); again.now = s.now + 30;
   await again.tick(1);
-  assert.deepEqual([again.share.state.today, again.share.state.month, again.share.state.min, again.share.state.last], [1, 1, 3, Math.round(s.now)]);
+  assert.deepEqual([again.share.state.today, again.share.state.month, again.share.state.min, again.share.state.last], [1, 1, 4, Math.round(s.now)]);
 });

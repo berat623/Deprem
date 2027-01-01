@@ -50,7 +50,7 @@ gh workflow run site.yml
 
 ### 3. Otomatik X paylaşımı (isteğe bağlı)
 
-Büyüklüğü 3,0 ve üzeri depremleri Buffer üzerinden otomatik paylaşmak için Buffer API anahtarını Worker sırrı olarak ekleyin:
+Büyüklüğü 4,0 ve üzeri depremleri Buffer üzerinden otomatik paylaşmak için Buffer API anahtarını Worker sırrı olarak ekleyin:
 
 ```bash
 npx wrangler@4 secret put BUFFER_KEY --cwd bulut

@@ -3,29 +3,25 @@
 import { date, spot, text } from "./metin.js";
 import { dist } from "../../deprem/web/motor/geo.js";
 
-/* [son 24 saatteki, son 30 gündeki gönderi sayısı, paylaşılacak en küçük büyüklük]. X tiksiz hesapta günde 50 gönderiye, Buffer ücretsiz planda 30 günde 1.000 isteğe izin verir:
-   büyük bir artçı dizisinde küçükler payı bitirmesin diye sınır yükselir */
-const STEPS = [[42, 850, 3], [Infinity, Infinity, 4]];
-export const LATE = 6 * 3600;                                                   // s: 4.0 ve üzeri, geç çözülse de bu süre içinde paylaşılır
-const FRESH = 1200, DOUBT = 180;                                                // s: bundan eski küçük deprem paylaşılmaz; geri çekilen deprem bu sürede dönmezse düzeltme yapılır
+const MIN = 4;                                                                  // paylaşılacak en küçük büyüklük
+export const LATE = 6 * 3600;                                                   // s: geç çözülen deprem de bu süre içinde paylaşılır
+const DOUBT = 180;                                                              // s: geri çekilen deprem bu sürede dönmezse düzeltme yapılır
 const LIST = "paylasilan", OPEN = "acilis", CHAN = "kanal";
-const HELLO = "SİSMAR otomatik deprem paylaşımı açıldı.\nTürkiye ve yakın çevresinde M 3.0 ve üzeri depremler, çözüldüğü anda burada.\n#deprem";      // ilk bağlantıda bir kez: kurulumun çalıştığı görülsün
+const HELLO = "SİSMAR otomatik deprem paylaşımı açıldı.\nTürkiye ve yakın çevresinde M 4.0 ve üzeri depremler, çözüldüğü anda burada.\n#deprem";      // ilk bağlantıda bir kez: kurulumun çalıştığı görülsün
 
-const worth = (e, min) => Math.round(e.mag * 10) >= 10 * min && e.magtype !== "MLp" && e.nsta >= 8;      // MLp: ilk saniyelerin ön büyüklüğü, çoğu kez yüksek çıkar
-const fresh = (e, now) => now - e.t0 < (Math.round(e.mag * 10) >= 40 ? LATE : FRESH);
+const worth = e => Math.round(e.mag * 10) >= 10 * MIN && e.magtype !== "MLp" && e.nsta >= 8;      // MLp: ilk saniyelerin ön büyüklüğü, çoğu kez yüksek çıkar
+const fresh = (e, now) => now - e.t0 < LATE;
 const correction = p => `DÜZELTME\n${date(p.t0, 16)} için paylaştığımız ${p.place} depremi sonraki verilerle doğrulanmadı, çözüm geri çekildi.`;
 
 export class Share {
   /* link: { find(), post(metin) } (buffer), storage: paylaşılanların listesi motor yeniden açılınca da durur */
-  constructor({ link, storage, clock = () => Date.now() / 1000, warn = console.warn }) { Object.assign(this, { link, storage, clock, warn, due: new Map(), sent: [], wait: 0, fails: 0, busy: false, state: { ready: false, error: null, last: null, today: 0, month: 0, min: STEPS[0][2] } }); }
+  constructor({ link, storage, clock = () => Date.now() / 1000, warn = console.warn }) { Object.assign(this, { link, storage, clock, warn, due: new Map(), sent: [], wait: 0, fails: 0, busy: false, state: { ready: false, error: null, last: null, today: 0, month: 0, min: MIN } }); }
   sync(now = this.clock()) {
-    const count = days => this.sent.filter(p => now - p.at < days * 86400).length, day = count(1), month = count(30);
-    this.state.today = day; this.state.month = month; this.state.min = STEPS.find(([a, b]) => day < a && month < b)[2];
+    const count = days => this.sent.filter(p => now - p.at < days * 86400).length;
+    this.state.today = count(1); this.state.month = count(30);
     if (this.sent.length) this.state.last = Math.round(this.sent.reduce((m, p) => Math.max(m, p.at ?? 0), this.state.last ?? 0));
-    return this.state.min;
   }
   keep() { this.sent = this.sent.filter(p => this.clock() - p.at < 30 * 86400); this.sync(); return this.storage.put(LIST, this.sent); }
-  least(now) { return this.sync(now); }
 
   /* Sayfalara giden her ileti buradan da geçer; beş saniyede bir gelen durum iletisi bekleyenleri yürütür */
   async see(m) {
@@ -34,7 +30,7 @@ export class Share {
     if (m.type === "event") {
       const p = this.sent.find(p => p.id === e.id || Math.abs(p.t0 - e.t0) < 20 && dist(p.lat, p.lon, e.lat, e.lon) < 150);
       if (p?.gone) { p.id = e.id; p.gone = 0; await this.keep(); }
-      if (!p && worth(e, this.least(now)) && fresh(e, now)) this.due.set(e.id, e); else this.due.delete(e.id);
+      if (!p && worth(e) && fresh(e, now)) this.due.set(e.id, e); else this.due.delete(e.id);
     } else if (m.type === "cancel") {
       this.due.delete(m.id);
       const p = this.sent.find(p => p.id === m.id);
@@ -56,7 +52,7 @@ export class Share {
       this.state.error = null; this.fails = 0; this.sync(now);
     } catch (err) {
       if (this.state.ready && this.channel && /channel|404|401/i.test(err.message)) { this.channel = null; this.state.ready = false; await this.storage.put(CHAN, null).catch(() => {}); }
-      this.state.error = err.message.slice(0, 120); this.wait = now + (this.state.ready ? 30 * 2 ** this.fails++ : 300); this.warn(`paylaşım: ${err.message}`);
+      this.state.error = err.message.slice(0, 120); this.wait = now + (this.state.ready ? Math.min(600, 5 * 2 ** this.fails++) : 300); this.warn(`paylaşım: ${err.message}`);
     }
     this.busy = false;
   }
@@ -85,13 +81,13 @@ export function buffer(key, send = fetch) {
   return {
     async find(saved = null) {
       if (saved) return channelId = saved;                                      // yeniden açılışta iki Buffer API isteğinden tasarruf
-      const { account } = await ask("{ account { organizations { id } } }");
-      for (const { id } of account.organizations) channelId ??= (await ask("query($input: ChannelsInput!) { channels(input: $input) { id service } }", { input: { organizationId: id } })).channels.find(c => c.service === "twitter")?.id;
+      const { account } = await ask("{account{organizations{id}}}");
+      for (const { id } of account.organizations) channelId ??= (await ask("query($input:ChannelsInput!){channels(input:$input){id service}}", { input: { organizationId: id } })).channels.find(c => c.service === "twitter")?.id;
       if (!channelId) throw new Error("Buffer'a bağlı X hesabı yok");
       return channelId;
     },
     async post(text) {
-      const { createPost: r } = await ask("mutation($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }", { input: { text, channelId, schedulingType: "automatic", mode: "shareNow" } });
+      const { createPost: r } = await ask("mutation($input:CreatePostInput!){createPost(input:$input){...on PostActionSuccess{post{id}}...on MutationError{message}}}", { input: { text, channelId, schedulingType: "automatic", mode: "shareNow" } });
       if (!r?.post) throw new Error(`Buffer: ${r?.message ?? "gönderi oluşmadı"}`);
     },
   };
